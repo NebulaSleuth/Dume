@@ -19,8 +19,9 @@ checked against it record for record.
 
 ## Frame rates
 
-The fixed 64-frame camera path through the first rooms of E1M1, timed with
-VIC-X's frame counter; times from CIA 1's timers (microseconds). C64U:
+The fixed 64-frame camera path through the first rooms of E1M1 (run with
+fire held at start, or built with `DUME_BENCH`), timed with VIC-X's frame
+counter; times from CIA 1's timers (microseconds). C64U:
 60 Hz, turbo through "U64 Turbo Registers" and `$D031`.
 
 | Where | `$D031` | fps | 6502 per frame | waiting for lists | waiting to show | scatter + start |

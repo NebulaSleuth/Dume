@@ -9,7 +9,8 @@
                                                 (C64U_HOST, via the TRX64
                                                 repo's tools/c64u.py)
 
-The demo runs a fixed 64-frame camera path three times, at $D031 = $00,
+With fire held as it starts (or built with VICX_DEMO_DEFS=DUME_BENCH),
+the demo runs a fixed 64-frame camera path three times, at $D031 = $00,
 $0F and $8F, and leaves per pass: frames drawn, VIC-X frames meanwhile, the
 microseconds (CIA 1 timers) spent drawing, waiting for the lists, waiting
 to show the frame and starting the next lists, and counters.

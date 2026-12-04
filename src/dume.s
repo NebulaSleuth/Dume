@@ -29,13 +29,14 @@
 ; same engine in Python: the blueprint, and the way to check this one.
 ;
 ; Joystick in port 2: up and down walk, left and right turn, fire with left
-; or right steps sideways.  At start a fixed camera path is run three times,
-; at 1 MHz and with the Ultimate's turbo at $D031 = $0F and $8F, and the
-; timings are left at RESULTS for reading back (see notes/dume-issues.md).
+; or right steps sideways.  Play starts at the map's start, at whatever
+; speed the machine is set to.  The benchmark runs first when fire is held
+; as the program starts (or always, built with DUME_BENCH): a fixed camera
+; path three times, at 1 MHz and with the Ultimate's turbo at $D031 = $0F
+; and $8F (the 1 MHz pass takes over two minutes), with the timings left at
+; RESULTS for reading back (see notes/dume-issues.md); play then starts at
+; the map's start with $D031 left at $8F.
 
-.ifndef VICX_BLIT_FRACTION
-VICX_BLIT_FRACTION = $40        ; CAP_BLIT bit 6: scaled copy start fractions at +28, +29
-.endif
 NEED_XRAM_MB = 2
 NEED_FEAT    = VICX_FEAT_BITMAP | VICX_FEAT_BLITTER
 CPU_TEXT     = $0400 + 0 * 40 + 32  ; top row, right
@@ -234,8 +235,14 @@ main:
         lda #$FF
 :       sta fracmask
         jsr setup
+.ifndef DUME_BENCH
+        lda $DC00                       ; the benchmark only with fire held
+        and #$10
+        bne :+
+.endif
         jsr bench
-        jmp play
+        jsr to_start
+:       jmp play
 
 nmi:    rti
 
@@ -448,7 +455,8 @@ setup:
         sta $DC0F
         lda #%00010001                  ; A: phi2, continuous, load, start
         sta $DC0E
-        ; the viewer
+        ; the viewer, at the map's start
+to_start:
         lda #<MAP_START_X
         sta px
         lda #>MAP_START_X
