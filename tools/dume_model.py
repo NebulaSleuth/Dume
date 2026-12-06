@@ -30,7 +30,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pngio  # noqa: E402
 from dume_conv import LG, EXP, SINTAB, SEGREC, VATOX, CLIPANGLE, point_angle  # noqa: E402
 
-W, H = 160, 200
+W, H = 160, 168                  # the 3D view (the buffers are 200 rows)
+HC = 84                          # its centre row
 NEAR = 4 * 16                       # 4 map units, in 12.4
 BUF = (0x00000, 0x07D00)            # the two frame buffers in VRAM
 FLIST, PLIST = 0x10000, 0x15000     # the fill list and the piece list in VRAM
@@ -103,9 +104,9 @@ class Engine:
         self.frec = []                  # fill records: [dst0 dst1 dst2 0 w 0 h], value
         self.prec = []                  # piece records: [src0 src1 src2 0 dst0 dst1 dst2 0 1 0 h], step, fraction
         base = BUF[self.buf]
-        self.frec.append([bytearray([base & 255, base >> 8, base >> 16, 0, 160, 0, 100]), self.bg[0]])
-        b2 = base + 100 * W
-        self.frec.append([bytearray([b2 & 255, (b2 >> 8) & 255, b2 >> 16, 0, 160, 0, 100]), self.bg[1]])
+        self.frec.append([bytearray([base & 255, base >> 8, base >> 16, 0, 160, 0, HC]), self.bg[0]])
+        b2 = base + HC * W
+        self.frec.append([bytearray([b2 & 255, (b2 >> 8) & 255, b2 >> 16, 0, 160, 0, H - HC]), self.bg[1]])
         self.stats = dict(nodes=0, ssecs=0, segs=0, segs_drawn=0, runs=0, cols=0, bbox=0, bbox_fail=0,
                           skipped=0, merged=0)
         self.walk(self.info["root"])
@@ -267,7 +268,7 @@ class Engine:
         self.R, self.dR = {}, {}
         for k in ("top", "bottom", "high", "low"):
             if k in sg:
-                self.R[k] = (100 << 16) - self.smul(sg[k], S, 12)
+                self.R[k] = (HC << 16) - self.smul(sg[k], S, 12)
                 self.dR[k] = -self.smul(sg[k], dS, 12)
         c = c1
         while c <= c2:
@@ -363,7 +364,7 @@ class Engine:
         n = y2 - y1 + 1
         # the background already has it (the viewer's sector's colours,
         # ceiling above the middle row, floor from it down)
-        if (kind == 0 and col == self.bg[0] and y2 < 100) or (kind == 1 and col == self.bg[1] and y1 >= 100):
+        if (kind == 0 and col == self.bg[0] and y2 < HC) or (kind == 1 and col == self.bg[1] and y1 >= HC):
             self.stats["skipped"] += 1
             return
         last = self.last[kind]
@@ -383,7 +384,7 @@ class Engine:
             return
         t = self.tex(tid)
         # half-texel (8.8) at row y1: tm * 128 + (y1 - 100) * istep, exactly
-        t8 = tm * 128 + (y1 - 100) * istep
+        t8 = tm * 128 + (y1 - HC) * istep
         t0 = t8 >> 8
         frac = t8 & 255 if self.frac else 0
         if t0 < 0 or t0 > t["collen"] - 1:

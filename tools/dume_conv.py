@@ -18,9 +18,13 @@ XRAM layout (all addresses from 0):
                24 bytes per seg: v1 x, y, v2 x, y (s16), texture x at v1
                (s16), length, front and back sector ($FF none), middle,
                upper and lower texture (0 none), flags (bit 0 lower
-               unpegged, 1 upper unpegged, 2 two-sided, 6 darker, 7
-               lighter), the texel at the top of the middle, upper and
-               lower wall (0-255, full res), 0, linedef (u16)
+               unpegged, 1 upper unpegged, 2 two-sided, 3 next to a
+               moving sector, 6 darker, 7 lighter), the texel at the top
+               of the middle, upper and lower wall (0-255, full res), the
+               side's y offset (low byte), linedef (u16)
+  game tables  copied to C64 RAM at RAM_GAME: the moving sectors (sector,
+               kind, speed, the height at rest and at the other end) and
+               the lines that start them (ends, kind, mover), see specials()
   nodes        the BSP, 24 bytes a node, 8-byte aligned: see node_record()
   grid         collision grid, page aligned: 256 cells a row, 16 map
                units a cell (GRID_SHIFT), the sector at the cell's centre
@@ -57,6 +61,8 @@ RAM_C64 = 0x9800                 # where the RAM image goes in C64 RAM
 RAM_END = 0xC000                 # first byte after the image's room ($9800-$BFFF)
 RAM_HI = 0xE000                  # a second room under the KERNAL: $E000-$FFEF
 RAM_HI_END = 0xFFF0
+RAM_GAME = 0x6A00                # the game's tables (movers, lines, things): $6A00-$7BFF
+RAM_GAME_END = 0x7C00
 SEGREC = 24
 NODEREC = 22
 NODESTEP = 24                    # a node record's room in XRAM (8-byte aligned)
@@ -250,6 +256,69 @@ def grid(m, ox, oy, sh, gw, gh):
     return bytes(g)
 
 
+# line specials: action (LN_*), flags, mover speed (map units a frame at 60 Hz)
+LN_DOOR, LN_STAY, LN_LIFT, LN_EXIT = 0, 1, 2, 3
+LN_ONCE, LN_WALK, LN_BLUE = 8, 16, 32
+SPECIALS = {
+    1: (LN_DOOR, 1),                        # door: open, wait, close (use)
+    26: (LN_DOOR | LN_BLUE, 1),             # the same, with the blue key
+    117: (LN_DOOR, 5),                      # fast door
+    2: (LN_STAY | LN_ONCE | LN_WALK, 1),    # door opens and stays (walk over, once)
+    88: (LN_LIFT | LN_WALK, 2),             # lift: down, wait, up (walk over)
+    62: (LN_LIFT, 2),                       # lift (use)
+    23: (LN_STAY | LN_ONCE, 1),             # floor lowers to the lowest around it (use, once)
+    11: (LN_EXIT, 0),                       # exit switch
+}
+MV_FLOOR = 1                     # mover kind: the floor moves (else the ceiling)
+
+
+def specials(m):
+    """The map's line specials as movers (a sector whose floor or ceiling
+    travels between its height in the WAD and `act') and game lines (a
+    line, what it does, the mover it starts)."""
+    around = {}                                     # sector -> sectors across its two-sided lines
+    for ld in m.lines:
+        if ld.left != 0xFFFF and ld.right != 0xFFFF:
+            a, b = m.sides[ld.right].sector, m.sides[ld.left].sector
+            if a != b:
+                around.setdefault(a, set()).add(b)
+                around.setdefault(b, set()).add(a)
+    movers, index, lines = [], {}, []
+
+    def mover(si, floor, speed):
+        if si not in index:
+            sec = m.sectors[si]
+            nb = [m.sectors[k] for k in around.get(si, ())]
+            if floor:
+                act = min([sec.floor] + [k.floor for k in nb])
+            else:
+                act = min(k.ceil for k in nb) - 4 if nb else sec.ceil
+            index[si] = len(movers)
+            movers.append(dict(sector=si, floor=floor, rest=sec.floor if floor else sec.ceil, act=act, speed=speed))
+        assert movers[index[si]]["floor"] == floor, f"sector {si} moves both ways"
+        return index[si]
+
+    for i, ld in enumerate(m.lines):
+        if not ld.special:
+            continue
+        if ld.special not in SPECIALS:
+            print(f"line {i}: special {ld.special} is not done", file=sys.stderr)
+            continue
+        kind, speed = SPECIALS[ld.special]
+        a, b = m.vertices[ld.v1], m.vertices[ld.v2]
+        act = kind & 7
+        if act == LN_EXIT:
+            targets = [0xFF]
+        elif ld.special in (1, 26, 117):            # the sector behind the line
+            targets = [mover(m.sides[ld.left].sector, False, speed)]
+        else:
+            secs = [k for k, sec in enumerate(m.sectors) if sec.tag == ld.tag]
+            targets = [mover(k, act == LN_LIFT or ld.special == 23, speed) for k in secs]
+        for t in targets:
+            lines.append(dict(line=i, x1=a.x, y1=a.y, x2=b.x, y2=b.y, kind=kind, mover=t))
+    return movers, lines
+
+
 def convert(wadpath, mapname, budget):
     w = wadlib.Wad(wadpath)
     m = w.map(mapname)
@@ -275,15 +344,29 @@ def convert(wadpath, mapname, budget):
     need = {n: tsize[n][1] for n in names}         # texels a column must hold (full res)
     sky = [s.ceilpic == "F_SKY1" for s in m.sectors]
 
-    def use(tex, tmid_ref, top, height, rowoff):
+    def use(tex, tmid_ref, top, height, rowoff, moving=False):
         """a wall from world height `top' down `height' units, texel 0 at
-        world height tmid_ref (+ rowoff); returns the texel at its top"""
+        world height tmid_ref (+ rowoff); returns the texel at its top.  Next
+        to a moving sector the top texel can be anything on the way."""
         if tex == "-" or height <= 0:
             return 0
         H = tsize[tex][1]
         t0 = (tmid_ref - top + rowoff) % H
-        need[tex] = max(need[tex], t0 + height + 2)
+        need[tex] = max(need[tex], (H if moving else t0) + height + 2)
         return t0
+
+    movers, glines = specials(m)
+    mv_of = {mv["sector"]: mv for mv in movers}
+
+    def states(si):
+        """the (floor, ceiling) pairs sector si can have: as in the WAD, and
+        at the other end of its mover's travel"""
+        sec = m.sectors[si]
+        out = [(sec.floor, sec.ceil)]
+        mv = mv_of.get(si)
+        if mv:
+            out.append((mv["act"], sec.ceil) if mv["floor"] else (sec.floor, mv["act"]))
+        return out
 
     segs_out = []
     for sg in m.segs:
@@ -292,39 +375,50 @@ def convert(wadpath, mapname, budget):
         other = None
         if ld.flags & wadlib.ML_TWOSIDED and ld.left != 0xFFFF:
             other = m.sides[ld.left if sg.side == 0 else ld.right]
-        fs = m.sectors[side.sector]
-        bs = m.sectors[other.sector] if other else None
+        bsec = other.sector if other else None
+        dynamic = side.sector in mv_of or bsec in mv_of
         mid, up, lo = side.middle, side.upper, side.lower
-        tt = [0, 0, 0]                              # texel at the top: mid, upper, lower
-        if bs is None:
-            ref = fs.floor + tsize[mid][1] if (ld.flags & wadlib.ML_DONTPEGBOTTOM and mid != "-") else fs.ceil
-            tt[0] = use(mid, ref, fs.ceil, fs.ceil - fs.floor, side.yoff)
+        if other is None:
             up = lo = "-"
         else:
             mid = "-"                               # masked middles are not drawn
             if sky[side.sector] and sky[other.sector]:
                 up = "-"
-            if bs.ceil < fs.ceil and up != "-":
-                ref = fs.ceil if ld.flags & wadlib.ML_DONTPEGTOP else bs.ceil + tsize[up][1]
-                tt[1] = use(up, ref, fs.ceil, fs.ceil - bs.ceil, side.yoff)
-            else:
-                up = "-" if bs.ceil >= fs.ceil else up
-            if bs.floor > fs.floor and lo != "-":
-                ref = fs.ceil if ld.flags & wadlib.ML_DONTPEGBOTTOM else bs.floor
-                tt[2] = use(lo, ref, bs.floor, bs.floor - fs.floor, side.yoff)
-            else:
-                lo = "-" if bs.floor <= fs.floor else lo
+        tt = None                                   # texel at the top: mid, upper, lower
+        keep_up = keep_lo = False
+        for (ffl, fce) in states(side.sector):
+            for (bfl, bce) in (states(bsec) if other else [(0, 0)]):
+                t = [0, 0, 0]
+                if other is None:
+                    ref = ffl + tsize[mid][1] if (ld.flags & wadlib.ML_DONTPEGBOTTOM and mid != "-") else fce
+                    t[0] = use(mid, ref, fce, fce - ffl, side.yoff, dynamic)
+                else:
+                    if bce < fce and up != "-":
+                        ref = fce if ld.flags & wadlib.ML_DONTPEGTOP else bce + tsize[up][1]
+                        t[1] = use(up, ref, fce, fce - bce, side.yoff, dynamic)
+                        keep_up = True
+                    if bfl > ffl and lo != "-":
+                        ref = fce if ld.flags & wadlib.ML_DONTPEGBOTTOM else bfl
+                        t[2] = use(lo, ref, bfl, bfl - ffl, side.yoff, dynamic)
+                        keep_lo = True
+                if tt is None:
+                    tt = t                          # the WAD's state (a moving seg's are worked out as it runs)
+        if other is not None:
+            up = up if keep_up else "-"
+            lo = lo if keep_lo else "-"
+        fs = m.sectors[side.sector]
+        bs = m.sectors[other.sector] if other else None
         v1, v2 = m.vertices[sg.v1], m.vertices[sg.v2]
         length = round(math.hypot(v2.x - v1.x, v2.y - v1.y))
         contrast = 0x40 if v1.y == v2.y else 0x80 if v1.x == v2.x else 0   # -1 / +1 light
         flags = ((1 if ld.flags & wadlib.ML_DONTPEGBOTTOM else 0) | (2 if ld.flags & wadlib.ML_DONTPEGTOP else 0)
-                 | (4 if bs is not None else 0) | contrast)
+                 | (4 if bs is not None else 0) | (8 if dynamic else 0) | contrast)
         assert all(0 <= t < 256 for t in tt)
         rec = struct.pack("<hhhhhHBBBBBBBBBBH", v1.x, v1.y, v2.x, v2.y,
                           (sg.offset + side.xoff), length,
                           side.sector, other.sector if bs is not None else 0xFF,
                           tid.get(mid, 0), tid.get(up, 0), tid.get(lo, 0), flags,
-                          tt[0], tt[1], tt[2], 0, sg.line)
+                          tt[0], tt[1], tt[2], side.yoff & 255, sg.line)
         assert len(rec) == SEGREC
         segs_out.append(rec)
 
@@ -408,6 +502,26 @@ def convert(wadpath, mapname, budget):
                 return
         raise AssertionError(name)
 
+    # --- the game's tables: structures of arrays, in a room of their own ------
+    game = bytearray()
+
+    def gput(name, vals, word=False):
+        syms[name] = RAM_GAME + len(game)
+        game.extend(bytes(v & 255 for v in vals))
+        if word:
+            game.extend(bytes((v >> 8) & 255 for v in vals))
+
+    gput("mv_sec", [mv["sector"] for mv in movers])
+    gput("mv_kind", [MV_FLOOR if mv["floor"] else 0 for mv in movers])
+    gput("mv_speed", [mv["speed"] for mv in movers])
+    gput("mv_rest", [mv["rest"] for mv in movers], True)
+    gput("mv_act", [mv["act"] for mv in movers], True)
+    for k in ("x1", "y1", "x2", "y2"):
+        gput("ln_" + k, [g[k] for g in glines], True)
+    gput("ln_kind", [g["kind"] for g in glines])
+    gput("ln_mv", [g["mover"] for g in glines])
+    assert RAM_GAME + len(game) <= RAM_GAME_END, "the game's tables are too big"
+
     # --- XRAM image -----------------------------------------------------------
     xram = bytearray()
     xram += b"".join(bytes(pal[i]) + b"\0" for i in range(256))
@@ -415,6 +529,8 @@ def convert(wadpath, mapname, budget):
     for room in rooms:
         room_x.append(len(xram))
         xram += bytes(len(room[2]))
+    game_x = len(xram)
+    xram += game
     while len(xram) % 8:
         xram.append(0)
     # subsectors
@@ -525,7 +641,8 @@ def convert(wadpath, mapname, budget):
     for room, x in zip(rooms, room_x):
         xram[x:x + len(room[2])] = room[2]
     ram_parts = [(x, room[0], len(room[2])) for room, x in zip(rooms, room_x)]
-    ram_len = sum(len(r[2]) for r in rooms)
+    ram_parts.append((game_x, RAM_GAME, len(game)))
+    ram_len = sum(len(r[2]) for r in rooms) + len(game)
 
     start = next(t for t in m.things if t.type == 1)
     info = dict(map=mapname, ram_parts=ram_parts, ram_len=ram_len, syms=syms,
@@ -534,6 +651,7 @@ def convert(wadpath, mapname, budget):
                 nshades=nshades, levels=levels, trans=trans, remapped=remap is not None,
                 origin=list(origin), bbshift=shift, nsect=nsect, ntex=ntex,
                 grid_x=grid_x, grid_org=[gox, goy], grid_shift=gsh, grid_h=gh,
+                nmovers=len(movers), nlines=len(glines),
                 nnodes=len(m.nodes), nsegs=len(m.segs), nssec=len(m.subsectors),
                 tex_bytes_one_shade=one, xram_len=len(xram), viewz=VIEWZ,
                 textures={n: dict(id=tid[n], **tex_info[n]) for n in names})
@@ -560,6 +678,8 @@ def write_inc(info, path):
               f"MAP_BBSHIFT   = {info['bbshift']}",
               f"MAP_NSECT     = {info['nsect']}",
               f"MAP_NTEX      = {info['ntex']}",
+              f"MAP_NMOVERS   = {info['nmovers']}       ; moving sectors",
+              f"MAP_NLINES    = {info['nlines']}       ; lines that do something",
               f"VIEWZ_EYE     = {info['viewz']}",
               f"GRID_X        = ${info['grid_x']:06X}     ; collision grid, 256 cells a row",
               f"GRID_ORG_X    = {info['grid_org'][0]}",

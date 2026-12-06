@@ -46,6 +46,13 @@ LD_OUT       = $9D00                ; RAM image go, which is copied in after loa
 .include "assets.inc"
 .include "dume_map.inc"
 
+.macro MOV16 src, dst
+        lda src
+        sta dst
+        lda src + 1
+        sta dst + 1
+.endmacro
+
 .assert DUME_DATA = 0, error, "the converter's XRAM addresses start at 0"
 .assert log_hi = log_lo + $400, error, "log tables"
 .assert exp_hi = exp_lo + $400, error, "exp tables"
@@ -70,6 +77,17 @@ FVAL    = PSTEP + MAXP * 3      ; the fills' values: +18
 .assert MAP_RAM1_C64 + MAP_RAM1_LEN <= PSTEP, error, "the RAM image runs into the steps"
 .assert FVAL + MAXF <= $FFF0, error, "records run into the vectors"
 RESULTS = $CF00                 ; benchmark results, read back over REST
+VIEWH   = 168                   ; rows of the 3D view (the status bar is below)
+VIEWC   = 84                    ; its centre row
+.ifdef TEST_X                           ; a test build's start
+START_X   = TEST_X
+START_Y   = TEST_Y
+START_ANG = TEST_A
+.else
+START_X   = MAP_START_X
+START_Y   = MAP_START_Y
+START_ANG = MAP_START_ANG
+.endif
 NEAR    = 64                    ; near plane: 4 map units, 12.4
 SMIN    = 200                   ; scale limits (4.12 rows per map unit)
 SMAX    = 65000
@@ -97,6 +115,7 @@ SG_FL  = 17
 SG_TT0 = 18
 SG_TT1 = 19
 SG_TT2 = 20
+SG_YOFF = 21
 
 ; --- zero page -------------------------------------------------------------------
 sqp1    = $02                   ; multiply: sqr_lo + a
@@ -236,8 +255,12 @@ main:
 :       sta fracmask
         jsr setup
 .ifndef DUME_BENCH
-        lda $DC00                       ; the benchmark only with fire held
-        and #$10
+        lda #$FE                        ; the benchmark only with F7 held
+        sta $DC00
+        lda $DC01
+        ldx #$FF
+        stx $DC00
+        and #$08
         bne :+
 .endif
         jsr bench
@@ -345,6 +368,7 @@ setup:
         ; the RAM image: tables and the map
         XRAM_TO_C64 MAP_RAM0_X, MAP_RAM0_C64, MAP_RAM0_LEN
         XRAM_TO_C64 MAP_RAM1_X, MAP_RAM1_C64, MAP_RAM1_LEN
+        XRAM_TO_C64 MAP_RAM2_X, MAP_RAM2_C64, MAP_RAM2_LEN
         XRAM_TO_VRAM DUME_DATA, VICX_PALETTE, 1024
         lda #>sqr_lo
         sta sqp1 + 1
@@ -457,17 +481,17 @@ setup:
         sta $DC0E
         ; the viewer, at the map's start
 to_start:
-        lda #<MAP_START_X
+        lda #<START_X
         sta px
-        lda #>MAP_START_X
+        lda #>START_X
         sta px + 1
-        lda #<MAP_START_Y
+        lda #<START_Y
         sta py
-        lda #>MAP_START_Y
+        lda #>START_Y
         sta py + 1
-        lda #<MAP_START_ANG
+        lda #<START_ANG
         sta ang
-        lda #>MAP_START_ANG
+        lda #>START_ANG
         sta ang + 1
         lda #0
         sta pxf
@@ -814,7 +838,7 @@ render:
 :       lda #0
         sta ccbuf,x
         sta solid,x
-        lda #201
+        lda #VIEWH + 1
         sta fcbuf,x
         dex
         cpx #$FF
@@ -846,13 +870,15 @@ render:
         ; the background: two fills, ceiling colour over the top half
         lda #0
         sta fy1
-        lda #100
+        lda #VIEWC
         sta fn
         lda bgc
         sta fcol
         jsr new_fill_wide
-        lda #100
+        lda #VIEWC
         sta fy1
+        lda #VIEWH - VIEWC
+        sta fn
         lda bgf
         sta fcol
         jsr new_fill_wide
@@ -2738,6 +2764,10 @@ seg_prep:
         sta lptr
         bcc :+
         inc lptr + 1
+:       lda sflags                      ; next to a moving sector: the top texels now
+        and #8
+        beq :+
+        jsr dyn_tt
 :       lda #0
         sta has_up
         sta has_lo
@@ -3199,7 +3229,7 @@ column:
         jsr piece
         PE 6
 :       ldx cc
-        lda #201
+        lda #VIEWH + 1
         sta ccbuf,x
         lda #0
         sta fcbuf,x
@@ -3313,7 +3343,7 @@ row_b:  ; t2:t1 = row (signed); +1, held to 0-202
         bmi @lo
         bne @hi
         lda t1
-        cmp #202
+        cmp #VIEWH + 2
         bcs @hi
         adc #1
         rts
@@ -3327,7 +3357,7 @@ row_b:  ; t2:t1 = row (signed); +1, held to 0-202
         rts
 :       lda #0
         rts
-@hi:    lda #202
+@hi:    lda #VIEWH + 2
         rts
 
 ; t0-t2 = the row of height X (0 top, 2 bottom, 4 high, 6 low) at this
@@ -3421,7 +3451,7 @@ rows_init:
         sta rowD + 1,x
         sta rowD + 2,x
         sta rowD + 3,x
-        lda #100
+        lda #VIEWC
         sta rowR + 2,x
         lda #0
         sta rowR + 3,x
@@ -3512,14 +3542,14 @@ fill:   PCOUNT 3
         clc
         lda fy1
         adc fn
-        cmp #101                        ; last row < 100
+        cmp #VIEWC + 1                        ; last row < 100
         bcs @keep
         rts
 @fl:    lda fcol
         cmp bgf
         bne @keep
         lda fy1
-        cmp #100
+        cmp #VIEWC
         bcc @keep
         rts
 @keep:  lda lastf_ok,y
@@ -3647,7 +3677,7 @@ piece:  PCOUNT 4
         ; t0 = (tm * 128 + (y1 - 100) * istep) >> 8, held to 0 .. collen - 1
         lda py1
         sec
-        sbc #100
+        sbc #VIEWC
         sta t7                          ; signed
         bpl :+
         eor #$FF
@@ -4735,10 +4765,22 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         sta rbase
         lda VICX_FRAME
         sta vflast
-@loop:  jsr move
+        jsr game_init
+@loop:  jsr keys
+        MOV16 px, opx
+        MOV16 py, opy
+        jsr move
+        jsr game_tick
+        lda gstate
+        bne :+
         jsr zero_stats
         jsr frame
         jmp @loop
+:       jsr level_done                  ; the exit: the level again, from the start
+        jsr setup
+        jmp play
+
+.include "dume_game.s"
 
 ; Joystick 2: turn, walk, step sideways; by the VIC-X frames since the
 ; last frame (up to 8).
@@ -4758,8 +4800,19 @@ move:   lda VICX_FRAME
         lda $DC00
 .endif
         sta joy
-        and #$10
-        beq @strafe                     ; fire held: left/right step sideways
+        lda kdown                       ; , and . step sideways
+        and #K_LEFT
+        beq :+
+        lda #$40
+        jsr step_dir
+:       lda kdown
+        and #K_RIGHT
+        beq :+
+        lda #$C0
+        jsr step_dir
+:       lda kdown
+        and #K_CBM
+        bne @strafe                     ; C= held: left/right step sideways
         lda joy                         ; left: angle up
         and #4
         bne @nl
@@ -4811,21 +4864,30 @@ move:   lda VICX_FRAME
 :       rts
 
 .ifdef DUME_JOYTEST
-; Test build: the joystick from a script (frames, value), and each frame's
-; position (x, y, angle, sector) logged at $CD00
+; Test build (-D DUME_JOYTEST=n picks a script): the joystick and the keys
+; from a script (frames, joystick, keys held), and each frame's position
+; (x, y, angle, sector) logged at $CD00.  TEST_X, TEST_Y and TEST_A, if
+; defined, are where the viewer starts.
 joy_script:
+        lda #0
+        sta kedge
         ldx jsi
         lda jsc
         bne :+
         lda jtab,x                      ; next step
         beq @hold
         sta jsc
+        lda jtab + 2,x
+        sta kedge
+        inx
         inx
         inx
         stx jsi
 :       dec jsc
         ldx jsi
         lda jtab - 1,x
+        sta kdown
+        lda jtab - 2,x
         pha
         ldx jlog                        ; log x, y, angle, sector
         cpx #248
@@ -4852,9 +4914,18 @@ joy_script:
         sta jlog
 :       pla
         rts
-@hold:  lda #$FF
+@hold:  lda #0
+        sta kdown
+        lda #$FF
         rts
-jtab:   .byte 6, $FE, 8, $FB, 10, $FE, 6, $F7, 10, $FE, 0, 0   ; up, left, up, right, up
+jtab:
+.if DUME_JOYTEST = 1                    ; up, left, up, right, up
+        .byte 6, $FE, 0, 8, $FB, 0, 10, $FE, 0, 6, $F7, 0, 10, $FE, 0, 0
+.elseif DUME_JOYTEST = 2                ; use, wait, walk on
+        .byte 2, $FF, 0, 1, $FF, K_USE, 8, $FF, 0, 12, $FE, 0, 0
+.elseif DUME_JOYTEST = 3                ; use, and look
+        .byte 2, $FF, 0, 1, $FF, K_USE, 200, $FF, 0, 0
+.endif
 jsi:    .byte 0
 jsc:    .byte 0
 jlog:   .byte 0

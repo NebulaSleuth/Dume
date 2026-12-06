@@ -1,0 +1,925 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Michael Hartman
+;
+; dume_game.s - the game on top of Dume's renderer (included by dume.s):
+; the keyboard, the use key and the map's line specials (doors, lifts, the
+; exit switch), the status bar and the end of the level.
+;
+; The converter (../tools/dume_conv.py, specials()) writes two tables into
+; C64 RAM: the movers, sectors whose floor or ceiling travels between its
+; height in the WAD ("rest") and another ("act"), and the game lines, each
+; a line with what it does and the mover it starts.  The renderer reads
+; sector heights from RAM every frame, so moving a sector is writing its
+; height.
+
+; keys held (kdown) and newly pressed (kedge)
+K_1     = $01
+K_3     = $02
+K_2     = $08
+K_USE   = $10                   ; space
+K_CBM   = $20
+K_LEFT  = $40                   ; ,
+K_RIGHT = $80                   ; .
+
+; game line kinds (dume_conv.py, LN_*)
+LN_DOOR = 0
+LN_STAY = 1
+LN_LIFT = 2
+LN_EXIT = 3
+LN_ONCE = 8
+LN_WALK = 16
+LN_BLUE = 32
+
+; mover states
+MS_REST = 0
+MS_GO   = 1                     ; to the other end, then wait and come back
+MS_WAIT = 2
+MS_BACK = 3
+MS_HELD = 4                     ; at the other end for good
+MS_GOST = 5                     ; to the other end, to stay
+
+HUD_LINE = $0400 + 21 * 40      ; the status bar: a rule, values, weapons, messages
+HUD_VAL  = $0400 + 22 * 40
+HUD_WPN  = $0400 + 23 * 40
+HUD_MSG  = $0400 + 24 * 40
+HUD_COL  = $D800 - $0400        ; colour RAM from screen RAM
+
+; --- the keyboard ----------------------------------------------------------------
+; Three columns of the matrix a frame.  The joystick in port 2 shares the
+; column lines; it can only add columns, so it presses no key by itself.
+keys:   lda kdown
+        sta kprev
+        lda #$7F                        ; column 7: 1, 2, space, C=
+        sta $DC00
+        lda $DC01
+        eor #$FF
+        and #K_1 | K_2 | K_USE | K_CBM
+        sta kdown
+        lda #$FD                        ; column 1: 3
+        sta $DC00
+        lda $DC01
+        lsr
+        bcs :+
+        lda kdown
+        ora #K_3
+        sta kdown
+:       lda #$DF                        ; column 5: . and ,
+        sta $DC00
+        lda $DC01
+        eor #$FF
+        sta t0
+        and #$80
+        beq :+
+        lda kdown
+        ora #K_LEFT
+        sta kdown
+:       lda t0
+        and #$10
+        beq :+
+        lda kdown
+        ora #K_RIGHT
+        sta kdown
+:       lda #$FF                        ; no column: the joystick reads clean
+        sta $DC00
+        lda kprev
+        eor #$FF
+        and kdown
+        sta kedge
+        rts
+
+; --- a new game --------------------------------------------------------------------
+game_init:
+        ldx #MAP_NMOVERS - 1
+        lda #MS_REST
+:       sta mv_st,x
+        dex
+        bpl :-
+        lda #100
+        sta health
+        lda #0
+        sta armour
+        sta shells
+        sta pkeys
+        sta gstate
+        sta msgt
+        sta gt_fr
+        sta gt_sec
+        sta gt_min
+        sta kdown
+        lda #50
+        sta bullets
+        lda #3                          ; fist and pistol
+        sta wowned
+        lda #1
+        sta weapon
+        ; the status bar
+        ldx #39
+:       lda #$43                        ; a rule
+        sta HUD_LINE,x
+        lda #11
+        sta HUD_LINE + HUD_COL,x
+        lda hud_val,x
+        and #$3F
+        sta HUD_VAL,x
+        lda hud_wpn,x
+        and #$3F
+        sta HUD_WPN,x
+        lda #$20
+        sta HUD_MSG,x
+        lda #15
+        sta HUD_VAL + HUD_COL,x
+        lda #7
+        sta HUD_MSG + HUD_COL,x
+        dex
+        bpl :-
+        ldx #2
+:       lda #10                         ; health red, armour green, ammo yellow
+        sta HUD_VAL + HUD_COL + 8,x
+        lda #13
+        sta HUD_VAL + HUD_COL + 20,x
+        lda #7
+        sta HUD_VAL + HUD_COL + 30,x
+        dex
+        bpl :-
+        jmp hud
+
+hud_val: .byte " HEALTH      ARMOUR      AMMO      KEY  "
+hud_wpn: .byte " 1 FIST   2 PISTOL   3 SHOTGUN          "
+WPN_COL = 1                     ; columns of the weapon names: 1, 10, 21
+wpn_col: .byte 1, 10, 21
+wpn_len: .byte 6, 8, 9
+
+; --- once a frame, after the move ------------------------------------------------------
+game_tick:
+        ; the clock
+        clc
+        lda gt_fr
+        adc dt
+        sta gt_fr
+        cmp #60
+        bcc :+
+        sbc #60
+        sta gt_fr
+        inc gt_sec
+        lda gt_sec
+        cmp #60
+        bcc :+
+        lda #0
+        sta gt_sec
+        inc gt_min
+:       ; weapons by number
+        lda kedge
+        and #K_1
+        beq :+
+        ldx #0
+        jsr wpn_pick
+:       lda kedge
+        and #K_2
+        beq :+
+        ldx #1
+        jsr wpn_pick
+:       lda kedge
+        and #K_3
+        beq :+
+        ldx #2
+        jsr wpn_pick
+:       ; lines walked over: the step from (opx, opy) to here
+        sec
+        lda px
+        sbc opx
+        sta sgdx
+        lda px + 1
+        sbc opx + 1
+        sta sgdx + 1
+        sec
+        lda py
+        sbc opy
+        sta sgdy
+        lda py + 1
+        sbc opy + 1
+        sta sgdy + 1
+        lda sgdx
+        ora sgdx + 1
+        ora sgdy
+        ora sgdy + 1
+        beq @use
+        MOV16 opx, sgx
+        MOV16 opy, sgy
+        lda #LN_WALK
+        jsr lines_hit
+@use:   lda kedge
+        and #K_USE
+        beq @mv
+        ; lines within reach in front: 64 units along the view
+        MOV16 px, sgx
+        MOV16 py, sgy
+        ldx #0
+        lda cosv + 1
+        sta sgdx
+        bpl :+
+        dex
+:       stx sgdx + 1
+        ldx #0
+        lda sinv + 1
+        sta sgdy
+        bpl :+
+        dex
+:       stx sgdy + 1
+        lda #0
+        jsr lines_hit
+@mv:    jsr movers
+        ; the message runs out
+        lda msgt
+        beq :+
+        sec
+        sbc dt
+        bcs @t
+        lda #0
+@t:     sta msgt
+        bne :+
+        ldx #39
+        lda #$20
+@c:     sta HUD_MSG,x
+        dex
+        bpl @c
+:       jmp hud
+
+; Weapon X (0-2), if owned.
+wpn_pick:
+        lda bits,x
+        and wowned
+        beq :+
+        stx weapon
+:       rts
+bits:   .byte 1, 2, 4, 8, 16, 32, 64, 128
+
+; Every game line of the kind in A (LN_WALK, or 0 for use) that the segment
+; (sgx, sgy) + (sgdx, sgdy) crosses does what it does.
+lines_hit:
+        sta lnwant
+        ldx #MAP_NLINES - 1
+@l:     stx lnx
+        lda ln_kind,x
+        cmp #$FF                        ; done for good
+        beq @next
+        and #LN_WALK
+        cmp lnwant
+        bne @next
+        jsr ln_cross
+        bcc @next
+        ldx lnx
+        jsr activate
+@next:  ldx lnx
+        dex
+        bpl @l
+        rts
+
+; Game line X does what it does.
+activate:
+        lda ln_kind,x
+        sta t0
+        and #LN_BLUE
+        beq :+
+        lda pkeys
+        and #1
+        bne :+
+        lda #<msg_blue
+        ldy #>msg_blue
+        jmp message
+:       lda t0
+        and #LN_ONCE
+        beq :+
+        lda #$FF
+        sta ln_kind,x
+:       lda t0
+        and #7
+        cmp #LN_EXIT
+        bne :+
+        lda #1
+        sta gstate
+        rts
+:       ldy ln_mv,x
+        cmp #LN_DOOR
+        bne @other
+        lda mv_st,y                     ; a door: open it, or turn it round
+        cmp #MS_HELD
+        bcs @out
+        cmp #MS_GO
+        beq @back
+        cmp #MS_WAIT
+        beq @back
+        lda #MS_GO
+        bne @set
+@back:  lda #MS_BACK
+        bne @set
+@other: cmp #LN_STAY
+        beq :+
+        lda #MS_GO                      ; a lift
+        bne @rest
+:       lda #MS_GOST
+@rest:  ldx mv_st,y                     ; only from rest
+        bne @out
+@set:   sta mv_st,y
+@out:   rts
+
+msg_blue: .byte "YOU NEED A BLUE KEY", 0
+
+; Show the message at A (low), Y (high) for a few seconds.
+message:
+        sta t0
+        sty t1
+        ldy #0
+:       lda (t0),y
+        beq :+
+        and #$3F
+        sta HUD_MSG + 1,y
+        iny
+        bne :-
+:       lda #$20
+        cpy #38
+        bcs :+
+        sta HUD_MSG + 1,y
+        iny
+        bne :-
+:       lda #200
+        sta msgt
+        rts
+
+; Carry set: game line lnx and the segment (sgx, sgy) + (sgdx, sgdy) cross.
+ln_cross:
+        ldx lnx
+        lda ln_x1,x
+        sta lax
+        lda ln_x1 + MAP_NLINES,x
+        sta lax + 1
+        lda ln_y1,x
+        sta lay
+        lda ln_y1 + MAP_NLINES,x
+        sta lay + 1
+        lda ln_x2,x
+        sta lbx
+        lda ln_x2 + MAP_NLINES,x
+        sta lbx + 1
+        lda ln_y2,x
+        sta lby
+        lda ln_y2 + MAP_NLINES,x
+        sta lby + 1
+        ; the segment's ends either side of the line
+        MOV16 lax, lox
+        MOV16 lay, loy
+        sec
+        lda lbx
+        sbc lax
+        sta lvx
+        lda lbx + 1
+        sbc lax + 1
+        sta lvx + 1
+        sec
+        lda lby
+        sbc lay
+        sta lvy
+        lda lby + 1
+        sbc lay + 1
+        sta lvy + 1
+        MOV16 sgx, qx
+        MOV16 sgy, qy
+        jsr lside
+        sta lsa
+        clc
+        lda sgx
+        adc sgdx
+        sta qx
+        lda sgx + 1
+        adc sgdx + 1
+        sta qx + 1
+        clc
+        lda sgy
+        adc sgdy
+        sta qy
+        lda sgy + 1
+        adc sgdy + 1
+        sta qy + 1
+        jsr lside
+        cmp lsa
+        beq @no
+        ; the line's ends either side of the segment
+        MOV16 sgx, lox
+        MOV16 sgy, loy
+        MOV16 sgdx, lvx
+        MOV16 sgdy, lvy
+        MOV16 lax, qx
+        MOV16 lay, qy
+        jsr lside
+        sta lsa
+        MOV16 lbx, qx
+        MOV16 lby, qy
+        jsr lside
+        cmp lsa
+        beq @no
+        sec
+        rts
+@no:    clc
+        rts
+
+; Which side of the line through (lox, loy) along (lvx, lvy) the point
+; (qx, qy) is on: A = 0 if (qy - loy) * lvx < lvy * (qx - lox), else 1.
+lside:  MOV16 lvy, ma
+        sec
+        lda qx
+        sbc lox
+        sta mb
+        lda qx + 1
+        sbc lox + 1
+        sta mb + 1
+        jsr smul16
+        ldx #3
+:       lda mr,x
+        sta tmp32,x
+        dex
+        bpl :-
+        MOV16 lvx, mb
+        sec
+        lda qy
+        sbc loy
+        sta ma
+        lda qy + 1
+        sbc loy + 1
+        sta ma + 1
+        jsr smul16
+        sec
+        lda mr
+        sbc tmp32
+        lda mr + 1
+        sbc tmp32 + 1
+        lda mr + 2
+        sbc tmp32 + 2
+        lda mr + 3
+        sbc tmp32 + 3
+        bvc :+
+        eor #$80
+:       bmi :+
+        lda #1
+        rts
+:       lda #0
+        rts
+
+; --- moving sectors -------------------------------------------------------------------
+; Each mover on its way goes speed * dt map units towards its end.
+movers: ldx #MAP_NMOVERS - 1
+@l:     lda mv_st,x
+        beq @next
+        cmp #MS_HELD
+        beq @next
+        cmp #MS_WAIT
+        bne @move
+        sec                             ; waiting at the other end
+        lda mv_tm,x
+        sbc dt
+        sta mv_tm,x
+        bcs @next
+        lda #MS_BACK
+        sta mv_st,x
+        bne @next
+@move:  stx mvi
+        jsr mv_step
+        ldx mvi
+@next:  dex
+        bpl @l
+        rts
+
+mv_step:
+        ldy mv_sec,x
+        lda mv_kind,x
+        sta mvk
+        ; a door coming down on the viewer goes up again
+        bne :+
+        lda mv_st,x
+        cmp #MS_BACK
+        bne :+
+        cpy vsec
+        bne :+
+        lda #MS_GO
+        sta mv_st,x
+:       ; where to, and where from
+        lda mv_st,x
+        cmp #MS_BACK
+        beq :+
+        lda mv_act,x
+        sta t2
+        lda mv_act + MAP_NMOVERS,x
+        sta t3
+        jmp @cur
+:       lda mv_rest,x
+        sta t2
+        lda mv_rest + MAP_NMOVERS,x
+        sta t3
+@cur:   lda mvk
+        bne :+
+        lda ce_lo,y
+        sta t0
+        lda ce_hi,y
+        sta t1
+        jmp @step
+:       lda fl_lo,y
+        sta t0
+        lda fl_hi,y
+        sta t1
+@step:  lda #0                          ; t4 = speed * dt
+        ldy dt
+        clc
+:       adc mv_speed,x
+        dey
+        bne :-
+        sta t4
+        sec                             ; above or below the end?
+        lda t0
+        sbc t2
+        lda t1
+        sbc t3
+        bvc :+
+        eor #$80
+:       bmi @up
+        sec                             ; down, not past the end
+        lda t0
+        sbc t4
+        sta t0
+        bcs :+
+        dec t1
+:       sec
+        lda t2
+        sbc t0
+        lda t3
+        sbc t1
+        bvc :+
+        eor #$80
+:       bmi @put                        ; end < height: still on the way
+        bpl @there
+@up:    clc
+        lda t0
+        adc t4
+        sta t0
+        bcc :+
+        inc t1
+:       sec
+        lda t0
+        sbc t2
+        lda t1
+        sbc t3
+        bvc :+
+        eor #$80
+:       bmi @put
+@there: lda t2
+        sta t0
+        lda t3
+        sta t1
+        lda mv_st,x                     ; arrived: what next
+        cmp #MS_GO
+        bne :+
+        lda #250                        ; a door waits 4 s, a lift 3
+        ldy mvk
+        beq @w
+        lda #180
+@w:     sta mv_tm,x
+        lda #MS_WAIT
+        bne @st
+:       cmp #MS_GOST
+        bne :+
+        lda #MS_HELD
+        bne @st
+:       lda #MS_REST
+@st:    sta mv_st,x
+@put:   ldy mv_sec,x
+        lda mvk
+        bne :+
+        lda t0
+        sta ce_lo,y
+        lda t1
+        sta ce_hi,y
+        rts
+:       lda t0
+        sta fl_lo,y
+        lda t1
+        sta fl_hi,y
+        rts
+
+; --- walls next to a moving sector -------------------------------------------------------
+; The texel at the top of the seg's walls (SG_TT0-2), which the converter
+; worked out for the heights in the WAD, from the heights now:
+;   one-sided   lower unpegged: yoff - (ceiling - floor), else yoff
+;   upper       upper unpegged: yoff, else yoff - (ceiling - back ceiling)
+;   lower       lower unpegged: yoff + ceiling - back floor, else yoff
+; each modulo the texture's height.
+dyn_tt: ldx fsec
+        ldy #SG_YOFF
+        lda (ssp),y
+        sta dyo
+        lda bsec
+        cmp #$FF
+        bne @two
+        lda dyo
+        sta t0
+        lda #0
+        sta t1
+        lda sflags
+        and #1
+        beq :+
+        sec                             ; - (ceiling - floor)
+        lda t0
+        sbc ce_lo,x
+        sta t0
+        lda t1
+        sbc ce_hi,x
+        sta t1
+        clc
+        lda t0
+        adc fl_lo,x
+        sta t0
+        lda t1
+        adc fl_hi,x
+        sta t1
+:       ldy #SG_TM
+        jsr dyn_mod
+        ldy #SG_TT0
+        sta (ssp),y
+        rts
+@two:   lda dyo                         ; upper
+        sta t0
+        lda #0
+        sta t1
+        lda sflags
+        and #2
+        bne :+
+        ldy bsec
+        sec
+        lda t0
+        sbc ce_lo,x
+        sta t0
+        lda t1
+        sbc ce_hi,x
+        sta t1
+        clc
+        lda t0
+        adc ce_lo,y
+        sta t0
+        lda t1
+        adc ce_hi,y
+        sta t1
+:       ldy #SG_TU
+        jsr dyn_mod
+        ldy #SG_TT1
+        sta (ssp),y
+        ldx fsec                        ; lower
+        lda dyo
+        sta t0
+        lda #0
+        sta t1
+        lda sflags
+        and #1
+        beq :+
+        ldy bsec
+        clc
+        lda t0
+        adc ce_lo,x
+        sta t0
+        lda t1
+        adc ce_hi,x
+        sta t1
+        sec
+        lda t0
+        sbc fl_lo,y
+        sta t0
+        lda t1
+        sbc fl_hi,y
+        sta t1
+:       ldy #SG_TL
+        jsr dyn_mod
+        ldy #SG_TT2
+        sta (ssp),y
+        rts
+
+; A = t1:t0 (signed) modulo the height of the seg's texture at field Y.
+dyn_mod:
+        lda (ssp),y
+        beq @out
+        tay
+        lda tx_H0,y
+        sta t2
+        lda tx_H1,y
+        sta t3
+        ora t2
+        beq @out
+:       lda t1                          ; below 0: add
+        bpl :+
+        clc
+        lda t0
+        adc t2
+        sta t0
+        lda t1
+        adc t3
+        sta t1
+        jmp :-
+:       sec                             ; while >= height: subtract
+        lda t0
+        sbc t2
+        tay
+        lda t1
+        sbc t3
+        bcc :+
+        sta t1
+        sty t0
+        bcs :-
+:       lda t0
+@out:   rts
+
+; --- the status bar -----------------------------------------------------------------------
+hud:    lda health
+        ldx #8
+        jsr put3
+        lda armour
+        ldx #20
+        jsr put3
+        ldy weapon                      ; ammo: the weapon's
+        lda #$20
+        cpy #0
+        bne :+
+        sta HUD_VAL + 30                ; the fist has none
+        sta HUD_VAL + 31
+        sta HUD_VAL + 32
+        beq @keys
+:       lda bullets
+        cpy #1
+        beq :+
+        lda shells
+:       ldx #30
+        jsr put3
+@keys:  lda pkeys
+        and #1
+        beq :+
+        lda #$02                        ; B, blue
+        ldx #6
+        bne @k
+:       lda #$2D
+        ldx #11
+@k:     sta HUD_VAL + 39
+        stx HUD_VAL + HUD_COL + 39
+        ; the weapons: in hand yellow, owned white, the others dark
+        ldx #2
+@w:     lda #11
+        sta t0
+        lda bits,x
+        and wowned
+        beq :+
+        lda #1
+        sta t0
+        cpx weapon
+        bne :+
+        lda #7
+        sta t0
+:       ldy wpn_col,x
+        lda wpn_len,x
+        sta t1
+        lda t0
+:       sta HUD_WPN + HUD_COL,y
+        iny
+        dec t1
+        bne :-
+        dex
+        bpl @w
+        rts
+
+; A as three digits at column X of the values row.
+put3:   ldy #$30
+:       cmp #100
+        bcc :+
+        sbc #100
+        iny
+        bne :-
+:       pha
+        tya
+        sta HUD_VAL,x
+        pla
+        ldy #$30
+:       cmp #10
+        bcc :+
+        sbc #10
+        iny
+        bne :-
+:       ora #$30
+        sta HUD_VAL + 2,x
+        tya
+        sta HUD_VAL + 1,x
+        rts
+
+; --- the end of the level ---------------------------------------------------------------------
+; The exit switch: the lists run out, the picture goes, the time comes up;
+; fire starts the level again.
+level_done:
+        jsr dma_drain
+        sei
+        lda #0
+        sta VICX_IRQ_EN
+        lda #VICX_CTRL_BGTRANS          ; no layer: the text screen on black
+        sta VICX_CTRL
+        ldx #0
+        lda #$20
+:       sta $0400,x
+        sta $0500,x
+        sta $0600,x
+        sta $06E8,x
+        inx
+        bne :-
+        ldx #0
+:       lda msg_done,x
+        beq :+
+        and #$3F
+        sta $0400 + 9 * 40 + 13,x
+        inx
+        bne :-
+:       ldx #0
+:       lda msg_time,x
+        beq :+
+        and #$3F
+        sta $0400 + 12 * 40 + 13,x
+        inx
+        bne :-
+:       ldx #0
+:       lda msg_fire,x
+        beq :+
+        and #$3F
+        sta $0400 + 16 * 40 + 13,x
+        inx
+        bne :-
+:       lda gt_min
+        ldx #0
+        jsr put2
+        lda #$3A
+        sta $0400 + 12 * 40 + 22
+        lda gt_sec
+        ldx #3
+        jsr put2
+:       lda $DC00                       ; fire up, then down
+        and #$10
+        beq :-
+:       lda $DC00
+        and #$10
+        bne :-
+        rts
+
+; A as two digits at column 20 + X of the time's row.
+put2:   ldy #$30
+:       cmp #10
+        bcc :+
+        sbc #10
+        iny
+        bne :-
+:       ora #$30
+        sta $0400 + 12 * 40 + 21,x
+        tya
+        sta $0400 + 12 * 40 + 20,x
+        rts
+
+msg_done: .byte "LEVEL COMPLETE", 0
+msg_time: .byte "TIME", 0
+msg_fire: .byte "PRESS FIRE", 0
+
+.bss
+kdown:    .res 1
+kprev:    .res 1
+kedge:    .res 1
+gstate:   .res 1                ; 1: the level is done
+health:   .res 1
+armour:   .res 1
+bullets:  .res 1
+shells:   .res 1
+pkeys:    .res 1                ; bit 0: the blue key
+wowned:   .res 1                ; bit 0 fist, 1 pistol, 2 shotgun
+weapon:   .res 1
+msgt:     .res 1
+gt_fr:    .res 1                ; the clock: frames, seconds, minutes
+gt_sec:   .res 1
+gt_min:   .res 1
+opx:      .res 2                ; where the viewer was before the move
+opy:      .res 2
+sgx:      .res 2                ; a segment: start and step
+sgy:      .res 2
+sgdx:     .res 2
+sgdy:     .res 2
+lax:      .res 2                ; a game line's ends
+lay:      .res 2
+lbx:      .res 2
+lby:      .res 2
+lox:      .res 2                ; lside: the line and the point
+loy:      .res 2
+lvx:      .res 2
+lvy:      .res 2
+qx:       .res 2
+qy:       .res 2
+lsa:      .res 1
+lnx:      .res 1
+lnwant:   .res 1
+mvi:      .res 1
+mvk:      .res 1
+dyo:      .res 1
+mv_st:    .res MAP_NMOVERS
+mv_tm:    .res MAP_NMOVERS
+.code
