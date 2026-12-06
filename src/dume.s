@@ -40,8 +40,8 @@
 NEED_XRAM_MB = 2
 NEED_FEAT    = VICX_FEAT_BITMAP | VICX_FEAT_BLITTER
 CPU_TEXT     = $0400 + 0 * 40 + 32  ; top row, right
-LD_IN        = $6000                ; the loader's buffers: inside the room of the
-LD_OUT       = $8100                ; RAM image, which is copied in after loading
+LD_IN        = $7C00                ; the loader's buffers: where the records and the
+LD_OUT       = $9D00                ; RAM image go, which is copied in after loading
 .include "demo.inc"
 .include "assets.inc"
 .include "dume_map.inc"
@@ -62,9 +62,9 @@ PLIST   = $1A800                ; scaled-copy descriptors
 .assert PLIST + (MAXP + 1) * 32 <= $20000, error, "the lists run past VRAM"
 MAXF    = 320                   ; fill records a frame
 MAXP    = 448                   ; piece records a frame
-PREC    = $4400                 ; piece records, 11 bytes: descriptor +2-+12
+PREC    = $7C00                 ; piece records, 11 bytes: descriptor +2-+12
 FREC    = PREC + MAXP * 11      ; fill records, 7 bytes: +6-+12
-.assert FREC + MAXF * 7 <= $6000, error, "records run into the RAM image"
+.assert FREC + MAXF * 7 <= MAP_RAM0_C64, error, "records run into the RAM image"
 PSTEP   = $F700                 ; the pieces' Y steps and start fractions: +26-+28
 FVAL    = PSTEP + MAXP * 3      ; the fills' values: +18
 .assert MAP_RAM1_C64 + MAP_RAM1_LEN <= PSTEP, error, "the RAM image runs into the steps"
@@ -857,8 +857,12 @@ render:
         sta fcol
         jsr new_fill_wide
         lda #<MAP_ROOT
-        sta node
+        sta nid
         lda #>MAP_ROOT
+        sta nid + 1
+        lda #<nstk
+        sta node
+        lda #>nstk
         sta node + 1
         jmp walk
 
@@ -873,10 +877,23 @@ new_fill_wide:
         jmp fill_next
 
 ; --- the BSP ----------------------------------------------------------------------
-; Front to back from `node': the side the viewer is on, then the other side
-; if its bounding box is in view and not hidden.
+; Front to back from node `nid' (its XRAM address / 8): the side the viewer
+; is on, then the other side if its bounding box is in view and not hidden.
+; The node's record is fetched into this depth's slot of nstk, at `node'.
 walk:
         jsr poll_dma
+        lda node
+        sta REU_C64
+        lda node + 1
+        sta REU_C64 + 1
+        jsr reu_nid
+        lda #22
+        sta REU_LEN
+        lda #0
+        sta REU_LEN + 1
+        sta REU_CTRL
+        lda #$91                        ; REU to C64, now
+        sta REU_CMD
         inc st_nodes
         bne :+
         inc st_nodes + 1
@@ -885,22 +902,13 @@ walk:
         PE 0
         ldx stp
         sta wstk_s,x
-        lda node
-        sta wstk_l,x
-        lda node + 1
-        sta wstk_h,x
         inc stp
-        lda wstk_s,x
         jsr walk_child
         dec stp
         lda nsolid
         cmp #160
         beq @ret
         ldx stp
-        lda wstk_l,x
-        sta node
-        lda wstk_h,x
-        sta node + 1
         lda wstk_s,x
         eor #1
         sta wside
@@ -926,28 +934,32 @@ walk_child:
         adc #8
         tay
         lda (node),y
-        tax
+        sta nid
         iny
         lda (node),y
-        stx node
-        sta node + 1
+        sta nid + 1
         lda t7
         bne subsector
-        jmp walk
+        clc                             ; a node: the next slot down
+        lda node
+        adc #22
+        sta node
+        bcc :+
+        inc node + 1
+:       jsr walk
+        sec
+        lda node
+        sbc #22
+        sta node
+        bcs :+
+        dec node + 1
+:       rts
 
-; Fetch subsector (node * 8 in XRAM, t7 segs) with the REU and draw its segs.
-subsector:
-        inc st_ssecs
-        bne :+
-        inc st_ssecs + 1
-:
-        lda #<ssbuf
-        sta REU_C64
-        lda #>ssbuf
-        sta REU_C64 + 1
-        lda node                        ; address = node * 8
+; REU address = nid * 8.
+reu_nid:
+        lda nid
         sta t0
-        lda node + 1
+        lda nid + 1
         sta t1
         lda #0
         sta t2
@@ -963,6 +975,19 @@ subsector:
         sta REU_ADDR + 1
         lda t2
         sta REU_ADDR + 2
+        rts
+
+; Fetch subsector (nid * 8 in XRAM, t7 segs) with the REU and draw its segs.
+subsector:
+        inc st_ssecs
+        bne :+
+        inc st_ssecs + 1
+:
+        lda #<ssbuf
+        sta REU_C64
+        lda #>ssbuf
+        sta REU_C64 + 1
+        jsr reu_nid
         lda t7                          ; length = 2 + 24 * segs
         sta t3
         lda #0
@@ -5107,9 +5132,11 @@ rowaddr_hi: .res 202
 ccbuf:    .res 160              ; ceiling clip + 1, a column
 fcbuf:    .res 160              ; floor clip + 1
 solid:    .res 160              ; column done
-wstk_l:   .res 64               ; walk stack: node, side
-wstk_h:   .res 64
-wstk_s:   .res 64
+wstk_s:   .res 64               ; walk stack: the side taken first
+.segment "BSS2"
+nstk:     .res 64 * 22          ; and the node records
+.bss
+nid:      .res 2                ; the node or subsector to fetch (XRAM address / 8)
 bbx_lo:   .res 4                ; box: top, bottom, left, right
 bbx_hi:   .res 4
 bba1:     .res 2

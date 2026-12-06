@@ -21,6 +21,7 @@ XRAM layout (all addresses from 0):
                unpegged, 1 upper unpegged, 2 two-sided, 6 darker, 7
                lighter), the texel at the top of the middle, upper and
                lower wall (0-255, full res), 0, linedef (u16)
+  nodes        the BSP, 24 bytes a node, 8-byte aligned: see node_record()
   grid         collision grid, page aligned: 256 cells a row, 16 map
                units a cell (GRID_SHIFT), the sector at the cell's centre
                or $FF where a wall is closer than RADIUS
@@ -30,13 +31,12 @@ XRAM layout (all addresses from 0):
                copies made with the WAD's COLORMAP
 
 The RAM image (C64 RAM, from RAM_C64):
-  tables       page-aligned, see TABLES below
+  tables       page-aligned, see tables() below
   sectors      structure of arrays, NSECT each: floor lo/hi, ceil lo/hi,
                light (0-15), floor colour, ceiling colour, flags (bit 0 sky)
   textures     structure of arrays, NTEX + 1 each (0 = none): XRAM address
                of shade 0 (3 bytes), shade stride (3), column length (2),
                width mask (1), height in texels (2), height in map units (2)
-  nodes        22 bytes each, see node_record()
 
 The demo draws a Doom-format map with its own engine; nothing here comes
 from any id Software release.  Freedoom's data is under its own BSD-style
@@ -53,12 +53,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wad as wadlib  # noqa: E402
 
-RAM_C64 = 0x6000                 # where the RAM image goes in C64 RAM
-RAM_END = 0xC000                 # first byte after the image's room ($6000-$BFFF)
+RAM_C64 = 0x9800                 # where the RAM image goes in C64 RAM
+RAM_END = 0xC000                 # first byte after the image's room ($9800-$BFFF)
 RAM_HI = 0xE000                  # a second room under the KERNAL: $E000-$FFEF
 RAM_HI_END = 0xFFF0
 SEGREC = 24
 NODEREC = 22
+NODESTEP = 24                    # a node record's room in XRAM (8-byte aligned)
 VIEWZ = 41                       # eye height over the floor
 
 # --- maths shared by the engine and its model --------------------------------
@@ -188,7 +189,7 @@ def nearest(pal, rgb, avoid=()):
 
 def node_record(nd, children, nsegs, origin, shift):
     """22 bytes: partition x, y, dx, dy (s16); right and left child (u16:
-    a node's C64 address, or a subsector's XRAM address / 8); right and
+    a node's or a subsector's XRAM address / 8); right and
     left seg counts (0 = the child is a node); right and left bounding box
     (top, bottom, left, right; map units - origin, >> shift, rounded out)."""
     ox, oy = origin
@@ -383,7 +384,6 @@ def convert(wadpath, mapname, budget):
     tex_names = ("tx_a0", "tx_a1", "tx_a2", "tx_s0", "tx_s1", "tx_s2", "tx_l0", "tx_l1",
                  "tx_wmask", "tx_h0", "tx_h1", "tx_H0", "tx_H1")
     blobs = [(n, len(b), 256) for n, b in tabs]
-    blobs.append(("nodes", len(m.nodes) * NODEREC, 1))
     blobs += [(n, nsect, 1) for n in sect_names]
     blobs += [(n, ntex + 1, 1) for n in tex_names]
     rooms = [[RAM_C64, RAM_END, bytearray()], [RAM_HI, RAM_HI_END, bytearray()]]
@@ -430,7 +430,12 @@ def convert(wadpath, mapname, budget):
         for k in range(ss.count):
             xram += segs_out[ss.first + k]
         assert ss.count < 256
-    assert len(xram) < 8 * 65536, "subsector records past 512 KB"
+    # BSP nodes: 22 bytes in 24, fetched like subsectors
+    while len(xram) % 8:
+        xram.append(0)
+    node_x = len(xram)
+    xram += bytes(len(m.nodes) * NODESTEP)
+    assert len(xram) < 8 * 65536, "subsector and node records past 512 KB"
     # collision grid: 256 cells a row, GRID units each; a cell holds the
     # sector its centre is in, or $FF where a wall is too close to stand
     while len(xram) % 256:
@@ -504,7 +509,6 @@ def convert(wadpath, mapname, budget):
     shift = 4
     while ((max(max(xs) - origin[0], max(ys) - origin[1]) + (1 << shift)) >> shift) > 255:
         shift += 1
-    node_base = syms["nodes"]
     nb = bytearray()
     for nd in m.nodes:
         ch, ns = [], []
@@ -514,10 +518,10 @@ def convert(wadpath, mapname, budget):
                 ch.append(ss_addr[k] >> 3)
                 ns.append(m.subsectors[k].count)
             else:
-                ch.append(node_base + c * NODEREC)
+                ch.append((node_x + c * NODESTEP) >> 3)
                 ns.append(0)
-        nb += node_record(nd, ch, ns, origin, shift)
-    put("nodes", nb)
+        nb += node_record(nd, ch, ns, origin, shift) + bytes(NODESTEP - NODEREC)
+    xram[node_x:node_x + len(nb)] = nb
     for room, x in zip(rooms, room_x):
         xram[x:x + len(room[2])] = room[2]
     ram_parts = [(x, room[0], len(room[2])) for room, x in zip(rooms, room_x)]
@@ -525,7 +529,7 @@ def convert(wadpath, mapname, budget):
 
     start = next(t for t in m.things if t.type == 1)
     info = dict(map=mapname, ram_parts=ram_parts, ram_len=ram_len, syms=syms,
-                root=node_base + (len(m.nodes) - 1) * NODEREC,
+                root=(node_x + (len(m.nodes) - 1) * NODESTEP) >> 3,
                 start=[start.x, start.y, (start.angle * 65536 // 360) & 0xFFFF],
                 nshades=nshades, levels=levels, trans=trans, remapped=remap is not None,
                 origin=list(origin), bbshift=shift, nsect=nsect, ntex=ntex,
@@ -545,7 +549,7 @@ def write_inc(info, path):
                   f"MAP_RAM{k}_C64  = ${c:04X}",
                   f"MAP_RAM{k}_LEN  = {n}"]
     lines += [
-              f"MAP_ROOT      = ${info['root']:04X}       ; the root node",
+              f"MAP_ROOT      = ${info['root']:04X}       ; the root node (XRAM address / 8)",
               f"MAP_START_X   = {info['start'][0]}",
               f"MAP_START_Y   = {info['start'][1]}",
               f"MAP_START_ANG = ${info['start'][2]:04X}",
