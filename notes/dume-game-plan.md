@@ -48,6 +48,21 @@ their sprites, enemies, weapons and a status bar. Freedoom's data only.
 6. **Frame rate.** The benchmark after each step; the costs go into
    `notes/dume-issues.md`.
 
+## Where it is (2026-12-05)
+
+Steps 0 to 5 are in, checked in VICE (screenshots and memory dumps of test
+builds, `DUME_JOYTEST`); the costs are in `notes/dume-issues.md`. Different
+from the plan above:
+
+- Sprite records do not share the walls' buffer: they have 255 of their
+  own in the RAM under the I/O.
+- The weapon hits the monster the renderer drew under the middle of the
+  view, so no separate line-of-sight test was needed.
+- Troopers drop a clip and sergeants a shotgun: on skill 3 the map has no
+  shotgun lying about.
+- Still to do: a run on the C64U, and the list under "Open in the game"
+  in `notes/dume-issues.md`.
+
 ## Controls
 
 - Joystick port 2: up/down walk, left/right turn, fire shoots.
@@ -55,6 +70,8 @@ their sprites, enemies, weapons and a status bar. Freedoom's data only.
   with left/right also steps sideways.
 - The benchmark: built with `DUME_BENCH`, or F7 held at start (fire no
   longer starts it, since fire shoots).
+- Test builds: `VICX_DEMO_DEFS="DUME_JOYTEST=n TEST_X=.. TEST_Y=.. TEST_A=.."`
+  starts at a place and plays a script of joystick and keys.
 
 ## Not modelled
 

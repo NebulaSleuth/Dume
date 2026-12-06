@@ -61,6 +61,36 @@ VICE's CPU history over several frames (cycles, at 1 MHz):
 Turbo gives 56x on this code (2596 ms -> 46.4 ms), against about 60x for
 plain RAM work.
 
+### The game on top (2026-12-05)
+
+Dume is now a game (`notes/dume-game-plan.md`): a 160x168 view over a
+text status bar, BSP nodes fetched from XRAM, doors and lifts, the map's
+things and monsters as sprites, a weapon in hand. The same camera path in
+VICE at 1 MHz (the C64U has not been timed with this build yet):
+
+| Build | 6502 per frame | scatter + start | wall pieces |
+|---|---|---|---|
+| before (200-row view, nodes in RAM) | 2596 ms | 6.6 ms | 289 |
+| nodes in XRAM, 168-row view, no sprites | 2585 ms | 7.1 ms | 282 |
+| + the things on the path | 2681 ms | 7.7 ms | 282 |
+| + the pistol in hand (all of it) | 2710 ms | 8.6 ms | 282 |
+
+- The node fetches (68 a frame, 22 bytes each by REU) and the shorter view
+  about cancel out.
+- Things cost 3.7% on this path (a few pickups, corpses and monsters in
+  view), the weapon 1.1% (41 columns), the second scatter 1.5 ms at 1 MHz.
+  By the turbo ratio that is about 23 fps where the engine alone ran 24.
+- Not in these numbers, because the benchmark does not run them: the
+  game's own work each frame (keys, 44 game lines, 20 movers, 219 thing
+  slots for pickups and monsters). Each awake monster that moves costs a
+  BSP descent (about 15 node fetches) to find its subsector.
+
+Memory after the change: the program is `$0801-$5AE6` (room to `$62FF`),
+the node stack `$6300`, the game's tables `$6880-$75FF`, wall and fill
+records `$7600-$91FF`, the RAM image `$9800-$BFFF` and `$E000-$F6FF`,
+sprite records in the RAM under the I/O at `$D000`. XRAM holds 1.80 MB of
+2 MB: textures 1.38 MB (3 shades), sprite frames 0.27 MB.
+
 ## Issues
 
 Each: what was expected, what happened, how to see it, and whose it is.
@@ -158,10 +188,11 @@ Each: what was expected, what happened, how to see it, and whose it is.
   in VICE.
 
 ### 11. 64 KB of C64 RAM is the real limit on maps (demo)
-- The RAM image (tables 14 KB, BSP nodes 15 KB, sectors, textures) is
-  30 KB, the program 14 KB, the frame's records 9 KB; E1M1 fits, E1M2 (1103
-  nodes, 24 KB) does not. Nodes could move to XRAM and be fetched like
-  subsectors, at a DMA per node.
+- The RAM image (tables 14 KB, BSP nodes 15 KB, sectors, textures) was
+  30 KB, the program 14 KB, the frame's records 9 KB; E1M1 fitted, E1M2
+  (1103 nodes, 24 KB) did not. The nodes are in XRAM now, fetched like
+  subsectors at a DMA per node (the walk keeps a stack of node records):
+  no measurable cost, and the 15 KB went to the game.
 - `demo.inc` fixed the loader's buffers at `$3000`/`$6000`, which held the
   program to `$3F00`; `LD_OUT` can now be set by a demo (Dume puts both
   buffers in its RAM image's room, used only before the image is copied
@@ -215,3 +246,31 @@ Each: what was expected, what happened, how to see it, and whose it is.
    descriptors.
 4. A faster register path and XRAM windows in turbo on the TRX64 port.
 5. A 16-bit frame counter.
+
+### 17. A sprite needs a record a column (spec)
+- Expected: one scaled copy for a sprite's whole rectangle.
+- Happened: a sprite must be cut by the walls in front of it column by
+  column, so it is drawn like a wall: one 1-wide scaled copy a column. A
+  monster close up is 100 columns and more; three corpses at the viewer's
+  feet used 128 records and hid a monster behind them until the room for
+  sprite records was doubled (255 now, in the RAM under the I/O).
+- Would help: a scaled copy with a per-column clip table (top and bottom
+  row for each destination column), or a depth test.
+
+### 18. Worked as hoped: DMA from the RAM under the I/O (spec)
+- The spec says a DMA from C64 RAM never reads ROM or I/O. Dume keeps its
+  sprite records at `$D000-$DFFF` and scatters them from there; the 6502
+  switches the I/O out (`$01` = `$34`) only for the stores. Works in VICE;
+  not yet run on the C64U.
+
+### 19. Open in the game (demo)
+- Not yet run on the C64U: everything since the nodes moved to XRAM.
+- The game logic is 6502 only; `tools/dume_model.py` follows the renderer's
+  walls (nodes in XRAM, the 168-row view), not sprites or movers.
+- Monsters walk through each other and the viewer through them; they do not
+  open doors; a monster behind the viewer cannot shoot (it must be drawn
+  to see). Shots have no spread and leave no puff. No sound.
+- The damaging floors, the light effects, the secrets and the other
+  weapons and pickups of the map are not done (they are left out).
+- Once in VICE a test run showed full health after being hurt; it did not
+  happen again in three longer runs, and nothing was found.
