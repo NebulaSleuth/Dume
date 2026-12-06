@@ -14,7 +14,8 @@
 ; each column: the thing's columns are cut to that there and then.  But a
 ; sprite must be drawn after the walls behind it, and after the sprites
 ; behind it.  So sprite records fill the piece record buffer from the top
-; down while wall records fill it from the bottom up: at the end of the
+; down (MAXS of them at most) while wall records fill it from the bottom
+; up (MAXW at most): at the end of the
 ; frame the sprite records are scattered into the list after the walls',
 ; lowest address first, which is the last made, the farthest.  The weapon
 ; is made first of all, and so drawn last.
@@ -651,15 +652,8 @@ spr_cols:
 ; One record: column cc, rows py1-py2, the frame's column sp_idx.  Carry
 ; set: the buffer is full.
 spr_emit:
-        clc
-        lda np
-        adc nsp
-        tax
-        lda np + 1
-        adc nsp + 1
-        cmp #>MAXP
-        bcc :+
-        cpx #<MAXP
+        lda nsp
+        cmp #MAXS
         bcc :+
         rts                             ; (carry set)
 :       sec
@@ -675,12 +669,6 @@ spr_emit:
         bcs :+
         dec spsp + 1
 :       inc nsp
-        bne :+
-        inc nsp + 1
-:       lda pmax
-        bne :+
-        dec pmax + 1
-:       dec pmax
         ; the frame's row at py1
         lda sp_tt
         sta t2
@@ -877,5 +865,4 @@ sp_istep: .res 2
 sp_idx:   .res 1
 sp_drawn: .res 1                ; bit 0: a column was drawn; bit 7: in the middle
 nsp:      .res 2                ; sprite records this frame
-pmax:     .res 2                ; room left for wall records: MAXP - nsp
 .code

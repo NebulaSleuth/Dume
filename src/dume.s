@@ -68,8 +68,10 @@ FLIST   = $17E00                ; fill descriptors (list in VRAM)
 PLIST   = $1A800                ; scaled-copy descriptors
 .assert PLIST + (MAXP + 1) * 32 <= $20000, error, "the lists run past VRAM"
 MAXF    = 320                   ; fill records a frame
-MAXP    = 448                   ; piece records a frame
-PREC    = $7C00                 ; piece records, 11 bytes: descriptor +2-+12
+MAXW    = 448                   ; piece records a frame: the walls',
+MAXS    = 128                   ; the sprites'
+MAXP    = MAXW + MAXS
+PREC    = $7600                 ; piece records, 11 bytes: descriptor +2-+12
 FREC    = PREC + MAXP * 11      ; fill records, 7 bytes: +6-+12
 .assert FREC + MAXF * 7 <= MAP_RAM0_C64, error, "records run into the RAM image"
 PSTEP   = $F700                 ; the pieces' Y steps and start fractions: +26-+28
@@ -960,10 +962,6 @@ render:
         sta aim_S + 1
         lda #$FF
         sta aim_th
-        lda #<MAXP
-        sta pmax
-        lda #>MAXP
-        sta pmax + 1
         lda #<(PREC + MAXP * 11)
         sta sprp
         lda #>(PREC + MAXP * 11)
@@ -972,7 +970,9 @@ render:
         sta spsp
         lda #>(PSTEP + MAXP * 3)
         sta spsp + 1
+.ifndef DUME_NOWPN                      ; (builds without, to time the parts)
         jsr weapon_draw                 ; first made, last drawn
+.endif
         ; the background: two fills, ceiling colour over the top half
         lda #0
         sta fy1
@@ -1166,7 +1166,9 @@ subsector:
         sta ssp + 1
         lda t7
         sta segleft
+.ifndef DUME_NOTHINGS
         jsr ss_things                   ; its things, cut by the walls so far
+.endif
 @seg:   PS 3
         jsr seg
         PE 3
@@ -3776,10 +3778,11 @@ piece:  PCOUNT 4
         cmp py1
         bcs :+
         rts
-:       lda np                          ; room (the sprites' records come down from the top)
-        cmp pmax
-        lda np + 1
-        sbc pmax + 1
+:       lda np + 1                      ; room (the sprites' records come down from the top)
+        cmp #>MAXW
+        bcc :+
+        lda np
+        cmp #<MAXW
         bcc :+
         rts
 :       stx pk
