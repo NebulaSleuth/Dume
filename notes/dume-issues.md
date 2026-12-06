@@ -66,7 +66,7 @@ plain RAM work.
 Dume is now a game (`notes/dume-game-plan.md`): a 160x168 view over a
 text status bar, BSP nodes fetched from XRAM, doors and lifts, the map's
 things and monsters as sprites, a weapon in hand. The same camera path in
-VICE at 1 MHz (the C64U has not been timed with this build yet):
+VICE at 1 MHz:
 
 | Build | 6502 per frame | scatter + start | wall pieces |
 |---|---|---|---|
@@ -80,6 +80,12 @@ VICE at 1 MHz (the C64U has not been timed with this build yet):
 - Things cost 3.7% on this path (a few pickups, corpses and monsters in
   view), the weapon 1.1% (41 columns), the second scatter 1.5 ms at 1 MHz.
   By the turbo ratio that is about 23 fps where the engine alone ran 24.
+- On the C64U (2026-12-06, Turbo Control "Manual", 48 MHz, which is how the
+  user plays; the `$D031` writes still changed the speed): 12.4 fps at
+  `$00` (91.9 ms of 6502 a frame), 16.8 fps at `$0F` and `$8F` (67.1 ms;
+  lists 1.1 ms, scatter and start 1.5 ms). The engine alone ran at about
+  18 fps at this setting. Not timed with "U64 Turbo Registers" (24 fps
+  before).
 - Not in these numbers, because the benchmark does not run them: the
   game's own work each frame (keys, 44 game lines, 20 movers, 219 thing
   slots for pickups and monsters). Each awake monster that moves costs a
@@ -260,11 +266,13 @@ Each: what was expected, what happened, how to see it, and whose it is.
 ### 18. Worked as hoped: DMA from the RAM under the I/O (spec)
 - The spec says a DMA from C64 RAM never reads ROM or I/O. Dume keeps its
   sprite records at `$D000-$DFFF` and scatters them from there; the 6502
-  switches the I/O out (`$01` = `$34`) only for the stores. Works in VICE;
-  not yet run on the C64U.
+  switches the I/O out (`$01` = `$34`) only for the stores. Works in VICE
+  and on the C64U.
 
 ### 19. Open in the game (demo)
-- Not yet run on the C64U: everything since the nodes moved to XRAM.
+- On the C64U the game starts, draws, and was played for a few minutes
+  (moving, shooting, a kill, a pickup); doors, lifts, the keys and the
+  exit were not checked there by this session.
 - The game logic is 6502 only; `tools/dume_model.py` follows the renderer's
   walls (nodes in XRAM, the 168-row view), not sprites or movers.
 - Monsters walk through each other and the viewer through them; they do not

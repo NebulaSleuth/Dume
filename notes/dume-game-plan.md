@@ -60,8 +60,10 @@ from the plan above:
   view, so no separate line-of-sight test was needed.
 - Troopers drop a clip and sergeants a shotgun: on skill 3 the map has no
   shotgun lying about.
-- Still to do: a run on the C64U, and the list under "Open in the game"
-  in `notes/dume-issues.md`.
+- It runs on the C64U: 16.8 fps on the benchmark at the 48 MHz manual
+  setting (the engine alone: about 18).
+- Still to do: the list under "Open in the game" in
+  `notes/dume-issues.md`.
 
 ## Controls
 
