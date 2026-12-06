@@ -319,6 +319,172 @@ def specials(m):
     return movers, lines
 
 
+# --- things and their sprites ---------------------------------------------------
+# thing kinds (th_kind); the engine's TK_* constants come from here
+TK = dict(NONE=0, BONUS_H=1, BONUS_A=2, STIM=3, MEDI=4, CLIP=5, AMMO=6, SHELLS=7, SBOX=8, SHOTGUN=9,
+          ARMOUR1=10, ARMOUR2=11, BLUEKEY=12, SOUL=13, DECOR=20, CORPSE=21, BALL=24, PUFF=25,
+          TROOPER=32, SERGEANT=33, IMP=34, DEMON=35, SPECTRE=36)
+# map thing type -> (kind, sprite lump)
+ITEMS = {2014: ("BONUS_H", "BON1A0"), 2015: ("BONUS_A", "BON2A0"), 2011: ("STIM", "STIMA0"),
+         2012: ("MEDI", "MEDIA0"), 2007: ("CLIP", "CLIPA0"), 2048: ("AMMO", "AMMOA0"),
+         2008: ("SHELLS", "SHELA0"), 2049: ("SBOX", "SBOXA0"), 2001: ("SHOTGUN", "SHOTA0"),
+         2018: ("ARMOUR1", "ARM1A0"), 2019: ("ARMOUR2", "ARM2A0"), 5: ("BLUEKEY", "BKEYA0"),
+         2013: ("SOUL", "SOULA0"),
+         2035: ("DECOR", "BAR1A0"), 47: ("DECOR", "SMITA0"), 54: ("DECOR", "TRE2A0"), 43: ("DECOR", "TRE1A0"),
+         2028: ("DECOR", "COLUA0"), 48: ("DECOR", "ELECA0"), 15: ("DECOR", "PLAYN0"), 10: ("DECOR", "PLAYW0"),
+         12: ("DECOR", "PLAYW0"), 24: ("DECOR", "POL5A0"), 26: ("DECOR", "POL6A0"),
+         18: ("DECOR", "POSSL0"), 19: ("DECOR", "SPOSL0"), 20: ("DECOR", "TROOM0"), 21: ("DECOR", "SARGN0")}
+# map thing type -> (kind, sprite, health); frames: walk, attack, pain, death
+MONSTERS = {3004: ("TROOPER", "POSS", 20), 9: ("SERGEANT", "SPOS", 30), 3001: ("IMP", "TROO", 60),
+            3002: ("DEMON", "SARG", 150), 58: ("SPECTRE", "SARG", 150)}
+MFRAMES = {"POSS": ("ABCD", "EFE", "G", "HIJKL"), "SPOS": ("ABCD", "EFE", "G", "HIJKL"),
+           "TROO": ("ABCD", "EFG", "H", "IJKLM"), "SARG": ("ABCD", "EFG", "H", "IJKMN")}
+M_WALK, M_ATTACK, M_PAIN, M_DEATH, M_FRAMES = 0, 32, 35, 36, 41    # a monster's frames, from its first
+# other sprites the game draws: (symbol, lump, shaded)
+EXTRA = [("BALL", "BAL1A0", 0), ("BALL2", "BAL1B0", 0), ("BALLX", "BAL1C0", 0), ("BALLX2", "BAL1D0", 0),
+         ("BALLX3", "BAL1E0", 0), ("PUFF", "PUFFA0", 0), ("PUFF2", "PUFFB0", 0), ("PUFF3", "PUFFC0", 0),
+         ("BLOOD", "BLUDA0", 0), ("BLOOD2", "BLUDB0", 0), ("BLOOD3", "BLUDC0", 0),
+         ("FIST", "PUNGA0", 0), ("FIST2", "PUNGC0", 0), ("FIST3", "PUNGD0", 0),
+         ("PISTOL", "PISGA0", 0), ("PISTOL2", "PISGB0", 0), ("PISTOL3", "PISGC0", 0), ("PISTOLF", "PISFA0", 0),
+         ("SHOTGUN", "SHTGA0", 0), ("SHOTGUN2", "SHTGB0", 0), ("SHOTGUN3", "SHTGC0", 0),
+         ("SHOTGUN4", "SHTGD0", 0), ("SHOTGUNF", "SHTFA0", 0)]
+SPARE_THINGS = 8                 # slots for fireballs and puffs
+
+
+class Sprites:
+    """The sprite frames the game uses: each lump's pixels once in XRAM
+    (half size, column by column, in pre-shaded copies), and 8-byte frame
+    records that point at them: address (3), columns, rows, left and top
+    offset in half pixels (signed), shades | $80 if drawn mirrored."""
+
+    def __init__(self, w, cmaps, levels, pal, trans):
+        self.w, self.cmaps, self.levels, self.pal, self.trans = w, cmaps, levels, pal, trans
+        self.lumps = w.between(["S_START", "SS_START"], ["S_END", "SS_END"])
+        self.data = bytearray()
+        self.where = {}                 # (lump, shaded) -> (offset, w2, h2, left, top)
+        self.frames = []                # (lump, shaded, mirrored)
+        self.index = {}
+        self.swap = nearest(pal, pal[trans], avoid=(trans,))
+
+    def lump_for(self, spr, frame, rot):
+        """(lump name, mirrored) of a sprite's frame seen from rotation 1-8"""
+        for r in (str(rot), "0"):
+            for n in self.lumps:
+                if n[:4] != spr:
+                    continue
+                if n[4:6] == frame + r:
+                    return n, False
+                if len(n) == 8 and n[6:8] == frame + r:
+                    return n, True
+        raise SystemExit(f"no sprite {spr}{frame}{rot}")
+
+    def frame(self, lump, shaded=True, mirrored=False, again=False):
+        """the number of a frame record for the lump (a new one if `again')"""
+        key = (lump, shaded, mirrored)
+        if key not in self.index or again:
+            if (lump, shaded) not in self.where:
+                self.where[(lump, shaded)] = self.pixels(lump, shaded)
+            self.index[key] = len(self.frames)
+            self.frames.append(key)
+        return self.index[key]
+
+    def pixels(self, lump, shaded):
+        d = self.w.lump(self.lumps[lump])
+        W, H, left, top = struct.unpack_from("<HHhh", d, 0)
+        _, _, cols = self.w.picture(self.lumps[lump])
+        w2, h2 = (W + 1) // 2, (H + 1) // 2
+        assert w2 < 256 and h2 < 256, lump
+        base = []
+        for x in range(w2):
+            col = [None] * h2
+            for row, v in cols[2 * x]:
+                if row % 2 == 0:
+                    col[row // 2] = v
+            base.append(col)
+        off = len(self.data)
+        for lev in (self.levels if shaded else [0]):
+            cm = self.cmaps[lev]
+            for col in base:
+                for v in col:
+                    if v is None:
+                        self.data.append(self.trans)
+                    else:
+                        v = cm[v]
+                        self.data.append(self.swap if v == self.trans else v)
+        clamp = lambda v: max(-128, min(127, v))    # noqa: E731
+        return off, w2, h2, clamp(left // 2), clamp(top // 2), W
+
+    def records(self, base):
+        out = bytearray()
+        for lump, shaded, mirrored in self.frames:
+            off, w2, h2, left, top, W = self.where[(lump, shaded)]
+            if mirrored:
+                left = max(-128, min(127, (W - left) // 2))
+            a = base + off
+            n = len(self.levels) if shaded else 1
+            out += bytes([a & 255, (a >> 8) & 255, a >> 16, w2, h2, left & 255, top & 255,
+                          n | (0x80 if mirrored else 0)])
+        return bytes(out)
+
+
+def locate_ss(m, x, y):
+    """the subsector at (x, y), by the BSP"""
+    n = len(m.nodes) - 1
+    while True:
+        nd = m.nodes[n]
+        if nd.dx == 0:
+            side = int(nd.dy > 0) if x <= nd.x else int(nd.dy < 0)
+        elif nd.dy == 0:
+            side = int(nd.dx < 0) if y <= nd.y else int(nd.dx > 0)
+        else:
+            side = 0 if (y - nd.y) * nd.dx < nd.dy * (x - nd.x) else 1
+        c = nd.right if side == 0 else nd.left
+        if c & wadlib.NF_SUBSECTOR:
+            return c & 0x7FFF
+        n = c
+
+
+def things(m, spr):
+    """The map's things the game knows (skill 3, single player), and the
+    frame numbers the engine needs (FR_*)."""
+    fr = {}
+    for sym, lump, shaded in EXTRA:
+        fr[sym] = spr.frame(lump, bool(shaded))
+    for kind, name, hp in MONSTERS.values():
+        if name in fr:
+            continue
+        walk, attack, pain, death = MFRAMES[name]
+        ids = []
+        for f in walk:                              # records in a row: M_WALK, M_ATTACK, ...
+            for rot in range(1, 9):
+                lump, mirrored = spr.lump_for(name, f, rot)
+                ids.append(spr.frame(lump, True, mirrored, again=True))
+        for f in attack + pain:
+            lump, mirrored = spr.lump_for(name, f, 1)
+            ids.append(spr.frame(lump, True, mirrored, again=True))
+        for f in death:
+            ids.append(spr.frame(spr.lump_for(name, f, 0)[0], True, False, again=True))
+        fr[name] = ids
+    out = []
+    for t in m.things:
+        if not t.flags & 2 or t.flags & 16:
+            continue
+        if t.type in MONSTERS:
+            kind, name, hp = MONSTERS[t.type]
+            frame = 0
+        elif t.type in ITEMS:
+            kind, lump = ITEMS[t.type]
+            if lump not in spr.lumps:
+                print(f"thing {t.type}: no sprite {lump}", file=sys.stderr)
+                continue
+            frame, hp = spr.frame(lump, True), 0
+        else:
+            continue
+        out.append(dict(x=t.x, y=t.y, kind=TK[kind], frame=frame, hp=hp,
+                        ang=(t.angle * 256 // 360) & 255, ss=locate_ss(m, t.x, t.y)))
+    return out, fr
+
+
 def convert(wadpath, mapname, budget):
     w = wadlib.Wad(wadpath)
     m = w.map(mapname)
@@ -502,26 +668,6 @@ def convert(wadpath, mapname, budget):
                 return
         raise AssertionError(name)
 
-    # --- the game's tables: structures of arrays, in a room of their own ------
-    game = bytearray()
-
-    def gput(name, vals, word=False):
-        syms[name] = RAM_GAME + len(game)
-        game.extend(bytes(v & 255 for v in vals))
-        if word:
-            game.extend(bytes((v >> 8) & 255 for v in vals))
-
-    gput("mv_sec", [mv["sector"] for mv in movers])
-    gput("mv_kind", [MV_FLOOR if mv["floor"] else 0 for mv in movers])
-    gput("mv_speed", [mv["speed"] for mv in movers])
-    gput("mv_rest", [mv["rest"] for mv in movers], True)
-    gput("mv_act", [mv["act"] for mv in movers], True)
-    for k in ("x1", "y1", "x2", "y2"):
-        gput("ln_" + k, [g[k] for g in glines], True)
-    gput("ln_kind", [g["kind"] for g in glines])
-    gput("ln_mv", [g["mover"] for g in glines])
-    assert RAM_GAME + len(game) <= RAM_GAME_END, "the game's tables are too big"
-
     # --- XRAM image -----------------------------------------------------------
     xram = bytearray()
     xram += b"".join(bytes(pal[i]) + b"\0" for i in range(256))
@@ -530,7 +676,7 @@ def convert(wadpath, mapname, budget):
         room_x.append(len(xram))
         xram += bytes(len(room[2]))
     game_x = len(xram)
-    xram += game
+    xram += bytes(RAM_GAME_END - RAM_GAME)          # the game's tables (filled in below)
     while len(xram) % 8:
         xram.append(0)
     # subsectors
@@ -581,6 +727,50 @@ def convert(wadpath, mapname, budget):
                 xram += col
         tex_info[n] = dict(addr=addr, stride=w2 * collen, collen=collen, wmask=w2 - 1, h2=h2, H=tsize[n][1])
         assert w2 & (w2 - 1) == 0, f"{n}: width {tsize[n][0]} not a power of two"
+
+    # --- the game's tables: structures of arrays, in a room of their own ------
+    game = bytearray()
+
+    def gput(name, vals, word=False):
+        syms[name] = RAM_GAME + len(game)
+        game.extend(bytes(v & 255 for v in vals))
+        if word:
+            game.extend(bytes((v >> 8) & 255 for v in vals))
+
+    gput("mv_sec", [mv["sector"] for mv in movers])
+    gput("mv_kind", [MV_FLOOR if mv["floor"] else 0 for mv in movers])
+    gput("mv_speed", [mv["speed"] for mv in movers])
+    gput("mv_rest", [mv["rest"] for mv in movers], True)
+    gput("mv_act", [mv["act"] for mv in movers], True)
+    for k in ("x1", "y1", "x2", "y2"):
+        gput("ln_" + k, [g[k] for g in glines], True)
+    gput("ln_kind", [g["kind"] for g in glines])
+    gput("ln_mv", [g["mover"] for g in glines])
+    spr = Sprites(w, cmaps, levels, pal, trans)
+    thinglist, frames = things(m, spr)
+    nth = len(thinglist) + SPARE_THINGS
+    pad = [0] * SPARE_THINGS
+    gput("th_x", [t["x"] for t in thinglist] + pad, True)
+    gput("th_y", [t["y"] for t in thinglist] + pad, True)
+    gput("th_ss", [ss_addr[t["ss"]] >> 3 for t in thinglist] + pad, True)
+    gput("th_kind", [t["kind"] for t in thinglist] + pad)
+    gput("th_frame", [t["frame"] for t in thinglist] + pad)
+    gput("th_ang", [t["ang"] for t in thinglist] + pad)
+    gput("th_hp", [t["hp"] for t in thinglist] + pad)
+    for k in ("th_next", "th_st", "th_tm"):         # the game's own, cleared
+        gput(k, [0] * nth)
+    assert len(game) <= RAM_GAME_END - RAM_GAME, f"the game's tables are too big ({len(game)} bytes)"
+    xram[game_x:game_x + len(game)] = game
+    # sprite frames: the records, then the pixels
+    while len(xram) % 8:
+        xram.append(0)
+    sprtab_x = len(xram)
+    assert len(spr.frames) <= 256, f"{len(spr.frames)} sprite frames"
+    xram += bytes(8 * len(spr.frames))
+    spr_x = len(xram)
+    xram += spr.data
+    xram[sprtab_x:sprtab_x + 8 * len(spr.frames)] = spr.records(spr_x)
+
 
     # --- RAM contents -----------------------------------------------------------
     for name, b in tabs:
@@ -642,6 +832,13 @@ def convert(wadpath, mapname, budget):
         xram[x:x + len(room[2])] = room[2]
     ram_parts = [(x, room[0], len(room[2])) for room, x in zip(rooms, room_x)]
     ram_parts.append((game_x, RAM_GAME, len(game)))
+    consts = dict(SPRTAB_X=sprtab_x, MAP_NTHINGS=len(thinglist), MAP_MAXTH=nth,
+                  M_WALK=M_WALK, M_ATTACK=M_ATTACK, M_PAIN=M_PAIN, M_DEATH=M_DEATH)
+    consts.update({"TK_" + k: v for k, v in TK.items()})
+    consts.update({"FR_" + k: (v[0] if isinstance(v, list) else v) for k, v in frames.items()})
+    for k, v in frames.items():
+        if isinstance(v, list):
+            assert v == list(range(v[0], v[0] + M_FRAMES)), f"{k}: frames not in a row"
     ram_len = sum(len(r[2]) for r in rooms) + len(game)
 
     start = next(t for t in m.things if t.type == 1)
@@ -651,7 +848,8 @@ def convert(wadpath, mapname, budget):
                 nshades=nshades, levels=levels, trans=trans, remapped=remap is not None,
                 origin=list(origin), bbshift=shift, nsect=nsect, ntex=ntex,
                 grid_x=grid_x, grid_org=[gox, goy], grid_shift=gsh, grid_h=gh,
-                nmovers=len(movers), nlines=len(glines),
+                nmovers=len(movers), nlines=len(glines), consts=consts,
+                sprite_bytes=len(spr.data), nframes=len(spr.frames),
                 nnodes=len(m.nodes), nsegs=len(m.segs), nssec=len(m.subsectors),
                 tex_bytes_one_shade=one, xram_len=len(xram), viewz=VIEWZ,
                 textures={n: dict(id=tid[n], **tex_info[n]) for n in names})
@@ -691,6 +889,9 @@ def write_inc(info, path):
               f"LG_10430      = {LG(10430)}", ""]
     for k, v in s.items():
         lines.append(f"{k:<13} = ${v:04X}")
+    lines.append("")
+    for k, v in info["consts"].items():
+        lines.append(f"{k:<13} = {v}")
     open(path, "w", newline="\n").write("\n".join(lines) + "\n")
 
 
@@ -708,6 +909,7 @@ def main():
     write_inc(info, os.path.join(args.out, "dume", "dume_map.inc"))
     print(f"{info['map']}: {info['nnodes']} nodes, {info['nssec']} subsectors, {info['nsegs']} segs, "
           f"{info['ntex']} textures x {info['nshades']} shades ({info['tex_bytes_one_shade']} bytes a shade); "
+          f"{info['consts']['MAP_NTHINGS']} things, {info['nframes']} sprite frames ({info['sprite_bytes']} bytes); "
           f"RAM image {info['ram_len']} bytes; XRAM {info['xram_len']} bytes; transparent {info['trans']}"
           f"{' (one colour remapped)' if info['remapped'] else ''}")
 

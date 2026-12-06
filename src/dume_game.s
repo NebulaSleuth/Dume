@@ -731,6 +731,15 @@ dyn_mod:
 :       lda t0
 @out:   rts
 
+; --- the weapon in hand ---------------------------------------------------------------------
+weapon_draw:
+        ldx weapon
+        lda wpn_frame,x
+        ldy #0
+        jmp spr_screen
+
+wpn_frame: .byte FR_FIST, FR_PISTOL, FR_SHOTGUN
+
 ; --- the status bar -----------------------------------------------------------------------
 hud:    lda health
         ldx #8

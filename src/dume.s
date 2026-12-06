@@ -221,6 +221,8 @@ lt4     = $BC
 lt5     = $BD
 mt      = $BE                   ; the multiplies' own scratch (2)
 xt      = $C0                   ; exp's own scratch
+sprp    = $E1                   ; the lowest sprite record, and its step
+spsp    = $E3
 
 .code
 main:
@@ -254,6 +256,7 @@ main:
         lda #$FF
 :       sta fracmask
         jsr setup
+        jsr game_init
 .ifndef DUME_BENCH
         lda #$FE                        ; the benchmark only with F7 held
         sta $DC00
@@ -479,6 +482,7 @@ setup:
         sta $DC0F
         lda #%00010001                  ; A: phi2, continuous, load, start
         sta $DC0E
+        jsr things_init
         ; the viewer, at the map's start
 to_start:
         lda #<START_X
@@ -656,10 +660,15 @@ kick:
         stx oldnf + 1
         ldy #$FF
         jsr fend
+        clc                             ; pieces: the walls', then the sprites'
         lda np
+        adc nsp
         sta oldnp
-        ldx np + 1
-        stx oldnp + 1
+        lda np + 1
+        adc nsp + 1
+        sta oldnp + 1
+        tax
+        lda oldnp
         ldy #$FF
         jsr pend_set
         ; the heights of the four scatter descriptors
@@ -673,20 +682,39 @@ kick:
         sta VICX_P0_DATA
         lda nf + 1
         sta VICX_P0_DATA
-        VICX_P0_SET VICX_DMADESC + 2 * 32 + VICX_D_HEIGHT, VICX_STEP_1
+        lda #<PREC                      ; the walls' records to slot 0 on
+        sta sc_src
+        lda #>PREC
+        sta sc_src + 1
+        lda #<PSTEP
+        sta sc_stp
+        lda #>PSTEP
+        sta sc_stp + 1
+        lda #0
+        sta sc_slot
+        sta sc_slot + 1
         lda np
-        sta VICX_P0_DATA
+        sta sc_n
         lda np + 1
-        sta VICX_P0_DATA
-        VICX_P0_SET VICX_DMADESC + 3 * 32 + VICX_D_HEIGHT, VICX_STEP_1
-        lda np
-        sta VICX_P0_DATA
-        lda np + 1
-        sta VICX_P0_DATA
+        sta sc_n + 1
+        jsr scat_set
         lda #0
         sta VICX_DMA_CMD                ; the CPU stops while it reads C64 RAM
 :       lda VICX_DMA_CMD
         bmi :-
+        lda nsp                         ; the sprites' records after them
+        ora nsp + 1
+        beq @nospr
+        MOV16 sprp, sc_src
+        MOV16 spsp, sc_stp
+        MOV16 np, sc_slot
+        MOV16 nsp, sc_n
+        jsr scat_set
+        lda #2
+        sta VICX_DMA_CMD
+:       lda VICX_DMA_CMD
+        bmi :-
+@nospr:
         VICX_P0_SET VICX_DMALIST, VICX_STEP_1
         lda #<FLIST
         sta VICX_P0_DATA
@@ -704,6 +732,64 @@ kick:
         bcc :+
         ldx #0
 :       stx buf
+        rts
+
+; Scatter descriptors 2 and 3: sc_n piece records at sc_src and their steps
+; at sc_stp to list slots sc_slot on.
+scat_set:
+        lda sc_slot                     ; slot * 32
+        sta t0
+        lda sc_slot + 1
+        ldx #5
+:       asl t0
+        rol a
+        dex
+        bne :-
+        sta t1
+        VICX_P0_SET VICX_DMADESC + 2 * 32 + VICX_D_SRC, VICX_STEP_1
+        lda sc_src
+        ldx sc_src + 1
+        jsr @src
+        clc
+        lda t0
+        adc #<(PLIST + 2)
+        sta VICX_P0_DATA
+        lda t1
+        adc #>(PLIST + 2)
+        sta VICX_P0_DATA
+        lda #^(PLIST + 2)
+        adc #0
+        ldx #11
+        jsr @end
+        VICX_P0_SET VICX_DMADESC + 3 * 32 + VICX_D_SRC, VICX_STEP_1
+        lda sc_stp
+        ldx sc_stp + 1
+        jsr @src
+        clc
+        lda t0
+        adc #<(PLIST + 26)
+        sta VICX_P0_DATA
+        lda t1
+        adc #>(PLIST + 26)
+        sta VICX_P0_DATA
+        lda #^(PLIST + 26)
+        adc #0
+        ldx #3
+@end:   sta VICX_P0_DATA
+        lda #0
+        sta VICX_P0_DATA
+        stx VICX_P0_DATA                ; width
+        sta VICX_P0_DATA
+        lda sc_n                        ; height
+        sta VICX_P0_DATA
+        lda sc_n + 1
+        sta VICX_P0_DATA
+        rts
+@src:   sta VICX_P0_DATA
+        stx VICX_P0_DATA
+        lda #0
+        sta VICX_P0_DATA
+        sta VICX_P0_DATA
         rts
 
 ; Write Y as the operation of fill slot X:A / piece slot X:A.
@@ -867,6 +953,22 @@ render:
         sta psp
         lda #>PSTEP
         sta psp + 1
+        lda #0                          ; no sprite records yet
+        sta nsp
+        sta nsp + 1
+        lda #<MAXP
+        sta pmax
+        lda #>MAXP
+        sta pmax + 1
+        lda #<(PREC + MAXP * 11)
+        sta sprp
+        lda #>(PREC + MAXP * 11)
+        sta sprp + 1
+        lda #<(PSTEP + MAXP * 3)
+        sta spsp
+        lda #>(PSTEP + MAXP * 3)
+        sta spsp + 1
+        jsr weapon_draw                 ; first made, last drawn
         ; the background: two fills, ceiling colour over the top half
         lda #0
         sta fy1
@@ -1055,6 +1157,7 @@ subsector:
         sta ssp + 1
         lda t7
         sta segleft
+        jsr ss_things                   ; its things, cut by the walls so far
 @seg:   PS 3
         jsr seg
         PE 3
@@ -3664,11 +3767,10 @@ piece:  PCOUNT 4
         cmp py1
         bcs :+
         rts
-:       lda np + 1
-        cmp #>MAXP
-        bcc :+
-        lda np
-        cmp #<MAXP
+:       lda np                          ; room (the sprites' records come down from the top)
+        cmp pmax
+        lda np + 1
+        sbc pmax + 1
         bcc :+
         rts
 :       stx pk
@@ -4781,6 +4883,7 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         jmp play
 
 .include "dume_game.s"
+.include "dume_spr.s"
 
 ; Joystick 2: turn, walk, step sideways; by the VIC-X frames since the
 ; last frame (up to 8).
@@ -5197,6 +5300,10 @@ path_a: .word 0, 0, 3641, 10923, 21845
 
 ; --- variables ------------------------------------------------------------------
 .bss
+sc_src:   .res 2                ; scat_set's
+sc_stp:   .res 2
+sc_slot:  .res 2
+sc_n:     .res 2
 ssbuf:    .res 2 + 24 * 32      ; a subsector's segs
 rowaddr_lo: .res 202            ; row * 160
 rowaddr_hi: .res 202
