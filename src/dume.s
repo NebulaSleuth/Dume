@@ -43,7 +43,8 @@
 ;   1, 2, 3         fist, pistol, shotgun
 ;   F7 at start     the benchmark first (or always, built with DUME_BENCH)
 ;
-; Play starts at the map's start, at whatever speed the machine is set to.
+; Play starts at the map's start, with the Ultimate's turbo switched on if
+; the Turbo Control setting gives programs its registers (turbo_on).
 ; The benchmark is a fixed camera path three times, at 1 MHz and with the
 ; Ultimate's turbo at $D031 = $0F and $8F (the 1 MHz pass takes over two
 ; minutes), with the timings left at RESULTS for reading back (see
@@ -4900,6 +4901,7 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         sta rbase
         lda VICX_FRAME
         sta vflast
+        jsr turbo_on
         jsr game_init
 @loop:  jsr keys
         MOV16 px, opx
@@ -4914,6 +4916,29 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
 :       jsr level_done                  ; the exit, or dead: the level again, from the start
         jsr setup
         jmp play
+
+; The Ultimate's turbo, where the user's Turbo Control setting lets a
+; program have it: with "U64 Turbo Registers" $D031 is live (bits 0-3 the
+; speed, 15 the fastest): the fastest, unless a speed is already set; with
+; "TurboEnable Bit" $D030 bit 0 switches the menu's speed on.  In any other
+; setting, and on a machine without them, both read $FF and nothing is
+; written.
+turbo_on:
+        lda $D031
+        cmp #$FF
+        beq @d030
+        and #$0F
+        bne @done                       ; a speed is set already: keep it
+        lda $D031
+        ora #$0F
+        sta $D031
+        rts
+@d030:  lda $D030
+        cmp #$FF
+        beq @done
+        lda #1
+        sta $D030
+@done:  rts
 
 .include "dume_game.s"
 .include "dume_spr.s"
