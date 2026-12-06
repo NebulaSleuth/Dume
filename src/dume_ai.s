@@ -27,7 +27,7 @@ pk_add:  .byte 1, 1, 10, 25, 10, 50, 4, 20, 8, 100, 200, 0, 100
 pk_max:  .byte 200, 200, 100, 100, 200, 200, 50, 50, 50, 100, 200, 0, 200
 
 pickups:
-        ldy #MAP_NTHINGS - 1
+        ldy #MAP_MAXTH - 1
 @l:     lda th_kind,y
         beq @n
         cmp #TK_DECOR
@@ -187,8 +187,12 @@ weapon_tick:
         beq @go                         ; the fist needs nothing
         lda bullets - 1,x               ; (bullets, then shells)
         bne :+
-        lda #0                          ; none left: the fist
-        sta weapon
+        dex                             ; none left: the pistol if it has any, else the fist
+        beq @fall
+        lda bullets
+        bne @fall
+        dex
+@fall:  stx weapon
         rts
 :       dec bullets - 1,x
         jsr noise
@@ -381,12 +385,31 @@ mon_tick:
         cmp #M_DEATH + 4
         bcc @out
         ldx th_kind,y                   ; a thing like any other now
+        stx mkind
         clc
         adc mon_fr - TK_TROOPER,x
         sta th_frame,y
         lda #TK_CORPSE
         sta th_kind,y
-        rts
+        cpx #TK_IMP                     ; a trooper leaves a clip, a sergeant its shotgun
+        bcs @nodrop
+        jsr spare_new
+        bcs @nodrop
+        ldy mkind
+        cpy #TK_SERGEANT
+        beq @sg
+        lda #TK_CLIP
+        sta th_kind,x
+        lda #FR_DROP_CLIP
+        bne @drop
+@sg:    lda #TK_SHOTGUN
+        sta th_kind,x
+        lda #FR_DROP_SHOT
+@drop:  sta th_frame,x
+        txa
+        tay
+        jmp th_link
+@nodrop: rts
 :       cmp #MO_PAIN
         bne :+
         jsr tm_dec
@@ -798,13 +821,30 @@ th_locate:
 ; Monster thi throws one at the viewer: a spare thing, its step a frame the
 ; direction (mdx, mdy) halved until it is 6 units or less.
 ball_new:
+        jsr spare_new
+        bcc :+
+        rts                             ; all in use
+:       lda #TK_BALL
+        sta th_kind,x
+        lda #FR_BALL
+        sta th_frame,x
+        lda #240                        ; it goes out in the end
+        sta th_tm,x
+        MOV16 mdx, t0
+        MOV16 mdy, t2
+        jmp ball_aim
+
+; A spare thing X where thing thi is (carry set: none free); not yet in a
+; bucket, its kind still to be set.
+spare_new:
         ldx #MAP_NTHINGS
 :       lda th_kind,x
         beq :+
         inx
         cpx #MAP_MAXTH
         bne :-
-        rts                             ; all in the air
+        sec
+        rts
 :       ldy thi
         lda th_x,y
         sta th_x,x
@@ -818,14 +858,10 @@ ball_new:
         sta th_ss,x
         lda th_ss + MAP_MAXTH,y
         sta th_ss + MAP_MAXTH,x
-        lda #TK_BALL
-        sta th_kind,x
-        lda #FR_BALL
-        sta th_frame,x
-        lda #240                        ; it goes out in the end
-        sta th_tm,x
-        MOV16 mdx, t0
-        MOV16 mdy, t2
+        clc
+        rts
+
+ball_aim:
 @half:  lda t0                          ; both within -6 .. 6?
         ldy t1
         jsr @small
@@ -946,6 +982,7 @@ nmons:    .res 1
 flasht:   .res 1                ; frames until the border is black again
 gclk:     .res 1                ; frames, for animations
 mvis:     .res 1
+mkind:    .res 1
 mdx:      .res 2                ; mon_delta's: viewer - thing, sizes, distance
 mdy:      .res 2
 mabs:     .res 4

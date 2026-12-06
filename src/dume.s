@@ -14,11 +14,11 @@
 ;   - for each seg it works out, column by column, which rows are wall
 ;     (upper, lower or middle texture) and which are floor or ceiling;
 ;   - each piece of wall becomes a record for a scaled copy (a texture
-;     column in XRAM, pre-shaded, to a column of the 160x200 8-bit bitmap
+;     column in XRAM, pre-shaded, to a column of the 160-wide 8-bit bitmap
 ;     in VRAM, the step set by the distance), each floor or ceiling span a
 ;     record for a fill (spans in neighbouring columns that match are
 ;     merged into one rectangle);
-;   - at the end of the frame two 2D DMA copies scatter the records into a
+;   - at the end of the frame 2D DMA copies scatter the records into a
 ;     fill list and a piece list in VRAM, 32 bytes a descriptor, and two
 ;     DMA_CMD writes run them into the back buffer; the 6502 goes on to the
 ;     next frame meanwhile.
@@ -28,14 +28,26 @@
 ; products where the error would show.  ../tools/dume_model.py is the
 ; same engine in Python: the blueprint, and the way to check this one.
 ;
-; Joystick in port 2: up and down walk, left and right turn, fire with left
-; or right steps sideways.  Play starts at the map's start, at whatever
-; speed the machine is set to.  The benchmark runs first when fire is held
-; as the program starts (or always, built with DUME_BENCH): a fixed camera
-; path three times, at 1 MHz and with the Ultimate's turbo at $D031 = $0F
-; and $8F (the 1 MHz pass takes over two minutes), with the timings left at
-; RESULTS for reading back (see notes/dume-issues.md); play then starts at
-; the map's start with $D031 left at $8F.
+; On top of the renderer is a game (dume_game.s, dume_spr.s, dume_ai.s):
+; the map's doors, lifts and exit switch, its things as sprites, monsters,
+; three weapons and a status bar on the VIC-II's text screen under a
+; 160x168 view.  The BSP nodes are fetched from XRAM like the subsectors,
+; which leaves C64 RAM for all that.
+;
+; Controls (joystick in port 2, and the keyboard):
+;   up, down        walk
+;   left, right     turn; step sideways while C= is held
+;   fire            shoot (the fist, when the ammunition is out)
+;   space           use: doors, lifts, switches
+;   , and .         step sideways
+;   1, 2, 3         fist, pistol, shotgun
+;   F7 at start     the benchmark first (or always, built with DUME_BENCH)
+;
+; Play starts at the map's start, at whatever speed the machine is set to.
+; The benchmark is a fixed camera path three times, at 1 MHz and with the
+; Ultimate's turbo at $D031 = $0F and $8F (the 1 MHz pass takes over two
+; minutes), with the timings left at RESULTS for reading back (see
+; notes/dume-issues.md); play then starts with $D031 left at $8F.
 
 NEED_XRAM_MB = 2
 NEED_FEAT    = VICX_FEAT_BITMAP | VICX_FEAT_BLITTER
@@ -69,13 +81,16 @@ PLIST   = $1A800                ; scaled-copy descriptors
 .assert PLIST + (MAXP + 1) * 32 <= $20000, error, "the lists run past VRAM"
 MAXF    = 320                   ; fill records a frame
 MAXW    = 448                   ; piece records a frame: the walls',
-MAXS    = 128                   ; the sprites'
+MAXS    = 255                   ; the sprites'
 MAXP    = MAXW + MAXS
 PREC    = $7600                 ; piece records, 11 bytes: descriptor +2-+12
-FREC    = PREC + MAXP * 11      ; fill records, 7 bytes: +6-+12
+FREC    = PREC + MAXW * 11      ; fill records, 7 bytes: +6-+12
 .assert FREC + MAXF * 7 <= MAP_RAM0_C64, error, "records run into the RAM image"
+SPREC   = $D000                 ; the sprites' piece records and steps: the RAM under the I/O
+SPSTEP  = SPREC + MAXS * 11
+.assert SPSTEP + MAXS * 3 <= $E000, error, "sprite records run out of the RAM under the I/O"
 PSTEP   = $F700                 ; the pieces' Y steps and start fractions: +26-+28
-FVAL    = PSTEP + MAXP * 3      ; the fills' values: +18
+FVAL    = PSTEP + MAXW * 3      ; the fills' values: +18
 .assert MAP_RAM1_C64 + MAP_RAM1_LEN <= PSTEP, error, "the RAM image runs into the steps"
 .assert FVAL + MAXF <= $FFF0, error, "records run into the vectors"
 RESULTS = $CF00                 ; benchmark results, read back over REST
@@ -612,6 +627,10 @@ flip:
 
 ; Start of a frame: show the buffer waiting to be shown.
 irq:    pha
+        lda $01                         ; (the I/O may be switched out: sprite records)
+        pha
+        lda #$35
+        sta $01
         lda VICX_IRQ_STAT
         and #VICX_IRQ_FRAME
         beq @out
@@ -639,6 +658,8 @@ irq:    pha
         pla
         tax
 @out:   pla
+        sta $01
+        pla
         rti
 
 bufs_lo: .byte <BUF0, <BUF1, <BUF2
@@ -962,13 +983,13 @@ render:
         sta aim_S + 1
         lda #$FF
         sta aim_th
-        lda #<(PREC + MAXP * 11)
+        lda #<(SPREC + MAXS * 11)
         sta sprp
-        lda #>(PREC + MAXP * 11)
+        lda #>(SPREC + MAXS * 11)
         sta sprp + 1
-        lda #<(PSTEP + MAXP * 3)
+        lda #<(SPSTEP + MAXS * 3)
         sta spsp
-        lda #>(PSTEP + MAXP * 3)
+        lda #>(SPSTEP + MAXS * 3)
         sta spsp + 1
 .ifndef DUME_NOWPN                      ; (builds without, to time the parts)
         jsr weapon_draw                 ; first made, last drawn
@@ -5030,7 +5051,7 @@ joy_script:
         sta jlog
 :       pla
         rts
-@hold:  lda #0
+@hold:  lda #0                          ; (a breakpoint here: the script is over)
         sta kdown
         lda #$FF
         rts
@@ -5043,6 +5064,10 @@ jtab:
         .byte 2, $FF, 0, 1, $FF, K_USE, 200, $FF, 0, 0
 .elseif DUME_JOYTEST = 4                ; fire held
         .byte 250, $EF, 0, 0
+.elseif DUME_JOYTEST = 5                ; fire held, shorter
+        .byte 50, $EF, 0, 0
+.elseif DUME_JOYTEST = 6                ; fire held, longer
+        .byte 120, $EF, 0, 0
 .endif
 jsi:    .byte 0
 jsc:    .byte 0

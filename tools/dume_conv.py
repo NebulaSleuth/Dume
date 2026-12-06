@@ -347,8 +347,9 @@ EXTRA = [("BALL", "BAL1A0", 0), ("BALL2", "BAL1B0", 0), ("BALLX", "BAL1C0", 0), 
          ("FIST", "PUNGA0", 0), ("FIST2", "PUNGC0", 0), ("FIST3", "PUNGD0", 0),
          ("PISTOL", "PISGA0", 0), ("PISTOL2", "PISGB0", 0), ("PISTOL3", "PISGC0", 0), ("PISTOLF", "PISFA0", 0),
          ("SHOTGUN", "SHTGA0", 0), ("SHOTGUN2", "SHTGB0", 0), ("SHOTGUN3", "SHTGC0", 0),
-         ("SHOTGUN4", "SHTGD0", 0), ("SHOTGUNF", "SHTFA0", 0)]
-SPARE_THINGS = 8                 # slots for fireballs and puffs
+         ("SHOTGUN4", "SHTGD0", 0), ("SHOTGUNF", "SHTFA0", 0),
+         ("DROP_SHOT", "SHOTA0", 1), ("DROP_CLIP", "CLIPA0", 1)]
+SPARE_THINGS = 16                # slots for fireballs and what dead monsters drop
 
 
 class Sprites:

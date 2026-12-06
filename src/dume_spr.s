@@ -13,11 +13,12 @@
 ; arrays (ccbuf, fcbuf) hold exactly what the nearer walls have left open in
 ; each column: the thing's columns are cut to that there and then.  But a
 ; sprite must be drawn after the walls behind it, and after the sprites
-; behind it.  So sprite records fill the piece record buffer from the top
-; down (MAXS of them at most) while wall records fill it from the bottom
-; up (MAXW at most): at the end of the
-; frame the sprite records are scattered into the list after the walls',
-; lowest address first, which is the last made, the farthest.  The weapon
+; behind it.  So sprite records are kept apart from the walls' and made
+; from the top of their room down (MAXS of them at most): at the end of the
+; frame they are scattered into the list after the walls', lowest address
+; first, which is the last made, the farthest.  Their room is the RAM under
+; the I/O at $D000 (the DMA engine reads C64 RAM there, never the I/O; the
+; 6502 switches the I/O out for the few stores of a record).  The weapon
 ; is made first of all, and so drawn last.
 ;
 ; Things are found by subsector: sshead is a 256-entry hash on the low byte
@@ -706,7 +707,8 @@ spr_emit:
         sta t0
         bcc :+
         inc t1
-:       ldy #0
+:       dec $01                         ; the record: in the RAM under the I/O
+        ldy #0
         clc
         lda t0
         adc sp_base
@@ -768,6 +770,7 @@ spr_emit:
         lda t2
         and fracmask
         sta (spsp),y
+        inc $01
         lda cc                          ; drawn; bit 7: in the middle five columns
         sec
         sbc #78
