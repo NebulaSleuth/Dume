@@ -953,9 +953,13 @@ render:
         sta psp
         lda #>PSTEP
         sta psp + 1
-        lda #0                          ; no sprite records yet
+        lda #0                          ; no sprite records yet, nothing aimed at
         sta nsp
         sta nsp + 1
+        sta aim_S
+        sta aim_S + 1
+        lda #$FF
+        sta aim_th
         lda #<MAXP
         sta pmax
         lda #>MAXP
@@ -1010,18 +1014,7 @@ new_fill_wide:
 ; The node's record is fetched into this depth's slot of nstk, at `node'.
 walk:
         jsr poll_dma
-        lda node
-        sta REU_C64
-        lda node + 1
-        sta REU_C64 + 1
-        jsr reu_nid
-        lda #22
-        sta REU_LEN
-        lda #0
-        sta REU_LEN + 1
-        sta REU_CTRL
-        lda #$91                        ; REU to C64, now
-        sta REU_CMD
+        jsr node_fetch
         inc st_nodes
         bne :+
         inc st_nodes + 1
@@ -1082,6 +1075,22 @@ walk_child:
         bcs :+
         dec node + 1
 :       rts
+
+; Node nid's record into the slot at `node'.
+node_fetch:
+        lda node
+        sta REU_C64
+        lda node + 1
+        sta REU_C64 + 1
+        jsr reu_nid
+        lda #22
+        sta REU_LEN
+        lda #0
+        sta REU_LEN + 1
+        sta REU_CTRL
+        lda #$91                        ; REU to C64, now
+        sta REU_CMD
+        rts
 
 ; REU address = nid * 8.
 reu_nid:
@@ -4878,12 +4887,13 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         jsr zero_stats
         jsr frame
         jmp @loop
-:       jsr level_done                  ; the exit: the level again, from the start
+:       jsr level_done                  ; the exit, or dead: the level again, from the start
         jsr setup
         jmp play
 
 .include "dume_game.s"
 .include "dume_spr.s"
+.include "dume_ai.s"
 
 ; Joystick 2: turn, walk, step sideways; by the VIC-X frames since the
 ; last frame (up to 8).
@@ -5028,6 +5038,8 @@ jtab:
         .byte 2, $FF, 0, 1, $FF, K_USE, 8, $FF, 0, 12, $FE, 0, 0
 .elseif DUME_JOYTEST = 3                ; use, and look
         .byte 2, $FF, 0, 1, $FF, K_USE, 200, $FF, 0, 0
+.elseif DUME_JOYTEST = 4                ; fire held
+        .byte 250, $EF, 0, 0
 .endif
 jsi:    .byte 0
 jsc:    .byte 0

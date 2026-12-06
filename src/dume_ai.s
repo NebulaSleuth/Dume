@@ -1,0 +1,958 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Michael Hartman
+;
+; dume_ai.s - Dume's things that do something (included by dume.s): what
+; the viewer picks up, the weapons, the monsters and their fireballs.
+;
+; A monster sleeps until it is drawn (the viewer can see it, so it can see
+; the viewer) or a shot is fired nearby.  Awake it walks at the viewer, the
+; collision grid deciding where it can go, and attacks when its timer runs
+; out: troopers and sergeants shoot if they are in view, imps throw a
+; fireball or claw, demons bite.  The weapon hits the nearest monster drawn
+; under the middle of the view in the last frame (the renderer notes it),
+; so walls stop shots exactly where they stop sight.
+
+; monster states (th_st; bit 7: drawn this frame)
+MO_SLEEP = 0
+MO_CHASE = 1
+MO_ATTACK = 2
+MO_PAIN  = 3
+MO_DYING = 4                    ; 4-8: the death frames
+
+; --- pickups -----------------------------------------------------------------------
+; what kinds 1-13 give: the count (0 health, 1 armour, 2 bullets, 3 shells),
+; how much, and the most it can bring it to
+pk_stat: .byte 0, 1, 0, 0, 2, 2, 3, 3, 3, 1, 1, 0, 0
+pk_add:  .byte 1, 1, 10, 25, 10, 50, 4, 20, 8, 100, 200, 0, 100
+pk_max:  .byte 200, 200, 100, 100, 200, 200, 50, 50, 50, 100, 200, 0, 200
+
+pickups:
+        ldy #MAP_NTHINGS - 1
+@l:     lda th_kind,y
+        beq @n
+        cmp #TK_DECOR
+        bcs @n
+        sec
+        lda th_x,y
+        sbc px
+        sta t0
+        lda th_x + MAP_MAXTH,y
+        sbc px + 1
+        jsr near24
+        bcc @n
+        sec
+        lda th_y,y
+        sbc py
+        sta t0
+        lda th_y + MAP_MAXTH,y
+        sbc py + 1
+        jsr near24
+        bcc @n
+        sty thi
+        jsr pick
+        ldy thi
+@n:     dey
+        cpy #$FF
+        bne @l
+        rts
+
+; Carry set: A (high), t0 (low) is within 24 of 0.
+near24: beq @pos
+        cmp #$FF
+        bne @no
+        lda t0
+        cmp #$E9
+        rts
+@pos:   lda t0
+        cmp #24
+        bcs @no
+        sec
+        rts
+@no:    clc
+        rts
+
+; The viewer is on pickup Y.
+pick:   ldx th_kind,y
+        cpx #TK_BLUEKEY
+        bne :+
+        lda #1
+        sta pkeys
+        lda #<msg_key
+        ldy #>msg_key
+        jsr message
+        jmp @take
+:       cpx #TK_SHOTGUN
+        bne :+
+        lda wowned
+        and #4
+        bne :+
+        lda wowned
+        ora #4
+        sta wowned
+        lda #2
+        sta weapon
+        lda #<msg_shot
+        ldy #>msg_shot
+        jsr message
+        ldy thi
+        ldx #TK_SHOTGUN
+        lda #0                          ; taken even with the shells full
+        beq @give
+:       lda #1
+@give:  sta t2
+        ldy pk_stat - 1,x
+        lda pstat,y
+        cmp pk_max - 1,x
+        bcc :+
+        lda t2                          ; full: leave it
+        bne @out
+        beq @take
+:       clc
+        adc pk_add - 1,x
+        bcs @max
+        cmp pk_max - 1,x
+        bcc :+
+@max:   lda pk_max - 1,x
+:       sta pstat,y
+@take:  ldy thi
+        jsr th_unlink
+        ldy thi
+        lda #TK_NONE
+        sta th_kind,y
+        lda #4                          ; a blink of the border
+        sta flasht
+        lda #7
+        sta $D020
+@out:   rts
+
+msg_key:  .byte "YOU HAVE THE BLUE KEY", 0
+msg_shot: .byte "YOU HAVE THE SHOTGUN", 0
+
+; --- the weapon in hand ----------------------------------------------------------------
+; a firing sequence: wtime runs down from the first entry; each entry is the
+; frame while wtime is above the next entry's time
+wseq_lo: .byte <wseq_fist, <wseq_pistol, <wseq_shot
+wseq_hi: .byte >wseq_fist, >wseq_pistol, >wseq_shot
+wseq_fist:   .byte 20, FR_FIST2, 14, FR_FIST3, 6, FR_FIST2, 0, FR_FIST
+wseq_pistol: .byte 20, FR_PISTOL2, 14, FR_PISTOL3, 8, FR_PISTOL2, 0, FR_PISTOL
+wseq_shot:   .byte 54, FR_SHOTGUN, 46, FR_SHOTGUN2, 36, FR_SHOTGUN3, 24, FR_SHOTGUN4
+             .byte 12, FR_SHOTGUN3, 4, FR_SHOTGUN2, 0, FR_SHOTGUN
+wflash:  .byte 0, FR_PISTOLF, FR_SHOTGUNF
+wflasht: .byte 255, 14, 46      ; the flash shows while wtime is above this
+
+weapon_draw:
+        ldx weapon
+        lda wseq_lo,x
+        sta t0
+        lda wseq_hi,x
+        sta t1
+        ldy #0                          ; the entry wtime has come down to
+:       iny
+        iny
+        lda (t0),y
+        beq @zero
+        cmp wtime
+        bcs :-
+@prev:  dey
+        bne @got
+@zero:  lda wtime
+        bne @prev
+        iny
+@got:   lda (t0),y
+        ldy #0
+        jsr spr_screen
+        ldx weapon                      ; the flash, behind the weapon
+        lda wtime
+        cmp wflasht,x
+        bcc :+
+        beq :+
+        lda wflash,x
+        ldy #0
+        jmp spr_screen
+:       rts
+
+; Once a frame: the sequence runs down; fire starts one.
+weapon_tick:
+        sec
+        lda wtime
+        sbc dt
+        bcs :+
+        lda #0
+:       sta wtime
+        bne @out
+        lda joy
+        and #$10
+        bne @out
+        ldx weapon
+        beq @go                         ; the fist needs nothing
+        lda bullets - 1,x               ; (bullets, then shells)
+        bne :+
+        lda #0                          ; none left: the fist
+        sta weapon
+        rts
+:       dec bullets - 1,x
+        jsr noise
+@go:    ldx weapon
+        lda wseq_lo,x
+        sta t0
+        lda wseq_hi,x
+        sta t1
+        ldy #0
+        lda (t0),y
+        sta wtime
+        ; what is under the middle of the view
+        ldy aim_th
+        cpy #$FF
+        beq @out
+        ldx weapon
+        bne :+
+        lda aim_S + 1                   ; the fist: within 64 units
+        cmp #$28
+        bcc @out
+:       jsr rnd
+        and wdmg_and,x
+        clc
+        adc wdmg_add,x
+        jmp mon_hurt
+@out:   rts
+
+wdmg_and: .byte 15, 7, 31
+wdmg_add: .byte 2, 5, 40
+
+; A shot: monsters asleep within 1024 units wake.
+noise:  ldy #MAP_NTHINGS - 1
+@l:     lda th_kind,y
+        cmp #TK_TROOPER
+        bcc @n
+        lda th_st,y
+        and #$7F
+        bne @n
+        sec
+        lda th_x,y
+        sbc px
+        lda th_x + MAP_MAXTH,y
+        sbc px + 1
+        jsr @near
+        bcs @n
+        sec
+        lda th_y,y
+        sbc py
+        lda th_y + MAP_MAXTH,y
+        sbc py + 1
+        jsr @near
+        bcs @n
+        lda #MO_CHASE
+        sta th_st,y
+@n:     dey
+        cpy #$FF
+        bne @l
+        rts
+@near:  clc                             ; carry clear: high byte -4 .. 3
+        adc #4
+        cmp #8
+        rts
+
+; A pseudo-random byte (an 8-bit LFSR, stirred with the raster).
+rnd:    lda seed
+        asl
+        bcc :+
+        eor #$1D
+:       eor $D012
+        sta seed
+        rts
+
+; --- damage -------------------------------------------------------------------------------
+; Monster Y takes A.
+mon_hurt:
+        sta t0
+        lda th_st,y
+        and #$7F
+        cmp #MO_DYING
+        bcs @out
+        sec
+        lda th_hp,y
+        sbc t0
+        beq @die
+        bcc @die
+        sta th_hp,y
+        lda #MO_PAIN                    ; awake now, and hurting for a moment
+        sta th_st,y
+        lda #M_PAIN
+        sta th_frame,y
+        lda #10
+        sta th_tm,y
+@out:   rts
+@die:   lda #MO_DYING
+        sta th_st,y
+        lda #M_DEATH
+        sta th_frame,y
+        lda #7
+        sta th_tm,y
+        inc kills
+        rts
+
+; The viewer takes A; armour takes a quarter of it while it lasts.
+player_hurt:
+        sta t0
+        lsr
+        lsr
+        cmp armour
+        bcc :+
+        lda armour
+:       sta t1
+        sec
+        lda armour
+        sbc t1
+        sta armour
+        sec
+        lda t0
+        sbc t1
+        sta t0
+        sec
+        lda health
+        sbc t0
+        beq @dead
+        bcs :+
+@dead:  lda #2
+        sta gstate
+        lda #0
+:       sta health
+        lda #6                          ; the border red for a moment
+        sta flasht
+        lda #2
+        sta $D020
+        rts
+
+; --- monsters and fireballs, once a frame ---------------------------------------------------
+things_tick:
+        ldy #MAP_MAXTH - 1
+@l:     lda th_kind,y
+        cmp #TK_BALL
+        bcc @n
+        sty thi
+        bne :+
+        jsr ball_tick
+        jmp @b
+:       cmp #TK_TROOPER
+        bcc @n
+        jsr mon_tick
+@b:     ldy thi
+@n:     dey
+        cpy #$FF
+        bne @l
+        rts
+
+; th_tm of thing Y runs down by dt; Z set when it is out.
+tm_dec: sec
+        lda th_tm,y
+        sbc dt
+        bcs :+
+        lda #0
+:       sta th_tm,y
+        rts
+
+mon_tick:
+        lda th_st,y
+        sta mvis                        ; bit 7: it was drawn, so it sees the viewer
+        and #$7F
+        sta th_st,y
+        bne :+
+        bit mvis                        ; asleep: seen, it wakes
+        bpl @out
+        lda #MO_CHASE
+        sta th_st,y
+        lda #30
+        sta th_tm,y
+@out:   rts
+:       cmp #MO_DYING
+        bcc :+
+        jsr tm_dec                      ; dying: the next frame, and a corpse at the end
+        bne @out
+        lda #7
+        sta th_tm,y
+        lda th_st,y
+        clc
+        adc #1
+        sta th_st,y
+        lda th_frame,y
+        clc
+        adc #1
+        sta th_frame,y
+        cmp #M_DEATH + 4
+        bcc @out
+        ldx th_kind,y                   ; a thing like any other now
+        clc
+        adc mon_fr - TK_TROOPER,x
+        sta th_frame,y
+        lda #TK_CORPSE
+        sta th_kind,y
+        rts
+:       cmp #MO_PAIN
+        bne :+
+        jsr tm_dec
+        bne @out
+        lda #MO_CHASE
+        sta th_st,y
+        rts
+:       jsr mon_delta
+        ldy thi
+        lda th_st,y
+        cmp #MO_ATTACK
+        bne @chase
+        jsr tm_dec
+        bne :+
+        lda #MO_CHASE                   ; done
+        sta th_st,y
+        jsr rnd
+        and #63
+        adc #40
+        sta th_tm,y
+        rts
+:       cmp #9                          ; half way: it strikes
+        bcs @out2
+        lda th_frame,y
+        cmp #M_ATTACK + 1
+        bcs @out2
+        lda #M_ATTACK + 1
+        sta th_frame,y
+        jmp mon_strike
+@out2:  rts
+@chase: lda gclk                        ; walking: four frames
+        lsr
+        lsr
+        lsr
+        and #3
+        asl
+        asl
+        asl
+        sta th_frame,y
+        jsr tm_dec
+        bne @walk
+        ; time to attack: in reach, or (not a demon) in view
+        ldx th_kind,y
+        lda mdist + 1
+        bne :+
+        lda mdist
+        cmp #72
+        bcc @att
+:       cpx #TK_DEMON
+        bcs @later
+        bit mvis
+        bpl @later
+@att:   lda #MO_ATTACK
+        sta th_st,y
+        lda #M_ATTACK
+        sta th_frame,y
+        lda #18
+        sta th_tm,y
+        jsr mon_face
+        rts
+@later: lda #20
+        sta th_tm,y
+@walk:  jmp mon_walk
+
+; Monster thi strikes: by its kind.
+mon_strike:
+        ldx th_kind,y
+        cpx #TK_IMP
+        bcc @shoot
+        lda mdist + 1                   ; imp or demon: in reach?
+        bne @far
+        lda mdist
+        cmp #80
+        bcs @far
+        jsr rnd
+        and #15
+        cpx #TK_IMP
+        beq :+
+        asl                             ; a demon bites harder
+:       clc
+        adc #4
+        jmp player_hurt
+@far:   cpx #TK_IMP
+        bne @out
+        jmp ball_new
+@shoot: bit mvis                        ; a shot: only at what it sees, and not every one hits
+        bpl @out
+        jsr rnd
+        cmp #170
+        bcs @out
+        jsr rnd
+        and #7
+        cpx #TK_SERGEANT
+        bne :+
+        asl
+        adc #6
+:       clc
+        adc #3
+        jmp player_hurt
+@out:   rts
+
+; mdx, mdy = viewer - thing thi; mdist about the distance.
+mon_delta:
+        ldy thi
+        sec
+        lda px
+        sbc th_x,y
+        sta mdx
+        lda px + 1
+        sbc th_x + MAP_MAXTH,y
+        sta mdx + 1
+        sec
+        lda py
+        sbc th_y,y
+        sta mdy
+        lda py + 1
+        sbc th_y + MAP_MAXTH,y
+        sta mdy + 1
+        ldx #0
+        jsr @abs
+        ldx #2
+        jsr @abs
+        ; the longer plus half the shorter
+        lda mabs
+        cmp mabs + 2
+        lda mabs + 1
+        sbc mabs + 3
+        bcs :+
+        ldx #2                          ; y is the longer
+        ldy #0
+        beq @sum
+:       ldx #0
+        ldy #2
+@sum:   lda mabs + 1,y
+        lsr
+        sta t1
+        lda mabs,y
+        ror a
+        clc
+        adc mabs,x
+        sta mdist
+        lda t1
+        adc mabs + 1,x
+        sta mdist + 1
+        rts
+@abs:   lda mdx + 1,x
+        bmi :+
+        sta mabs + 1,x
+        lda mdx,x
+        sta mabs,x
+        rts
+:       sec
+        lda #0
+        sbc mdx,x
+        sta mabs,x
+        lda #0
+        sbc mdx + 1,x
+        sta mabs + 1,x
+        rts
+
+; The step towards the viewer along x (X = 0) or y (X = 2), A units long:
+; -A, 0 or A in A, by the sign of mdx / mdy (0 within 12 units).
+mon_dir:
+        sta t0
+        lda mabs + 1,x
+        bne :+
+        lda mabs,x
+        cmp #12
+        bcs :+
+        lda #0
+        rts
+:       lda mdx + 1,x
+        bmi :+
+        lda t0
+        rts
+:       sec
+        lda #0
+        sbc t0
+        rts
+
+; Monster thi faces the viewer (eight ways).
+mon_face:
+        lda #1
+        ldx #0
+        jsr mon_dir
+        sta msx
+        lda #1
+        ldx #2
+        jsr mon_dir
+        sta msy
+mon_face2:                              ; ... or the way (msx, msy) points
+        ldx #1
+        lda msx
+        beq :+
+        ldx #2
+        bpl :+
+        ldx #0
+:       stx t0
+        ldx #3
+        lda msy
+        beq :+
+        ldx #6
+        bpl :+
+        ldx #0
+:       txa
+        clc
+        adc t0
+        tax
+        lda face8,x
+        cmp #1                          ; (no direction: as it was)
+        beq :+
+        ldy thi
+        sta th_ang,y
+:       rts
+; by (y sign + 1) * 3 + (x sign + 1): angle / 256
+face8:  .byte 160, 192, 224, 128, 1, 0, 96, 64, 32
+
+mon_speed: .byte 1, 1, 1, 3, 3  ; map units a frame: trooper, sergeant, imp, demon, spectre
+
+; Monster thi walks at the viewer: both ways, else along x, else along y.
+mon_walk:
+        ldy thi
+        lda mdist + 1                   ; close enough already
+        bne :+
+        lda mdist
+        cmp #48
+        bcs :+
+        jmp mon_face
+:       ldx th_kind,y
+        lda #0                          ; speed * dt
+        ldy dt
+        clc
+:       adc mon_speed - TK_TROOPER,x
+        dey
+        bne :-
+        sta t4
+        ldx #0
+        jsr mon_dir
+        sta msx
+        lda t4
+        ldx #2
+        jsr mon_dir
+        sta msy
+        ; the floor it stands on
+        ldy thi
+        lda th_x,y
+        sta nx
+        lda th_x + MAP_MAXTH,y
+        sta nx + 1
+        lda th_y,y
+        sta ny
+        lda th_y + MAP_MAXTH,y
+        sta ny + 1
+        jsr cell_at
+        ldx cellv
+        cpx #$FF
+        bne :+
+        ldx #0
+:       lda fl_lo,x
+        sta mfl
+        lda fl_hi,x
+        sta mfl + 1
+        jsr mon_try
+        bcs @moved
+        lda msy                         ; along x alone
+        pha
+        lda #0
+        sta msy
+        jsr mon_try
+        pla
+        bcs @moved
+        sta msy                         ; along y alone
+        lda #0
+        sta msx
+        jsr mon_try
+        bcs @moved
+        rts
+@moved: ldy thi
+        lda nx
+        sta th_x,y
+        lda nx + 1
+        sta th_x + MAP_MAXTH,y
+        lda ny
+        sta th_y,y
+        lda ny + 1
+        sta th_y + MAP_MAXTH,y
+        jsr mon_face2
+        jmp th_locate
+
+; Carry set: thing thi can stand at its place + (msx, msy), left in (nx, ny):
+; open in the collision grid, a step of 24 at most up or down, room to stand.
+mon_try:
+        ldy thi
+        ldx #0
+        lda msx
+        bpl :+
+        dex
+:       clc
+        adc th_x,y
+        sta nx
+        txa
+        adc th_x + MAP_MAXTH,y
+        sta nx + 1
+        ldx #0
+        lda msy
+        bpl :+
+        dex
+:       clc
+        adc th_y,y
+        sta ny
+        txa
+        adc th_y + MAP_MAXTH,y
+        sta ny + 1
+        lda msx
+        ora msy
+        beq @no
+        jsr cell_at
+        ldx cellv
+        cpx #$FF
+        beq @no
+        sec
+        lda fl_lo,x
+        sbc mfl
+        tay
+        lda fl_hi,x
+        sbc mfl + 1
+        beq @up
+        cmp #$FF
+        bne @no
+        cpy #$E8                        ; down: 24 at most
+        bcc @no
+        bcs @room
+@up:    cpy #25
+        bcs @no
+@room:  sec
+        lda ce_lo,x
+        sbc fl_lo,x
+        tay
+        lda ce_hi,x
+        sbc fl_hi,x
+        bmi @no
+        bne :+
+        cpy #56
+        bcc @no
+:       sec
+        rts
+@no:    clc
+        rts
+
+; Thing thi has moved: its subsector by the BSP, and its bucket.
+th_locate:
+        ldy thi
+        jsr th_unlink
+        ldx #3                          ; node_side looks from (px, py)
+:       lda px,x
+        pha
+        dex
+        bpl :-
+        ldy thi
+        lda th_x,y
+        sta px
+        lda th_x + MAP_MAXTH,y
+        sta px + 1
+        lda th_y,y
+        sta py
+        lda th_y + MAP_MAXTH,y
+        sta py + 1
+        lda #<MAP_ROOT
+        sta nid
+        lda #>MAP_ROOT
+        sta nid + 1
+        lda #<nstk
+        sta node
+        lda #>nstk
+        sta node + 1
+@l:     jsr node_fetch
+        jsr node_side
+        pha
+        clc
+        adc #12
+        tay
+        lda (node),y                    ; the child's seg count: 0 for a node
+        tax
+        pla
+        asl
+        adc #8
+        tay
+        lda (node),y
+        sta nid
+        iny
+        lda (node),y
+        sta nid + 1
+        txa
+        beq @l
+        ldx #0
+:       pla
+        sta px,x
+        inx
+        cpx #4
+        bne :-
+        ldy thi
+        lda nid
+        sta th_ss,y
+        lda nid + 1
+        sta th_ss + MAP_MAXTH,y
+        jmp th_link
+
+; --- fireballs ----------------------------------------------------------------------------------
+; Monster thi throws one at the viewer: a spare thing, its step a frame the
+; direction (mdx, mdy) halved until it is 6 units or less.
+ball_new:
+        ldx #MAP_NTHINGS
+:       lda th_kind,x
+        beq :+
+        inx
+        cpx #MAP_MAXTH
+        bne :-
+        rts                             ; all in the air
+:       ldy thi
+        lda th_x,y
+        sta th_x,x
+        lda th_x + MAP_MAXTH,y
+        sta th_x + MAP_MAXTH,x
+        lda th_y,y
+        sta th_y,x
+        lda th_y + MAP_MAXTH,y
+        sta th_y + MAP_MAXTH,x
+        lda th_ss,y
+        sta th_ss,x
+        lda th_ss + MAP_MAXTH,y
+        sta th_ss + MAP_MAXTH,x
+        lda #TK_BALL
+        sta th_kind,x
+        lda #FR_BALL
+        sta th_frame,x
+        lda #240                        ; it goes out in the end
+        sta th_tm,x
+        MOV16 mdx, t0
+        MOV16 mdy, t2
+@half:  lda t0                          ; both within -6 .. 6?
+        ldy t1
+        jsr @small
+        bcs @more
+        lda t2
+        ldy t3
+        jsr @small
+        bcc @set
+@more:  lda t1
+        cmp #$80
+        ror t1
+        ror t0
+        lda t3
+        cmp #$80
+        ror t3
+        ror t2
+        jmp @half
+@set:   lda t0
+        sta bvx - MAP_NTHINGS,x
+        lda t2
+        sta bvy - MAP_NTHINGS,x
+        txa
+        tay
+        jmp th_link
+@small: cpy #0                          ; carry clear: Y:A is -6 .. 6
+        bne :+
+        cmp #7
+        rts
+:       cpy #$FF
+        bne :+
+        cmp #$FA
+        bcc :+
+        clc
+        rts
+:       sec
+        rts
+
+ball_tick:
+        lda gclk                        ; it flickers
+        lsr
+        lsr
+        and #1
+        clc
+        adc #FR_BALL
+        sta th_frame,y
+        jsr tm_dec
+        beq @gone
+        lda bvx - MAP_NTHINGS,y
+        jsr @times
+        sta msx
+        ldy thi
+        lda bvy - MAP_NTHINGS,y
+        jsr @times
+        sta msy
+        ldy thi
+        ldx #0                          ; (mon_try's sums, without its floor test)
+        lda msx
+        bpl :+
+        dex
+:       clc
+        adc th_x,y
+        sta nx
+        sta th_x,y
+        txa
+        adc th_x + MAP_MAXTH,y
+        sta nx + 1
+        sta th_x + MAP_MAXTH,y
+        ldx #0
+        lda msy
+        bpl :+
+        dex
+:       clc
+        adc th_y,y
+        sta ny
+        sta th_y,y
+        txa
+        adc th_y + MAP_MAXTH,y
+        sta ny + 1
+        sta th_y + MAP_MAXTH,y
+        jsr cell_at                     ; a wall: out
+        lda cellv
+        cmp #$FF
+        beq @gone
+        jsr mon_delta                   ; the viewer: hit
+        lda mdist + 1
+        bne :+
+        lda mdist
+        cmp #24
+        bcs :+
+        jsr rnd
+        and #15
+        adc #3
+        jsr player_hurt
+        jmp @gone
+:       jmp th_locate
+@gone:  ldy thi
+        jsr th_unlink
+        ldy thi
+        lda #TK_NONE
+        sta th_kind,y
+        rts
+@times: sta t0                          ; A * dt (signed, small)
+        lda #0
+        ldx dt
+        clc
+:       adc t0
+        dex
+        bne :-
+        rts
+
+.bss
+wtime:    .res 1                ; the weapon's firing sequence, frames left
+aim_th:   .res 1                ; the monster under the middle of the view, $FF none
+aim_S:    .res 2                ; and its scale
+seed:     .res 1
+kills:    .res 1
+nmons:    .res 1
+flasht:   .res 1                ; frames until the border is black again
+gclk:     .res 1                ; frames, for animations
+mvis:     .res 1
+mdx:      .res 2                ; mon_delta's: viewer - thing, sizes, distance
+mdy:      .res 2
+mabs:     .res 4
+mdist:    .res 2
+msx:      .res 1                ; a step
+msy:      .res 1
+mfl:      .res 2
+bvx:      .res MAP_MAXTH - MAP_NTHINGS  ; the fireballs' steps a frame
+bvy:      .res MAP_MAXTH - MAP_NTHINGS
+.code

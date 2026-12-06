@@ -106,6 +106,19 @@ game_init:
         sta gt_sec
         sta gt_min
         sta kdown
+        sta wtime
+        sta kills
+        sta nmons
+        sta flasht
+        sta $D020
+        ldy #MAP_NTHINGS - 1            ; how many monsters there are
+:       lda th_kind,y
+        cmp #TK_TROOPER
+        bcc :+
+        inc nmons
+:       dey
+        cpy #$FF
+        bne :--
         lda #50
         sta bullets
         lda #3                          ; fist and pistol
@@ -151,6 +164,22 @@ wpn_len: .byte 6, 8, 9
 
 ; --- once a frame, after the move ------------------------------------------------------
 game_tick:
+        clc
+        lda gclk
+        adc dt
+        sta gclk
+        lda flasht                      ; the border back to black
+        beq :+
+        sec
+        sbc dt
+        bcs @f
+        lda #0
+@f:     sta flasht
+        bne :+
+        sta $D020
+:       jsr pickups
+        jsr weapon_tick
+        jsr things_tick
         ; the clock
         clc
         lda gt_fr
@@ -732,14 +761,6 @@ dyn_mod:
 @out:   rts
 
 ; --- the weapon in hand ---------------------------------------------------------------------
-weapon_draw:
-        ldx weapon
-        lda wpn_frame,x
-        ldy #0
-        jmp spr_screen
-
-wpn_frame: .byte FR_FIST, FR_PISTOL, FR_SHOTGUN
-
 ; --- the status bar -----------------------------------------------------------------------
 hud:    lda health
         ldx #8
@@ -837,14 +858,40 @@ level_done:
         sta $06E8,x
         inx
         bne :-
-        ldx #0
-:       lda msg_done,x
+        lda #<msg_done
+        ldy #>msg_done
+        ldx gstate
+        cpx #2
+        bne :+
+        lda #<msg_dead
+        ldy #>msg_dead
+:       sta t0
+        sty t1
+        ldy #0
+:       lda (t0),y
         beq :+
         and #$3F
-        sta $0400 + 9 * 40 + 13,x
-        inx
+        sta $0400 + 9 * 40 + 13,y
+        iny
         bne :-
 :       ldx #0
+:       lda msg_kills,x
+        beq :+
+        and #$3F
+        sta $0400 + 14 * 40 + 13,x
+        inx
+        bne :-
+:       lda kills
+        ldx #80
+        jsr put2
+        lda #$2F
+        sta $0400 + 14 * 40 + 22
+        lda nmons
+        ldx #83
+        jsr put2
+        lda #0
+        sta $D020
+        ldx #0
 :       lda msg_time,x
         beq :+
         and #$3F
@@ -874,7 +921,7 @@ level_done:
         bne :-
         rts
 
-; A as two digits at column 20 + X of the time's row.
+; A as two digits at column 20 + X of the time's row (X + 80: two rows down).
 put2:   ldy #$30
 :       cmp #10
         bcc :+
@@ -888,6 +935,8 @@ put2:   ldy #$30
         rts
 
 msg_done: .byte "LEVEL COMPLETE", 0
+msg_dead: .byte "YOU DIED", 0
+msg_kills: .byte "KILLS", 0
 msg_time: .byte "TIME", 0
 msg_fire: .byte "PRESS FIRE", 0
 
@@ -896,6 +945,7 @@ kdown:    .res 1
 kprev:    .res 1
 kedge:    .res 1
 gstate:   .res 1                ; 1: the level is done
+pstat:                          ; the counts pickups add to: health, armour, bullets, shells
 health:   .res 1
 armour:   .res 1
 bullets:  .res 1
