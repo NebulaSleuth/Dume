@@ -135,10 +135,10 @@ wseq_lo: .byte <wseq_fist, <wseq_pistol, <wseq_shot
 wseq_hi: .byte >wseq_fist, >wseq_pistol, >wseq_shot
 wseq_fist:   .byte 20, FR_FIST2, 14, FR_FIST3, 6, FR_FIST2, 0, FR_FIST
 wseq_pistol: .byte 20, FR_PISTOL2, 14, FR_PISTOL3, 8, FR_PISTOL2, 0, FR_PISTOL
-wseq_shot:   .byte 54, FR_SHOTGUN, 46, FR_SHOTGUN2, 36, FR_SHOTGUN3, 24, FR_SHOTGUN4
-             .byte 12, FR_SHOTGUN3, 4, FR_SHOTGUN2, 0, FR_SHOTGUN
+wseq_shot:   .byte 36, FR_SHOTGUN, 30, FR_SHOTGUN2, 24, FR_SHOTGUN3, 16, FR_SHOTGUN4
+             .byte 8, FR_SHOTGUN3, 3, FR_SHOTGUN2, 0, FR_SHOTGUN        ; 0.6 s a shot
 wflash:  .byte 0, FR_PISTOLF, FR_SHOTGUNF
-wflasht: .byte 255, 14, 46      ; the flash shows while wtime is above this
+wflasht: .byte 255, 14, 30      ; the flash shows while wtime is above this
 
 weapon_draw:
         ldx weapon
