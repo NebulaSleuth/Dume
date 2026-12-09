@@ -43,6 +43,11 @@
 ;   1, 2, 3         fist, pistol, shotgun
 ;   F7 at start     the benchmark first (or always, built with DUME_BENCH)
 ;
+; Dume stops with instructions and goes back to BASIC where it cannot run:
+; no REU of 16 MB, its data not in the REU, or a 6502 at 1 MHz (it times a
+; loop after switching the turbo on).  A build with DUME_SLOW, DUME_BENCH or
+; DUME_JOYTEST runs at any speed (VICE has no turbo).
+;
 ; Play starts at the map's start, with the Ultimate's turbo switched on if
 ; the Turbo Control setting gives programs its registers (turbo_on).
 ; The benchmark is a fixed camera path three times, at 1 MHz and with the
@@ -51,6 +56,8 @@
 ; notes/dume-issues.md); play then starts with $D031 left at $8F.
 
 NEED_XRAM_MB = 16
+FAIL_EXITS   = 1                    ; after a "this is missing" message: back to BASIC
+DATA_NO_DISK = 1                    ; no disk holds the data (build.py, NO_DISK): say how to load the REU
 NEED_FEAT    = VICX_FEAT_BITMAP | VICX_FEAT_BLITTER
 CPU_TEXT     = $0400 + 0 * 40 + 32  ; top row, right
 LD_IN        = $7C00                ; the loader's buffers: where the records and the
@@ -273,6 +280,30 @@ main:
         beq :+
         lda #$FF
 :       sta fracmask
+.if .not(.defined(DUME_SLOW) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
+        ; fast enough?  The turbo on if the machine gives it, then a loop of
+        ; 1280 cycles against CIA 1's timer A, which counts at 1 MHz whatever
+        ; the 6502 does: at 1 MHz it takes 1280 us, in turbo a fraction.
+        jsr turbo_on
+        lda #$FF
+        sta $DC04
+        sta $DC05
+        lda #%00011001                  ; load, one shot, start
+        sta $DC0E
+        ldx #0
+:       dex
+        bne :-
+        lda $DC05
+        eor #$FF                        ; 256 us units gone by: 5 at 1 MHz
+        cmp #3
+        bcc :+
+        lda #$37
+        sta $01
+        ldx #<msg_slow
+        ldy #>msg_slow
+        jmp demo_fail
+:
+.endif
         jsr setup
         jsr game_init
 .ifndef DUME_BENCH
@@ -290,6 +321,15 @@ main:
 
 nmi:    rti
 
+msg_slow:
+        .byte "DUME NEEDS A FASTER 6502 THAN 1 MHZ.", 13, 13
+        .byte "ON AN ULTIMATE, IN THE MENU UNDER", 13
+        .byte "C64 AND CARTRIDGE SETTINGS, SET", 13, 13
+        .byte "  TURBO CONTROL: U64 TURBO REGISTERS", 13, 13
+        .byte "(DUME THEN SWITCHES THE TURBO ON), OR", 13, 13
+        .byte "  TURBO CONTROL: MANUAL", 13
+        .byte "  CPU SPEED: 48 MHZ", 13, 13
+        .byte "THEN RUN DUME AGAIN.", 13, 0
 msg_noblit:
         .byte "THIS DEMO NEEDS VIC-X WITH 128 KB VRAM,", 13
         .byte "THE SCALED COPY AND LISTS IN VRAM.", 0
