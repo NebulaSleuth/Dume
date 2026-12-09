@@ -44,8 +44,8 @@
 ;   F7 at start     the benchmark first (or always, built with DUME_BENCH)
 ;
 ; Dume stops with instructions and goes back to BASIC where it cannot run:
-; no REU of 16 MB, its data not in the REU, or a 6502 at 1 MHz (it times a
-; loop after switching the turbo on).  A build with DUME_SLOW, DUME_BENCH or
+; no REU of 16 MB, its data not in the REU, or a 6502 at 1 MHz (it counts
+; a loop against VIC-X's frames after switching the turbo on).  A build with DUME_SLOW, DUME_BENCH or
 ; DUME_JOYTEST runs at any speed (VICE has no turbo).
 ;
 ; Play starts at the map's start, with the Ultimate's turbo switched on if
@@ -281,22 +281,29 @@ main:
         lda #$FF
 :       sta fracmask
 .if .not(.defined(DUME_SLOW) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
-        ; fast enough?  The turbo on if the machine gives it, then a loop of
-        ; 1280 cycles against CIA 1's timer A, which counts at 1 MHz whatever
-        ; the 6502 does: at 1 MHz it takes 1280 us, in turbo a fraction.
+        ; fast enough?  The turbo on if the machine gives it, then count how
+        ; often a short loop runs in one of VIC-X's frames: about 1400 times
+        ; at 1 MHz (1700 at 50 Hz), 16000 in turbo.  Up to 256 frames are
+        ; tried: on the C64U the turbo came on about 1.5 s after the program
+        ; started, though $D031 read back the new speed at once.
         jsr turbo_on
-        lda #$FF
-        sta $DC04
-        sta $DC05
-        lda #%00011001                  ; load, one shot, start
-        sta $DC0E
+        ldy #0
+@try:   lda VICX_FRAME
+:       cmp VICX_FRAME
+        beq :-
+        lda VICX_FRAME
         ldx #0
-:       dex
-        bne :-
-        lda $DC05
-        eor #$FF                        ; 256 us units gone by: 5 at 1 MHz
-        cmp #3
-        bcc :+
+        stx t0
+@cnt:   inx
+        bne :+
+        inc t0
+:       cmp VICX_FRAME
+        beq @cnt
+        lda t0
+        cmp #16                         ; 4096 times and more: fast
+        bcs :+
+        dey
+        bne @try
         lda #$37
         sta $01
         ldx #<msg_slow
