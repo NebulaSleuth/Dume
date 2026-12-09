@@ -5120,8 +5120,7 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
 ; The Ultimate's turbo, where the user's Turbo Control setting lets a
 ; program have it: with "U64 Turbo Registers" $D031 is live (bits 0-3 the
 ; speed, 15 the fastest: 64 MHz on a C64 Ultimate, 48 on the first Ultimate
-; 64; bit 7 the badline stalls off): the fastest, unless a speed is already
-; set, and no badline stalls; with
+; 64): the fastest, unless a speed is already set; with
 ; "TurboEnable Bit" $D030 bit 0 switches the menu's speed on.  In any other
 ; setting, and on a machine without them, both read $FF and nothing is
 ; written.
@@ -5130,9 +5129,9 @@ turbo_on:
         cmp #$FF
         beq @d030
         and #$0F
-        bne :+                          ; a speed is set already: keep it
-        lda #$0F
-:       ora #$80                        ; bit 7: the VIC-II's badlines no longer stall the 6502
+        bne @done                       ; a speed is set already: keep it
+        lda $D031                       ; (bit 7, no badline stalls, stays as it is: with it set
+        ora #$0F                        ; a one-byte REU fetch wrote two bytes on the C64U)
         sta $D031
         rts
 @d030:  lda $D030
@@ -5230,8 +5229,9 @@ move:   lda VICX_FRAME
 .ifdef DUME_JOYTEST
 ; Test build (-D DUME_JOYTEST=n picks a script): the joystick and the keys
 ; from a script (frames, joystick, keys held), and each frame's position
-; (x, y, angle, sector) logged at $CD00.  TEST_X, TEST_Y and TEST_A, if
+; (x, y, angle, sector) logged at JLOG.  TEST_X, TEST_Y and TEST_A, if
 ; defined, are where the viewer starts.
+JLOG = $0200                            ; (the KERNAL's page: nothing of the game's is there)
 joy_script:
         lda #0
         sta kedge
@@ -5257,21 +5257,21 @@ joy_script:
         cpx #248
         bcs :+
         lda px
-        sta $CD00,x
+        sta JLOG,x
         lda px + 1
-        sta $CD01,x
+        sta JLOG + 1,x
         lda py
-        sta $CD02,x
+        sta JLOG + 2,x
         lda py + 1
-        sta $CD03,x
+        sta JLOG + 3,x
         lda ang
-        sta $CD04,x
+        sta JLOG + 4,x
         lda ang + 1
-        sta $CD05,x
+        sta JLOG + 5,x
         lda vsec
-        sta $CD06,x
+        sta JLOG + 6,x
         lda dt
-        sta $CD07,x
+        sta JLOG + 7,x
         txa
         clc
         adc #8
