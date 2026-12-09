@@ -275,7 +275,7 @@ class Engine:
         for k in ("top", "bottom", "high", "low"):
             if k in sg:
                 self.R[k] = (HC << 16) - self.smul(sg[k], S, 12)
-                self.dR[k] = -self.smul(sg[k], dS, 12)
+                self.dR[k] = ((-self.smul(sg[k], dS, 12) + 128) >> 8) << 8   # 24.8: three bytes step
         c = c1
         while c <= c2:
             if not self.solid[c]:

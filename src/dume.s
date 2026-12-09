@@ -295,38 +295,7 @@ main:
         beq :+
         lda #$FF
 :       sta fracmask
-.if .not(.defined(DUME_SLOW) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
-        ; fast enough?  The turbo on if the machine gives it, then count how
-        ; often a short loop runs in one of VIC-X's frames: about 1400 times
-        ; at 1 MHz (1700 at 50 Hz), 16000 in turbo.  Up to 256 frames are
-        ; tried: after a reset the Ultimate holds the C64 at 1 MHz for 2^22
-        ; cycles (4.2 s) whatever speed is set, and a program started by its
-        ; menu begins inside that; $D031 reads back the new speed at once.
-        jsr turbo_on
-        ldy #0
-@try:   lda VICX_FRAME
-:       cmp VICX_FRAME
-        beq :-
-        lda VICX_FRAME
-        ldx #0
-        stx t0
-@cnt:   inx
-        bne :+
-        inc t0
-:       cmp VICX_FRAME
-        beq @cnt
-        lda t0
-        cmp #16                         ; 4096 times and more: fast
-        bcs :+
-        dey
-        bne @try
-        lda #$37
-        sta $01
-        ldx #<msg_slow
-        ldy #>msg_slow
-        jmp demo_fail
-:
-.endif
+        jsr once
         jsr setup
         lda #1                          ; the narrow window to begin with (F3 changes it)
         sta narrow
@@ -346,25 +315,6 @@ main:
 :       jmp play
 
 nmi:    rti
-
-.if .not(.defined(DUME_SLOW) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
-msg_slow:
-        .byte "DUME NEEDS A FASTER 6502 THAN 1 MHZ.", 13, 13
-        .byte "ON AN ULTIMATE, IN THE MENU UNDER", 13
-        .byte "C64 AND CARTRIDGE SETTINGS, SET", 13, 13
-        .byte "  TURBO CONTROL: U64 TURBO REGISTERS", 13, 13
-        .byte "(DUME THEN SWITCHES THE TURBO ON), OR", 13, 13
-        .byte "  TURBO CONTROL: MANUAL", 13
-        .byte "  CPU SPEED: THE HIGHEST", 13, 13
-        .byte "THEN RUN DUME AGAIN.", 13, 0
-.endif
-msg_noblit:
-.ifdef DUME_PROF                        ; (a profiling build is short of room)
-        .byte "NO BLIT", 0
-.else
-        .byte "THIS DEMO NEEDS VIC-X WITH 128 KB VRAM,", 13
-        .byte "THE SCALED COPY AND LISTS IN VRAM.", 0
-.endif
 
 ; --- profiling (a build with -D DUME_PROF) ---------------------------------------
 ; PS n / PE n time a section with CIA 1 timer A into PROF + 4 n (32 bits);
@@ -460,12 +410,43 @@ prof_n: .byte 0
 .endif
 .endmacro
 
-; --- set-up ---------------------------------------------------------------------
-setup:
-        ; the RAM image: tables and the map
-        XRAM_TO_C64 MAP_RAM0_X, MAP_RAM0_C64, MAP_RAM0_LEN
-        XRAM_TO_C64 MAP_RAM1_X, MAP_RAM1_C64, MAP_RAM1_LEN
-        XRAM_TO_C64 MAP_RAM2_X, MAP_RAM2_C64, MAP_RAM2_LEN
+; --- once -----------------------------------------------------------------------
+; What is done once, at the start, and its texts: loaded where the node
+; cache's first half is (ONCE in dume.cfg), which is empty until the first frame.
+.segment "ONCE"
+once:
+.if .not(.defined(DUME_SLOW) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
+        ; fast enough?  The turbo on if the machine gives it, then count how
+        ; often a short loop runs in one of VIC-X's frames: about 1400 times
+        ; at 1 MHz (1700 at 50 Hz), 16000 in turbo.  Up to 256 frames are
+        ; tried: after a reset the Ultimate holds the C64 at 1 MHz for 2^22
+        ; cycles (4.2 s) whatever speed is set, and a program started by its
+        ; menu begins inside that; $D031 reads back the new speed at once.
+        jsr turbo_on
+        ldy #0
+@try:   lda VICX_FRAME
+:       cmp VICX_FRAME
+        beq :-
+        lda VICX_FRAME
+        ldx #0
+        stx t0
+@cnt:   inx
+        bne :+
+        inc t0
+:       cmp VICX_FRAME
+        beq @cnt
+        lda t0
+        cmp #16                         ; 4096 times and more: fast
+        bcs :+
+        dey
+        bne @try
+        lda #$37
+        sta $01
+        ldx #<msg_slow
+        ldy #>msg_slow
+        jmp demo_fail
+:
+.endif
         XRAM_TO_VRAM DUME_DATA, VICX_PALETTE, 1024
         lda #>sqr_lo
         sta sqp1 + 1
@@ -494,37 +475,6 @@ setup:
 :       inx
         cpx #202
         bne :--
-        ; the text screen: blank, white, the title on the top row
-        ldx #0
-:       lda #$20
-        sta $0400,x
-        sta $0500,x
-        sta $0600,x
-        sta $06E8,x
-        lda #1
-        sta $D800,x
-        sta $D900,x
-        sta $DA00,x
-        sta $DAE8,x
-        inx
-        bne :-
-        lda #0
-        sta $D020
-        sta $D021
-        PRINT_AT 0, title
-        lda #$1B                        ; text mode, 25 rows
-        sta $D011
-        lda #$15
-        sta $D018
-        ; the frame buffers black
-        DMA_DESC 0, VICX_DMA_FILL, VICX_DMA_DST_VRAM, 0, BUF0, 64000, 0, 0, 0, 0, 0, VICX_DMA_NONE
-        lda #0
-        sta VICX_DMA_CMD
-        DMA_WAIT
-        DMA_DESC 0, VICX_DMA_FILL, VICX_DMA_DST_VRAM, 0, BUF2, 32000, 0, 0, 0, 0, 0, VICX_DMA_NONE
-        lda #0
-        sta VICX_DMA_CMD
-        DMA_WAIT
         ; every list slot: a template copied in by one 2D DMA (source stride 0)
         DMA_DESC 0, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, ftempl, FLIST, 32, MAXF + 1, 0, 32, 0, 0, VICX_DMA_NONE
         lda #0
@@ -534,38 +484,6 @@ setup:
         lda #0
         sta VICX_DMA_CMD
         DMA_WAIT
-        lda #0
-        sta oldnf
-        sta oldnf + 1
-        sta oldnp
-        sta oldnp + 1
-        ; the scatter: four chained descriptors, C64 RAM to the lists
-        DMA_DESC 0, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, FREC, FLIST + 6, 7, 0, 7, 32, 0, 0, 1
-        DMA_DESC 1, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, FVAL, FLIST + 18, 1, 0, 1, 32, 0, 0, 2
-        DMA_DESC 2, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, PREC, PLIST + 2, 11, 0, 11, 32, 0, 0, 3
-        DMA_DESC 3, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, PSTEP, PLIST + 26, 3, 0, 3, 32, 0, 0, VICX_DMA_NONE
-        ; layer 0: 8-bit bitmap, double-width pixels, 160 bytes a line
-        LAYER_SET VICX_LAYER0, VICX_LMODE_BITMAP8 | VICX_LMODE_DOUBLE, 0, BUF0, 0, 0, 0, 160, 0
-        lda #VICX_CTRL_L0 | VICX_CTRL_BGTRANS
-        sta VICX_CTRL
-        lda #0
-        sta buf
-        sta pend
-        sta pendok
-        sta prevok
-        lda #$FF                        ; nothing drawn on show yet
-        sta dispbuf
-        ; the flip: at the start of each frame VIC-X raises IRQ_STAT bit 2;
-        ; the handler shows the buffer waiting to be shown (port 1 only)
-        lda #<irq
-        sta $FFFE
-        lda #>irq
-        sta $FFFF
-        lda #$07
-        sta VICX_IRQ_STAT
-        lda #VICX_IRQ_FRAME
-        sta VICX_IRQ_EN
-        cli
         ; CIA 1 timers A and B as one 32-bit down counter of microseconds
         lda #$FF
         sta $DC04
@@ -605,6 +523,112 @@ setup:
 :       inx
         cpx #64
         bne :--
+        rts
+
+.if .not(.defined(DUME_SLOW) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
+msg_slow:
+        .byte "DUME NEEDS A FASTER 6502 THAN 1 MHZ.", 13, 13
+        .byte "ON AN ULTIMATE, IN THE MENU UNDER", 13
+        .byte "C64 AND CARTRIDGE SETTINGS, SET", 13, 13
+        .byte "  TURBO CONTROL: U64 TURBO REGISTERS", 13, 13
+        .byte "(DUME THEN SWITCHES THE TURBO ON), OR", 13, 13
+        .byte "  TURBO CONTROL: MANUAL", 13
+        .byte "  CPU SPEED: THE HIGHEST", 13, 13
+        .byte "THEN RUN DUME AGAIN.", 13, 0
+.endif
+msg_noblit:
+.ifdef DUME_PROF                        ; (a profiling build is short of room)
+        .byte "NO BLIT", 0
+.else
+        .byte "THIS DEMO NEEDS VIC-X WITH 128 KB VRAM,", 13
+        .byte "THE SCALED COPY AND LISTS IN VRAM.", 0
+.endif
+
+; list slot templates: everything but what the scatter writes
+ftempl: .byte VICX_DMA_FILL, VICX_DMA_DST_VRAM | VICX_DMA_2D
+        .dword 0, 0
+        .word 1, 0, 0, 160
+        .byte 0, 0, VICX_DMA_NONE, 0, 0, 0
+        .word $0100, $0100
+        .byte 0, 0, 0, 0
+ptempl: .byte VICX_DMA_SCALED, VICX_DMA_SRC_XRAM | VICX_DMA_DST_VRAM | VICX_DMA_2D
+        .dword 0, 0
+        .word 1, 0, 1, 160
+        .byte 0, MAP_TRANS, VICX_DMA_NONE, 0, 0, 0
+        .word 0, $0100                  ; X step 0: a piece two columns wide (low detail) repeats its texel
+        .byte 0, 0, 0, 0
+
+.code
+
+; --- set-up ---------------------------------------------------------------------
+setup:
+        ; the RAM image: tables and the map
+        XRAM_TO_C64 MAP_RAM0_X, MAP_RAM0_C64, MAP_RAM0_LEN
+        XRAM_TO_C64 MAP_RAM1_X, MAP_RAM1_C64, MAP_RAM1_LEN
+        XRAM_TO_C64 MAP_RAM2_X, MAP_RAM2_C64, MAP_RAM2_LEN
+        ; the text screen: blank, white, the title on the top row
+        ldx #0
+:       lda #$20
+        sta $0400,x
+        sta $0500,x
+        sta $0600,x
+        sta $06E8,x
+        lda #1
+        sta $D800,x
+        sta $D900,x
+        sta $DA00,x
+        sta $DAE8,x
+        inx
+        bne :-
+        lda #0
+        sta $D020
+        sta $D021
+        PRINT_AT 0, title
+        lda #$1B                        ; text mode, 25 rows
+        sta $D011
+        lda #$15
+        sta $D018
+        ; the frame buffers black
+        DMA_DESC 0, VICX_DMA_FILL, VICX_DMA_DST_VRAM, 0, BUF0, 64000, 0, 0, 0, 0, 0, VICX_DMA_NONE
+        lda #0
+        sta VICX_DMA_CMD
+        DMA_WAIT
+        DMA_DESC 0, VICX_DMA_FILL, VICX_DMA_DST_VRAM, 0, BUF2, 32000, 0, 0, 0, 0, 0, VICX_DMA_NONE
+        lda #0
+        sta VICX_DMA_CMD
+        DMA_WAIT
+        lda #0
+        sta oldnf
+        sta oldnf + 1
+        sta oldnp
+        sta oldnp + 1
+        ; the scatter: four chained descriptors, C64 RAM to the lists
+        DMA_DESC 0, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, FREC, FLIST + 6, 7, 0, 7, 32, 0, 0, 1
+        DMA_DESC 1, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, FVAL, FLIST + 18, 1, 0, 1, 32, 0, 0, 2
+        DMA_DESC 2, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, PREC, PLIST + 2, 11, 0, 11, 32, 0, 0, 3
+        DMA_DESC 3, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, PSTEP, PLIST + 26, 3, 0, 3, 32, 0, 0, VICX_DMA_NONE
+        ; layer 0: 8-bit bitmap, double-width pixels, 160 bytes a line
+        LAYER_SET VICX_LAYER0, VICX_LMODE_BITMAP8 | VICX_LMODE_DOUBLE, 0, BUF0, 0, 0, 0, 160, 0
+        lda #VICX_CTRL_L0 | VICX_CTRL_BGTRANS
+        sta VICX_CTRL
+        lda #0
+        sta buf
+        sta pend
+        sta pendok
+        sta prevok
+        lda #$FF                        ; nothing drawn on show yet
+        sta dispbuf
+        ; the flip: at the start of each frame VIC-X raises IRQ_STAT bit 2;
+        ; the handler shows the buffer waiting to be shown (port 1 only)
+        lda #<irq
+        sta $FFFE
+        lda #>irq
+        sta $FFFF
+        lda #$07
+        sta VICX_IRQ_STAT
+        lda #VICX_IRQ_FRAME
+        sta VICX_IRQ_EN
+        cli
         jsr things_init
         ; the viewer, at the map's start
 to_start:
@@ -632,20 +656,6 @@ to_start:
         rts
 
 title:  .byte "DUME  ", 0
-
-; list slot templates: everything but what the scatter writes
-ftempl: .byte VICX_DMA_FILL, VICX_DMA_DST_VRAM | VICX_DMA_2D
-        .dword 0, 0
-        .word 1, 0, 0, 160
-        .byte 0, 0, VICX_DMA_NONE, 0, 0, 0
-        .word $0100, $0100
-        .byte 0, 0, 0, 0
-ptempl: .byte VICX_DMA_SCALED, VICX_DMA_SRC_XRAM | VICX_DMA_DST_VRAM | VICX_DMA_2D
-        .dword 0, 0
-        .word 1, 0, 1, 160
-        .byte 0, MAP_TRANS, VICX_DMA_NONE, 0, 0, 0
-        .word 0, $0100                  ; X step 0: a piece two columns wide (low detail) repeats its texel
-        .byte 0, 0, 0, 0
 
 ; --- the frame ---------------------------------------------------------------------
 ; One frame: draw it (records), let the last frame's lists finish, show
@@ -1813,7 +1823,60 @@ seg:
         ldy #SG_V1X + 1
         sbc (ssp),y
         sta ma + 1
+        ; along an axis (most are): the signs decide, without the products
+        ora ma
+        bne @ndx
+        ldy #SG_V1X                     ; dx = 0: faces us when px - v1x and dy have one sign
+        sec
+        lda px
+        sbc (ssp),y
+        sta t0
+        iny
+        lda px + 1
+        sbc (ssp),y
+        tax
+        ora t0
+        beq @back
+        ldy #SG_V2Y
+        sec
+        lda (ssp),y
         ldy #SG_V1Y
+        sbc (ssp),y
+        ldy #SG_V2Y + 1
+        lda (ssp),y
+        ldy #SG_V1Y + 1
+        sbc (ssp),y
+        stx t0
+        eor t0
+        bmi @back
+        jmp @front
+@ndx:   ldy #SG_V2Y
+        lda (ssp),y
+        ldy #SG_V1Y
+        cmp (ssp),y
+        bne @gen
+        ldy #SG_V2Y + 1
+        lda (ssp),y
+        ldy #SG_V1Y + 1
+        cmp (ssp),y
+        bne @gen
+        ldy #SG_V1Y                     ; dy = 0: when py - v1y and dx differ in sign
+        sec
+        lda py
+        sbc (ssp),y
+        sta t0
+        iny
+        lda py + 1
+        sbc (ssp),y
+        tax
+        ora t0
+        beq @back
+        txa
+        eor ma + 1
+        bpl @back
+        jmp @front
+@back:  rts
+@gen:   ldy #SG_V1Y
         sec
         lda py
         sbc (ssp),y
@@ -1862,7 +1925,8 @@ seg:
         eor #$80
 :       bmi :+
         rts
-:       ; both ends in view space
+:
+@front: ; both ends in view space
         ldy #SG_V1X
         jsr vertex_c
         ldx #5
@@ -2127,62 +2191,26 @@ seg:
         lda USacc + 3
         adc dUS + 3
         sta USacc + 3
-        ; and the rows
+        ; and the rows (their low three bytes are 8.8 rows: the steps are rounded to that)
+        .repeat 2, K
         clc
-        lda rowR + 0
-        adc rowD + 0
-        sta rowR + 0
-        lda rowR + 1
-        adc rowD + 1
-        sta rowR + 1
-        lda rowR + 2
-        adc rowD + 2
-        sta rowR + 2
-        lda rowR + 3
-        adc rowD + 3
-        sta rowR + 3
-        clc
-        lda rowR + 4
-        adc rowD + 4
-        sta rowR + 4
-        lda rowR + 5
-        adc rowD + 5
-        sta rowR + 5
-        lda rowR + 6
-        adc rowD + 6
-        sta rowR + 6
-        lda rowR + 7
-        adc rowD + 7
-        sta rowR + 7
+        .repeat 3, I
+        lda rowR + 4 * K + 1 + I
+        adc rowD + 4 * K + 1 + I
+        sta rowR + 4 * K + 1 + I
+        .endrepeat
+        .endrepeat
         lda nrb                         ; one-sided: two heights
         cmp #16
         bne @rdone
+        .repeat 2, K
         clc
-        lda rowR + 8
-        adc rowD + 8
-        sta rowR + 8
-        lda rowR + 9
-        adc rowD + 9
-        sta rowR + 9
-        lda rowR + 10
-        adc rowD + 10
-        sta rowR + 10
-        lda rowR + 11
-        adc rowD + 11
-        sta rowR + 11
-        clc
-        lda rowR + 12
-        adc rowD + 12
-        sta rowR + 12
-        lda rowR + 13
-        adc rowD + 13
-        sta rowR + 13
-        lda rowR + 14
-        adc rowD + 14
-        sta rowR + 14
-        lda rowR + 15
-        adc rowD + 15
-        sta rowR + 15
+        .repeat 3, I
+        lda rowR + 8 + 4 * K + 1 + I
+        adc rowD + 8 + 4 * K + 1 + I
+        sta rowR + 8 + 4 * K + 1 + I
+        .endrepeat
+        .endrepeat
 @rdone:
         lda cc
         cmp c2
@@ -2433,39 +2461,30 @@ vterm:  lda sdx,x
 
 acc_add:
         clc
-        ldx #0
-        ldy #4
-:       lda acc,x
-        adc er,x
-        sta acc,x
-        inx
-        dey
-        bne :-
+        .repeat 4, I
+        lda acc + I
+        adc er + I
+        sta acc + I
+        .endrepeat
         rts
 acc_sub:
         sec
-        ldx #0
-        ldy #4
-:       lda acc,x
-        sbc er,x
-        sta acc,x
-        inx
-        dey
-        bne :-
+        .repeat 4, I
+        lda acc + I
+        sbc er + I
+        sta acc + I
+        .endrepeat
         rts
 
 ; Negate er (4 bytes) if A bit 7 is set.
 er_sign:
         bpl er_out
 neg_er: sec
-        ldx #0
-        ldy #4
-:       lda #0
-        sbc er,x
-        sta er,x
-        inx
-        dey
-        bne :-
+        .repeat 4, I
+        lda #0
+        sbc er + I
+        sta er + I
+        .endrepeat
 er_out: rts
 
 ; Near clip of the v1 end: f = (NEAR - Z1) / (Z2 - Z1) (16 fraction bits),
@@ -2947,14 +2966,11 @@ steps:
         ldx #dS
         jsr offset
         clc
-        ldx #0
-        ldy #4
-:       lda Sacc,x
-        adc er,x
-        sta Sacc,x
-        inx
-        dey
-        bne :-
+        .repeat 4, I
+        lda Sacc + I
+        adc er + I
+        sta Sacc + I
+        .endrepeat
         ; USacc = US1 << 8 + dUS * x0 / 256
         lda #0
         sta USacc
@@ -2967,14 +2983,11 @@ steps:
         ldx #dUS
         jsr offset
         clc
-        ldx #0
-        ldy #4
-:       lda USacc,x
-        adc er,x
-        sta USacc,x
-        inx
-        dey
-        bne :-
+        .repeat 4, I
+        lda USacc + I
+        adc er + I
+        sta USacc + I
+        .endrepeat
         rts
 @flat:  lda #0
         ldx #3
@@ -3833,14 +3846,11 @@ rows_init:
         lda dsg
         bpl :+
         sec
-        ldx #0
-        ldy #4
-@ng:    lda #0
-        sbc lv,x
-        sta lv,x
-        inx
-        dey
-        bne @ng
+        .repeat 4, I
+        lda #0
+        sbc lv + I
+        sta lv + I
+        .endrepeat
 :       lda lv
         ora lv + 1
         ora lv + 2
@@ -3937,13 +3947,16 @@ rows_init:
         eor #$80
         jsr er_sign
         ldx t6
-        lda er
-        sta rowD,x
+        lda er                          ; rounded to 24.8: the columns step three bytes
+        asl
         lda er + 1
+        adc #0
         sta rowD + 1,x
         lda er + 2
+        adc #0
         sta rowD + 2,x
         lda er + 3
+        adc #0
         sta rowD + 3,x
 @nxt:   txa
         clc
@@ -4440,14 +4453,11 @@ smul16:
         lda msg
         bpl :+
         sec
-        ldx #0
-        ldy #4
-@n:     lda #0
-        sbc mr,x
-        sta mr,x
-        inx
-        dey
-        bne @n
+        .repeat 4, I
+        lda #0
+        sbc mr + I
+        sta mr + I
+        .endrepeat
 :       rts
 
 ; lr = 1024 * log2(lv), lv (4 bytes) > 0.  The top byte that is not 0,
