@@ -223,7 +223,9 @@ weapon_tick:
 wdmg_and: .byte 15, 7, 31
 wdmg_add: .byte 2, 5, 40
 
-; A shot: monsters asleep within 1024 units wake.
+; A shot: monsters asleep within 512 units (along x and along y) wake.  It
+; goes through walls, so it is kept short: at 1024 a few shots in the first
+; rooms brought half the level to the first door.
 noise:  ldy #MAP_NTHINGS - 1
 @l:     lda th_kind,y
         cmp #TK_TROOPER
@@ -251,9 +253,9 @@ noise:  ldy #MAP_NTHINGS - 1
         cpy #$FF
         bne @l
         rts
-@near:  clc                             ; carry clear: high byte -4 .. 3
-        adc #4
-        cmp #8
+@near:  clc                             ; carry clear: high byte -2 .. 1
+        adc #2
+        cmp #4
         rts
 
 ; A pseudo-random byte (an 8-bit LFSR, stirred with the raster).
@@ -426,9 +428,9 @@ mon_tick:
         bne :+
         lda #MO_CHASE                   ; done
         sta th_st,y
-        jsr rnd
+        jsr rnd                         ; the next attack in 1.2 to 2.2 s
         and #63
-        adc #40
+        adc #70
         sta th_tm,y
         rts
 :       cmp #9                          ; half way: it strikes
@@ -503,15 +505,13 @@ mon_strike:
         jmp ball_new
 @shoot: bit mvis                        ; a shot: only at what it sees, and not every one hits
         bpl @out
-        jsr rnd
-        cmp #170
-        bcs @out
+        jsr rnd                         ; half of them: 3-10, a sergeant's 6-13
+        bmi @out
         jsr rnd
         and #7
         cpx #TK_SERGEANT
         bne :+
-        asl
-        adc #6
+        adc #3
 :       clc
         adc #3
         jmp player_hurt
