@@ -118,10 +118,14 @@ game_init:
         sta wtime
         sta gatk
         sta dcnt
-.ifdef DUME_LOW                         ; (a build that stays in low detail: to time it)
-        lda #2
+.ifdef DUME_LOW                         ; (builds that stay in low or in high detail: to time
+        lda #2                          ; and to look at them; VICE at 1 MHz is always "slow")
         sta detail
         lda #1
+.elseif .defined(DUME_HIGH)
+        lda #1
+        sta detail
+        lda #0
 .else
         sta detail
 .endif
@@ -299,7 +303,9 @@ game_tick:
 
 ; Detail: F1 steps through automatic, high and low.  Automatic goes to low
 ; after three frames in a row of 12 a second or fewer (five VIC-X frames and
-; more each), and back to high after eight in a row of 30 and more.
+; more each), and back to high after eight in a row of 20 and more (three
+; and fewer): high detail then runs at 15 or so, which does not send it
+; back.
 detail_tick:
         lda kedge
         and #K_F1
@@ -332,7 +338,7 @@ detail_tick:
         lda #1
         bne @set
 @low:   lda dt
-        cmp #3
+        cmp #4
         bcs @reset
         inc dcnt
         lda dcnt

@@ -613,8 +613,7 @@ spr_cols:
         txa
         lsr
         bcs @next
-        lda sp_u + 1
-:
+:       lda sp_u + 1                    ; the frame's column
         bit sfr + SF_FLAG
         bpl :+
         sec                             ; mirrored
