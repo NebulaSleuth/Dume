@@ -211,7 +211,11 @@ game_init:
         jsr message
         jmp hud
 
+.ifdef DUME_PROF                        ; (a profiling build is short of room: no texts)
+msg_hint: .byte 0
+.else
 msg_hint: .byte "SPACE OPENS DOORS AND WORKS SWITCHES", 0
+.endif
 hud_val: .byte " HEALTH      ARMOUR      AMMO      KEY  "
 hud_wpn: .byte " 1 FIST   2 PISTOL   3 SHOTGUN          "
 WPN_COL = 1                     ; columns of the weapon names: 1, 10, 21
@@ -404,15 +408,27 @@ wmsg_lo: .byte <wmsg_full, <wmsg_narrow
 wmsg_hi: .byte >wmsg_full, >wmsg_narrow
 fmsg_lo: .byte <fmsg_tex, <fmsg_flat
 fmsg_hi: .byte >fmsg_tex, >fmsg_flat
+.ifdef DUME_PROF
+fmsg_tex:
+fmsg_flat:
+wmsg_full:
+wmsg_narrow:
+dmsg_auto:
+dmsg_high:
+dmsg_low: .byte 0
+.else
 fmsg_tex:    .byte "FAR WALLS: TEXTURED", 0
 fmsg_flat:   .byte "FAR WALLS: FLAT", 0
 wmsg_full:   .byte "WINDOW: FULL", 0
 wmsg_narrow: .byte "WINDOW: NARROW", 0
+.endif
 dmsg_lo: .byte <dmsg_auto, <dmsg_high, <dmsg_low
 dmsg_hi: .byte >dmsg_auto, >dmsg_high, >dmsg_low
+.ifndef DUME_PROF
 dmsg_auto: .byte "DETAIL: AUTOMATIC", 0
 dmsg_high: .byte "DETAIL: HIGH", 0
 dmsg_low:  .byte "DETAIL: LOW", 0
+.endif
 
 ; Weapon X (0-2), if owned.
 wpn_pick:

@@ -247,6 +247,12 @@ class Engine:
         c2 = min(W - 1, ((sx2 - 128 + 255) >> 8) - 1)
         if c1 > c2:
             return
+        while c1 <= c2 and self.solid[c1]:              # columns done already, at either end
+            c1 += 1
+        if c1 > c2:
+            return
+        while self.solid[c2]:
+            c2 -= 1
         S1 = min(65535, self.div(160 * 16 * 4096, Z1))  # rows per map unit, 4.12
         S2 = min(65535, self.div(160 * 16 * 4096, Z2))
         US1 = self.mul(u1, S1, 4)                       # u * S / 16, 24 bits

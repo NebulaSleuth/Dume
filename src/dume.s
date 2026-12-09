@@ -108,7 +108,13 @@ SPSTEP  = SPREC + MAXS * 11
 PSTEP   = $F700                 ; the pieces' Y steps and start fractions: +26-+28
 FVAL    = PSTEP + MAXW * 3      ; the fills' values: +18
 .assert MAP_RAM1_C64 + MAP_RAM1_LEN <= PSTEP, error, "the RAM image runs into the steps"
-.assert FVAL + MAXF <= $FFF0, error, "records run into the vectors"
+vc_v    = FVAL + MAXF           ; the vertex cache: 64 places; view X and Z, 6 bytes,
+vc_xl   = vc_v + 6 * 64         ; and the map x and y they are of
+vc_xh   = vc_xl + 64
+vc_yl   = vc_xh + 64
+vc_yh   = NCACHE1 + 64 * 22
+.assert vc_yl + 64 <= $FFF0, error, "the vertex cache runs into the vectors"
+.assert vc_yh + 64 <= MAP_RAM0_C64, error, "the vertex cache runs into the RAM image"
 RESULTS = $CF00                 ; benchmark results, read back over REST
 VIEWH   = 168                   ; rows of the 3D view (the status bar is below)
 VIEWC   = 84                    ; its centre row
@@ -1052,8 +1058,8 @@ render:
         dex
         cpx #$FF
         bne :-
+        jsr vc_clear                    ; the viewer has moved: no cached vertex
         lda #0
-        sta vcok                        ; the viewer has moved: no cached vertex
         sta nsolid
         sta wx0
         lda #160
@@ -2023,7 +2029,22 @@ seg:
         cmp c1
         bcs :+
 @off:   rts
-:
+:       ; columns done already at either end are left out, and a seg with
+        ; none open is left before any of its set-up
+        ldx c1
+:       lda solid,x
+        beq :+
+        cpx c2
+        beq @off
+        inx
+        bne :-
+:       stx c1
+        ldx c2                          ; (stops at c1, which is open)
+:       lda solid,x
+        beq :+
+        dex
+        bne :-
+:       stx c2
         ; u * S at each end
         lda u1
         ldx u1 + 1
@@ -2202,44 +2223,87 @@ z_near: lda 2,x
 @yes:   sec
         rts
 
-; view_vertex through a one-entry cache: a seg's second end is usually the
-; next seg's first.
+; view_vertex through a cache of 64 vertices, cleared each frame: most
+; vertices end several segs.  The place is bits 3-8 of x and of y, exclusive
+; or'd (map vertices sit on a grid of 8 or more, mostly).
 vertex_c:
-        lda vcok
-        beq @new
         sty t6
-        ldx #0
-:       lda (ssp),y
-        cmp vcxy,x
+        iny
+        lda (ssp),y
+        lsr
+        dey
+        lda (ssp),y
+        ror
+        lsr
+        lsr
+        sta t5
+        iny
+        iny
+        iny
+        lda (ssp),y
+        lsr
+        dey
+        lda (ssp),y
+        ror
+        lsr
+        lsr
+        eor t5
+        tax
+        lda (ssp),y
+        cmp vc_yl,x
         bne @miss
         iny
-        inx
-        cpx #4
-        bne :-
-        ldx #5
-:       lda vcv,x
-        sta vx,x
-        dex
-        bpl :-
-        rts
-@miss:  ldy t6
-@new:   sty t6
-        jsr view_vertex
+        lda (ssp),y
+        cmp vc_yh,x
+        bne @miss
         ldy t6
-        ldx #0
-:       lda (ssp),y
-        sta vcxy,x
+        lda (ssp),y
+        cmp vc_xl,x
+        bne @miss
         iny
-        inx
-        cpx #4
-        bne :-
-        ldx #5
-:       lda vx,x
-        sta vcv,x
+        lda (ssp),y
+        cmp vc_xh,x
+        bne @miss
+        .repeat 6, I
+        lda vc_v + 64 * I,x
+        sta vx + I
+        .endrepeat
+        rts
+@miss:  stx vc_i
+        ldy t6
+        jsr view_vertex
+        ldx vc_i
+        ldy t6
+        lda (ssp),y
+        sta vc_xl,x
+        iny
+        lda (ssp),y
+        sta vc_xh,x
+        iny
+        lda (ssp),y
+        sta vc_yl,x
+        iny
+        lda (ssp),y
+        sta vc_yh,x
+        .repeat 6, I
+        lda vx + I
+        sta vc_v + 64 * I,x
+        .endrepeat
+        rts
+
+; Empty the vertex cache: every place holds vertex (0, 0), which belongs in
+; place 0, and place 0 one that belongs in place 1.
+vc_clear:
+        lda #0
+        ldx #63
+:       sta vc_xl,x
+        sta vc_xh,x
+        sta vc_yl,x
+        sta vc_yh,x
         dex
         bpl :-
-        lda #1
-        sta vcok
+        lda #8
+        sta vc_xl
         rts
 
 ; The seg record's vertex at Y (x, then y) into view space: vx (X), vz (Z),
@@ -5787,9 +5851,7 @@ dsh:      .res 1
 bbidx:    .res 1
 fracmask: .res 1                ; $FF: the build takes start fractions
 pfrac:    .res 1
-vcok:     .res 1                ; the vertex cache: valid, map x and y, view X and Z
-vcxy:     .res 4
-vcv:      .res 6
+vc_i:     .res 1                ; the vertex cache's place in use
 pleg:     .res 1
 mvs:      .res 3
 lgspan:   .res 2
