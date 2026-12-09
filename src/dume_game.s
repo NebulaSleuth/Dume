@@ -107,6 +107,7 @@ game_init:
         sta gt_min
         sta kdown
         sta wtime
+        sta gatk
         sta kills
         sta nmons
         sta flasht

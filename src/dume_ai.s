@@ -220,8 +220,8 @@ weapon_tick:
         jmp mon_hurt
 @out:   rts
 
-wdmg_and: .byte 15, 7, 31
-wdmg_add: .byte 2, 5, 40
+wdmg_and: .byte 15, 7, 31       ; fist 2-17, pistol 8-15, shotgun 60-91 (an imp has 60)
+wdmg_add: .byte 2, 8, 60
 
 ; A shot: monsters asleep within 512 units (along x and along y) wake.  It
 ; goes through walls, so it is kept short: at 1024 a few shots in the first
@@ -331,6 +331,12 @@ player_hurt:
 
 ; --- monsters and fireballs, once a frame ---------------------------------------------------
 things_tick:
+        sec
+        lda gatk
+        sbc dt
+        bcs :+
+        lda #0
+:       sta gatk
         ldy #MAP_MAXTH - 1
 @l:     lda th_kind,y
         cmp #TK_BALL
@@ -367,7 +373,7 @@ mon_tick:
         bpl @out
         lda #MO_CHASE
         sta th_st,y
-        lda #30
+        lda #60                         ; a second before its first attack
         sta th_tm,y
 @out:   rts
 :       cmp #MO_DYING
@@ -464,6 +470,10 @@ mon_tick:
         bcs @later
         bit mvis
         bpl @later
+        lda gatk                        ; from afar they take turns: one shot or fireball
+        bne @later                      ; starts every three quarters of a second at most
+        lda #45
+        sta gatk
 @att:   lda #MO_ATTACK
         sta th_st,y
         lda #M_ATTACK
@@ -490,13 +500,14 @@ mon_strike:
         bcc @out
         ldy thi
         ldx th_kind,y
-        jsr rnd
-        and #15
+        jsr rnd                         ; claws 3-10, a demon's bite 4-18
+        and #7
         cpx #TK_IMP
         beq :+
-        asl                             ; a demon bites harder
+        asl
+        adc #1
 :       clc
-        adc #4
+        adc #3
         jmp player_hurt
 @far:   cpx #TK_IMP
         bne @out
@@ -954,8 +965,8 @@ ball_tick:
         lda mdist
         cmp #24
         bcs :+
-        jsr rnd
-        and #15
+        jsr rnd                         ; a fireball: 3-10
+        and #7
         adc #3
         jsr player_hurt
         jmp @gone
@@ -1055,6 +1066,7 @@ flasht:   .res 1                ; frames until the border is black again
 gclk:     .res 1                ; frames, for animations
 mvis:     .res 1
 mkind:    .res 1
+gatk:     .res 1                ; frames until the next attack from afar may start
 bstep:    .res 1                ; a fireball's steps left this frame
 lq:       .res 4                ; los_short: a quarter of the way (x, y), places left
 lqn:      .res 1
