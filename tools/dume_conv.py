@@ -644,10 +644,11 @@ def convert(wadpath, mapname, budget):
     ntex = len(names)
     sect_names = ("fl_lo", "fl_hi", "ce_lo", "ce_hi", "sec_light", "sec_fcol", "sec_ccol", "sec_flags")
     tex_names = ("tx_a0", "tx_a1", "tx_a2", "tx_s0", "tx_s1", "tx_s2", "tx_l0", "tx_l1",
-                 "tx_wmask", "tx_h0", "tx_h1", "tx_H0", "tx_H1")
+                 "tx_wmask", "tx_H0", "tx_H1")
     blobs = [(n, len(b), 256) for n, b in tabs]
     blobs += [(n, nsect, 1) for n in sect_names]
     blobs += [(n, ntex + 1, 1) for n in tex_names]
+    blobs.append(("tx_avg", 8 * (ntex + 1), 1))     # a flat colour for each shade: far walls
     rooms = [[RAM_C64, RAM_END, bytearray()], [RAM_HI, RAM_HI_END, bytearray()]]
     syms = {}
     for name, size, align in sorted(blobs, key=lambda b: -b[1]):
@@ -805,12 +806,20 @@ def convert(wadpath, mapname, budget):
         tsoa["tx_l0"].append(t["collen"] & 255)
         tsoa["tx_l1"].append(t["collen"] >> 8)
         tsoa["tx_wmask"].append(t["wmask"])
-        tsoa["tx_h0"].append(t["h2"] & 255)
-        tsoa["tx_h1"].append(t["h2"] >> 8)
         tsoa["tx_H0"].append(t["H"] & 255)
         tsoa["tx_H1"].append(t["H"] >> 8)
     for k, v in tsoa.items():
         put(k, bytes(v))
+    # the average colour of each texture in each shade, [shade][texture]
+    avg = bytearray(8 * (ntex + 1))
+    for i, n in enumerate(names):
+        _, _, rows = w.texture(n)
+        px = [c for r in rows for c in r if c is not None] or [0]
+        for k, lev in enumerate(levels):
+            cm = cmaps[lev]
+            rgb = [sum(pal[cm[c]][j] for c in px) / len(px) for j in range(3)]
+            avg[k * (ntex + 1) + 1 + i] = nearest(pal, rgb, avoid=(trans,))
+    put("tx_avg", bytes(avg))
     xs = [v.x for v in m.vertices]
     ys = [v.y for v in m.vertices]
     origin = (min(xs) & ~15, min(ys) & ~15)

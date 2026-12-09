@@ -64,7 +64,7 @@ class Engine:
     def tex(self, t):
         g = lambda *ns: sum(self.b(n, t) << (8 * k) for k, n in enumerate(ns))   # noqa: E731
         return dict(addr=g("tx_a0", "tx_a1", "tx_a2"), stride=g("tx_s0", "tx_s1", "tx_s2"),
-                    collen=g("tx_l0", "tx_l1"), wmask=self.b("tx_wmask", t), h2=g("tx_h0", "tx_h1"))
+                    collen=g("tx_l0", "tx_l1"), wmask=self.b("tx_wmask", t), h2=g("tx_H0", "tx_H1"))
 
     # --- maths: a * b >> shift and a << shift / b, non-negative ------------------
     def mul(self, a, b, shift=0):

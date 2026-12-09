@@ -78,6 +78,19 @@ keys:   lda kdown
         bne @f3
 :       lda #0
 @f3:    sta kf3
+        lda kf5                         ; F5 the same
+        and #1
+        tax
+        lda $DC01
+        and #$40
+        bne :+
+        lda #1
+        cpx #0
+        bne @f5
+        lda #3
+        bne @f5
+:       lda #0
+@f5:    sta kf5
         lda #$FD                        ; column 1: 3
         sta $DC00
         lda $DC01
@@ -132,6 +145,7 @@ game_init:
         sta wtime
         sta gatk
         sta kf3
+        sta kf5
         sta dcnt
 .ifdef DUME_LOW                         ; (builds that stay in low or in high detail: to time
         lda #2                          ; and to look at them; VICE at 1 MHz is always "slow")
@@ -333,6 +347,16 @@ detail_tick:
         lda wmsg_lo,x
         ldy wmsg_hi,x
         jsr message
+:       lda kf5                         ; F5: far walls, flat or textured
+        and #2
+        beq :+
+        lda farflat
+        eor #1
+        sta farflat
+        tax
+        lda fmsg_lo,x
+        ldy fmsg_hi,x
+        jsr message
 :       lda kedge
         and #K_F1
         beq @auto
@@ -378,6 +402,10 @@ detail_tick:
 
 wmsg_lo: .byte <wmsg_full, <wmsg_narrow
 wmsg_hi: .byte >wmsg_full, >wmsg_narrow
+fmsg_lo: .byte <fmsg_tex, <fmsg_flat
+fmsg_hi: .byte >fmsg_tex, >fmsg_flat
+fmsg_tex:    .byte "FAR WALLS: TEXTURED", 0
+fmsg_flat:   .byte "FAR WALLS: FLAT", 0
 wmsg_full:   .byte "WINDOW: FULL", 0
 wmsg_narrow: .byte "WINDOW: NARROW", 0
 dmsg_lo: .byte <dmsg_auto, <dmsg_high, <dmsg_low
@@ -1080,6 +1108,7 @@ weapon:   .res 1
 msgt:     .res 1
 detail:   .res 1                ; 0 automatic, 1 high, 2 low
 kf3:      .res 1                ; F3: bit 0 held, bit 1 newly pressed
+kf5:      .res 1                ; F5 the same
 dcnt:     .res 1                ; frames in a row that say "change"
 gt_fr:    .res 1                ; the clock: frames, seconds, minutes
 gt_sec:   .res 1

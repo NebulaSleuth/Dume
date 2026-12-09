@@ -43,6 +43,7 @@
 ;   1, 2, 3         fist, pistol, shotgun
 ;   F1              detail: automatic, high, low
 ;   F3              window: narrow (128 columns of the 160; it starts so), full
+;   F5              far walls: flat, in their texture's average colour (it starts so), or textured
 ;   F7 at start     the benchmark first (or always, built with DUME_BENCH)
 ;
 ; Dume stops with instructions and goes back to BASIC where it cannot run:
@@ -90,6 +91,9 @@ FLIST   = $17E00                ; fill descriptors (list in VRAM)
 PLIST   = $1A800                ; scaled-copy descriptors
 .assert PLIST + (MAXP + 1) * 32 <= $20000, error, "the lists run past VRAM"
 MAXF    = 320                   ; fill records a frame
+.ifndef FAR_S
+FAR_S   = 768                   ; a wall at a scale under this is drawn flat (F5)
+.endif
 MAXW    = 448                   ; piece records a frame: the walls',
 MAXS    = 255                   ; the sprites'
 MAXP    = MAXW + MAXS
@@ -320,6 +324,7 @@ main:
         jsr setup
         lda #1                          ; the narrow window to begin with (F3 changes it)
         sta narrow
+        sta farflat
         jsr game_init
 .ifndef DUME_BENCH
         lda #$FE                        ; the benchmark only with F7 held
@@ -3279,6 +3284,9 @@ seg_prep:
 :       lda #0
         sta lastf_ok
         sta lastf_ok + 1
+        sta lastf_ok + 2
+        sta lastf_ok + 3
+        sta lastf_ok + 4
         rts
 
 ; log2 of |height X/2| (h_top, h_bot, h_high, h_low), its sign in hsg
@@ -3326,6 +3334,7 @@ lg_height:
 ; Texture A into cache slot X (0 mid, 1 upper, 2 lower)
 tex_cache:
         tay
+        sta tc_id,x
         lda tx_a0,y
         sta tc_a0,x
         lda tx_a1,y
@@ -3376,7 +3385,20 @@ column:
         inc st_cols
         bne :+
         inc st_cols + 1
-:       ; S (16 bits), its log
+:       ; a far wall (a small scale) is drawn flat, in its texture's average
+        ; colour: no texture step, no column, and its fills join up
+        lda #0
+        sta far
+        lda farflat
+        beq @near
+        lda Sacc + 2
+        cmp #<FAR_S
+        lda Sacc + 3
+        sbc #>FAR_S
+        bcs @near
+        inc far
+        bne @rows
+@near:  ; S (16 bits), its log
         lda Sacc + 2
         sta lv
         lda Sacc + 3
@@ -3393,7 +3415,7 @@ column:
         sta lgS
         lda lr + 1
         sta lgS + 1
-        ldx cc
+@rows:  ldx cc
         lda ccbuf,x
         sta ccB
         lda fcbuf,x
@@ -3477,7 +3499,10 @@ column:
         jsr fill
         PE 7
 @noff:  ; the texture step, column and shade
-        sec                             ; istep = 2^20 / S: texels a row, 8.8
+        lda far
+        beq :+
+        jmp @shd
+:       sec                             ; istep = 2^20 / S: texels a row, 8.8
         lda #<(20 * 1024)
         sbc lgS
         sta ex
@@ -3528,11 +3553,11 @@ column:
         sta ucol
         lda er + 1
         sta ucol + 1
-        jmp :+
+        jmp @shd
 @u0:    lda #0
         sta ucol
         sta ucol + 1
-:       lda Sacc + 3                    ; shade: lighttab[light][min(63, S >> 8)]
+@shd:   lda Sacc + 3                    ; shade: lighttab[light][min(63, S >> 8)]
         cmp #64
         bcc :+
         lda #63
@@ -3860,6 +3885,9 @@ rows_init:
 ; with the seg's last fill of its kind if that one is the column before.
 fill:   PCOUNT 3
         ldy fkind
+        cpy #2                          ; a far wall's: kept as it is
+        bcs @keep
+        tya
         bne @fl
         lda fcol                        ; ceiling: the background colour, above row 100
         cmp bgc
@@ -3990,6 +4018,9 @@ piece:  PCOUNT 4
         cmp py1
         bcs :+
         rts
+:       lda far
+        beq :+
+        jmp wall_fill
 :       lda np + 1                      ; room (the sprites' records come down from the top)
         cmp #>MAXW
         bcc :+
@@ -4185,6 +4216,36 @@ piece:  PCOUNT 4
         inc np + 1
 :       rts
 
+; A far wall's piece as a fill: rows py1-py2 biased, slot X, the texture's
+; average colour in this shade.  Fills of one slot join across columns.
+wall_fill:
+        ldy shade
+        lda avg_lo,y
+        sta t0
+        lda avg_hi,y
+        sta t1
+        ldy tc_id,x
+        lda (t0),y
+        sta fcol
+        ldy py1
+        dey
+        sty fy1
+        sec
+        lda py2
+        sbc py1
+        clc
+        adc #1
+        sta fn
+        inx
+        inx
+        stx fkind
+        jmp fill
+avg_lo: .repeat 8, I
+        .byte <(tx_avg + I * (MAP_NTEX + 1))
+        .endrepeat
+avg_hi: .repeat 8, I
+        .byte >(tx_avg + I * (MAP_NTEX + 1))
+        .endrepeat
 
 ; --- maths ----------------------------------------------------------------------
 ; Quarter-square products: mset (A = a), then mby (Y = b): X low, A high.
@@ -4928,6 +4989,9 @@ pass_off: .byte 8, 8 + R_SIZE, 8 + 2 * R_SIZE
 
 ; The camera path: legs between waypoints, PATHN / legs frames each.
 path_at:
+.ifdef DUME_BENCHFIX                    ; (a test build: every frame from the start position)
+        rts
+.endif
         lda pfr
         lsr
         lsr
@@ -5751,19 +5815,20 @@ tc_m0:    .res 3
 tc_m1:    .res 3
 tc_w:     .res 3
 tc_sh:    .res 3
+tc_id:    .res 3                ; the texture's number
 tc_b0:    .res 3
 tc_b1:    .res 3
 tc_b2:    .res 3
 tc_tm0:   .res 3
 tc_tm1:   .res 3
 tc_tm2:   .res 3
-lastf_ok: .res 2                ; the seg's last fill: ceiling, floor
-lastf_p:  .res 2
-lastf_ph: .res 2
-lastf_c:  .res 2
-lastf_y:  .res 2
-lastf_n:  .res 2
-lastf_v:  .res 2
+lastf_ok: .res 5                ; the seg's last fill: ceiling, floor, far wall (mid, upper, lower)
+lastf_p:  .res 5
+lastf_ph: .res 5
+lastf_c:  .res 5
+lastf_y:  .res 5
+lastf_n:  .res 5
+lastf_v:  .res 5
 buf:      .res 1                ; the buffer this frame draws (0-2)
 bufb2:    .res 1                ; its third address byte
 pend:     .res 1
@@ -5786,6 +5851,8 @@ vfclast:  .res 1
 vsec:     .res 1
 cellv:    .res 1
 narrow:   .res 1                ; 1: the narrow window
+farflat:  .res 1                ; 1: far walls are drawn flat
+far:      .res 1                ; this column is a far wall's
 wx0:      .res 1                ; the window's first column and its width
 wxw:      .res 1
 lowd:     .res 1                ; 1: this frame is in low detail
