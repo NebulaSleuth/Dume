@@ -94,6 +94,15 @@ VICE at 1 MHz:
   and the set-up of each seg, which low detail does not touch. A room on
   the C64U with 131 nodes, 109 subsectors, 248 segs and 1009 columns in
   view ran at 8 fps in high detail and hit the 448 wall pieces.
+- For speed, 2026-12-08, none of it timed on the C64U yet: a narrow window
+  (F3; the 16 columns each side are marked done before anything is drawn,
+  so the projection is unchanged and the view is simply cut); bit 7 of
+  `$D031` set with the turbo (no badline stalls); and a cache of 128 BSP
+  nodes in C64 RAM, each in the place its number's low 7 bits give. On the
+  camera path the cache answers 31 of a frame's 68 node visits, so 37 REU
+  fetches are left: about 1 ms of a 60 ms frame at turbo, nothing at 1 MHz
+  (2735 ms against 2732 ms in VICE). Subsector fetches, the larger part,
+  are not cached: their records are up to 770 bytes.
 - Not in these numbers, because the benchmark does not run them: the
   game's own work each frame (keys, 44 game lines, 20 movers, 219 thing
   slots for pickups and monsters). Each awake monster that moves costs a

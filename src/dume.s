@@ -96,6 +96,8 @@ MAXP    = MAXW + MAXS
 PREC    = $7600                 ; piece records, 11 bytes: descriptor +2-+12
 FREC    = PREC + MAXW * 11      ; fill records, 7 bytes: +6-+12
 .assert FREC + MAXF * 7 <= MAP_RAM0_C64, error, "records run into the RAM image"
+NCACHE1 = FREC + MAXF * 7        ; the node cache's second half: 64 * 22 bytes after the fill records
+.assert NCACHE1 + 64 * 22 <= MAP_RAM0_C64, error, "the node cache runs into the RAM image"
 SPREC   = $D000                 ; the sprites' piece records and steps: the RAM under the I/O
 SPSTEP  = SPREC + MAXS * 11
 .assert SPSTEP + MAXS * 3 <= $E000, error, "sprite records run out of the RAM under the I/O"
@@ -553,6 +555,35 @@ setup:
         sta $DC0F
         lda #%00010001                  ; A: phi2, continuous, load, start
         sta $DC0E
+        ; the node cache: empty, and where each place is
+.ifdef DUME_NCSTAT
+        lda #0
+        sta $CFF8
+        sta $CFF9
+.endif
+        ldx #0
+        lda #$FF
+:       sta nc_th,x
+        inx
+        bpl :-
+        lda #<ncache0
+        sta t0
+        lda #>ncache0
+        sta t1
+        ldx #0
+:       lda t0
+        sta nc_al,x
+        lda t1
+        sta nc_ah,x
+        clc
+        lda t0
+        adc #22
+        sta t0
+        bcc :+
+        inc t1
+:       inx
+        cpx #64
+        bne :--
         jsr things_init
         ; the viewer, at the map's start
 to_start:
@@ -1116,10 +1147,6 @@ render:
         sta nid
         lda #>MAP_ROOT
         sta nid + 1
-        lda #<nstk
-        sta node
-        lda #>nstk
-        sta node + 1
         jmp walk
 
 ; A fill as wide as the window, of fn rows from row fy1, colour fcol.
@@ -1135,10 +1162,10 @@ new_fill_wide:
 ; --- the BSP ----------------------------------------------------------------------
 ; Front to back from node `nid' (its XRAM address / 8): the side the viewer
 ; is on, then the other side if its bounding box is in view and not hidden.
-; The node's record is fetched into this depth's slot of nstk, at `node'.
+; The node's record is at `node', in the cache (node_get).
 walk:
         jsr poll_dma
-        jsr node_fetch
+        jsr node_get
         inc st_nodes
         bne :+
         inc st_nodes + 1
@@ -1147,12 +1174,23 @@ walk:
         PE 0
         ldx stp
         sta wstk_s,x
+        lda nid
+        sta wstk_l,x
+        lda nid + 1
+        sta wstk_h,x
         inc stp
+        lda wstk_s,x
         jsr walk_child
         dec stp
         lda nsolid
         cmp #160
         beq @ret
+        ldx stp                         ; this node again (the walk below may have pushed
+        lda wstk_l,x                    ; it out of the cache)
+        sta nid
+        lda wstk_h,x
+        sta nid + 1
+        jsr node_get
         ldx stp
         lda wstk_s,x
         eor #1
@@ -1184,23 +1222,53 @@ walk_child:
         lda (node),y
         sta nid + 1
         lda t7
-        bne subsector
-        clc                             ; a node: the next slot down
-        lda node
-        adc #22
-        sta node
-        bcc :+
-        inc node + 1
-:       jsr walk
-        sec
-        lda node
-        sbc #22
-        sta node
-        bcs :+
-        dec node + 1
-:       rts
+        beq :+
+        jmp subsector
+:       jmp walk
 
-; Node nid's record into the slot at `node'.
+; `node' = node nid's record.  128 of them are kept in C64 RAM, each in the
+; place its number's low 7 bits give it (a node's number is its XRAM address
+; / 8, and they are 3 apart); one that is not there is fetched over the one
+; that is.  The walk comes to much the same nodes frame after frame.
+node_get:
+        lda nid
+        and #$7F
+        tax
+        and #$3F
+        tay
+        lda nc_al,y
+        sta node
+        lda nc_ah,y
+        sta node + 1
+        cpx #64                         ; the second half is elsewhere
+        bcc :+
+        clc
+        lda node
+        adc #<(NCACHE1 - ncache0)
+        sta node
+        lda node + 1
+        adc #>(NCACHE1 - ncache0)
+        sta node + 1
+:       lda nc_tl,x
+        cmp nid
+        bne @miss
+        lda nc_th,x
+        cmp nid + 1
+        bne @miss
+        rts
+@miss:  lda nid
+        sta nc_tl,x
+        lda nid + 1
+        sta nc_th,x
+.ifdef DUME_NCSTAT                      ; (a test build counts the misses at $CFF8)
+        inc $CFF8
+        bne :+
+        inc $CFF9
+:
+.endif
+        ; fall through
+
+; Node nid's record into the place at `node'.
 node_fetch:
         lda node
         sta REU_C64
@@ -5615,9 +5683,15 @@ rowaddr_hi: .res 202
 ccbuf:    .res 160              ; ceiling clip + 1, a column
 fcbuf:    .res 160              ; floor clip + 1
 solid:    .res 160              ; column done
-wstk_s:   .res 64               ; walk stack: the side taken first
+wstk_s:   .res 64               ; walk stack: the side taken first,
+wstk_l:   .res 64               ; and the node
+wstk_h:   .res 64
+nc_tl:    .res 128              ; the node cache: which node is in each place,
+nc_th:    .res 128
+nc_al:    .res 64               ; and where the first 64 places are
+nc_ah:    .res 64
 .segment "BSS2"
-nstk:     .res 64 * 22          ; and the node records
+ncache0:  .res 64 * 22          ; the first 64 places; the others at NCACHE1
 .bss
 nid:      .res 2                ; the node or subsector to fetch (XRAM address / 8)
 bbx_lo:   .res 4                ; box: top, bottom, left, right

@@ -798,11 +798,7 @@ th_locate:
         sta nid
         lda #>MAP_ROOT
         sta nid + 1
-        lda #<nstk
-        sta node
-        lda #>nstk
-        sta node + 1
-@l:     jsr node_fetch
+@l:     jsr node_get
         jsr node_side
         pha
         clc
