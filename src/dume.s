@@ -341,6 +341,7 @@ main:
 
 nmi:    rti
 
+.if .not(.defined(DUME_SLOW) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
 msg_slow:
         .byte "DUME NEEDS A FASTER 6502 THAN 1 MHZ.", 13, 13
         .byte "ON AN ULTIMATE, IN THE MENU UNDER", 13
@@ -350,14 +351,23 @@ msg_slow:
         .byte "  TURBO CONTROL: MANUAL", 13
         .byte "  CPU SPEED: THE HIGHEST", 13, 13
         .byte "THEN RUN DUME AGAIN.", 13, 0
+.endif
 msg_noblit:
+.ifdef DUME_PROF                        ; (a profiling build is short of room)
+        .byte "NO BLIT", 0
+.else
         .byte "THIS DEMO NEEDS VIC-X WITH 128 KB VRAM,", 13
         .byte "THE SCALED COPY AND LISTS IN VRAM.", 0
+.endif
 
 ; --- profiling (a build with -D DUME_PROF) ---------------------------------------
 ; PS n / PE n time a section with CIA 1 timer A into PROF + 4 n (32 bits);
 ; lg and exp calls and the columns walked are counted after them.
-PROF    = $CE00
+PROF    = $CE40                 ; (after the variables, before RESULTS)
+.ifdef DUME_PROF
+.import __BSS_RUN__, __BSS_SIZE__
+.assert __BSS_RUN__ + __BSS_SIZE__ <= PROF, lderror, "the variables run into the profile"
+.endif
 .macro PS n
 .ifdef DUME_PROF
         php
