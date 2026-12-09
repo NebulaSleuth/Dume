@@ -14,6 +14,7 @@
 
 ; keys held (kdown) and newly pressed (kedge)
 K_1     = $01
+K_F1    = $04
 K_3     = $02
 K_2     = $08
 K_USE   = $10                   ; space
@@ -55,7 +56,15 @@ keys:   lda kdown
         eor #$FF
         and #K_1 | K_2 | K_USE | K_CBM
         sta kdown
-        lda #$FD                        ; column 1: 3
+        lda #$FE                        ; column 0: F1
+        sta $DC00
+        lda $DC01
+        and #$10
+        bne :+
+        lda kdown
+        ora #K_F1
+        sta kdown
+:       lda #$FD                        ; column 1: 3
         sta $DC00
         lda $DC01
         lsr
@@ -108,6 +117,15 @@ game_init:
         sta kdown
         sta wtime
         sta gatk
+        sta dcnt
+.ifdef DUME_LOW                         ; (a build that stays in low detail: to time it)
+        lda #2
+        sta detail
+        lda #1
+.else
+        sta detail
+.endif
+        sta lowd_next
         sta kills
         sta nmons
         sta flasht
@@ -185,6 +203,7 @@ game_tick:
 :       jsr pickups
         jsr weapon_tick
         jsr things_tick
+        jsr detail_tick
         ; the clock
         clc
         lda gt_fr
@@ -277,6 +296,59 @@ game_tick:
         dex
         bpl @c
 :       jmp hud
+
+; Detail: F1 steps through automatic, high and low.  Automatic goes to low
+; after three frames in a row of 12 a second or fewer (five VIC-X frames and
+; more each), and back to high after eight in a row of 30 and more.
+detail_tick:
+        lda kedge
+        and #K_F1
+        beq @auto
+        ldx detail
+        inx
+        cpx #3
+        bcc :+
+        ldx #0
+:       stx detail
+        lda #0
+        sta dcnt
+        lda dmsg_lo,x
+        ldy dmsg_hi,x
+        jsr message
+@auto:  ldx detail
+        beq :+
+        dex                             ; 1 high, 2 low
+        stx lowd_next
+        rts
+:       lda lowd_next
+        bne @low
+        lda dt
+        cmp #5
+        bcc @reset
+        inc dcnt
+        lda dcnt
+        cmp #3
+        bcc @out
+        lda #1
+        bne @set
+@low:   lda dt
+        cmp #3
+        bcs @reset
+        inc dcnt
+        lda dcnt
+        cmp #8
+        bcc @out
+        lda #0
+@set:   sta lowd_next
+@reset: lda #0
+        sta dcnt
+@out:   rts
+
+dmsg_lo: .byte <dmsg_auto, <dmsg_high, <dmsg_low
+dmsg_hi: .byte >dmsg_auto, >dmsg_high, >dmsg_low
+dmsg_auto: .byte "DETAIL: AUTOMATIC", 0
+dmsg_high: .byte "DETAIL: HIGH", 0
+dmsg_low:  .byte "DETAIL: LOW", 0
 
 ; Weapon X (0-2), if owned.
 wpn_pick:
@@ -970,6 +1042,8 @@ pkeys:    .res 1                ; bit 0: the blue key
 wowned:   .res 1                ; bit 0 fist, 1 pistol, 2 shotgun
 weapon:   .res 1
 msgt:     .res 1
+detail:   .res 1                ; 0 automatic, 1 high, 2 low
+dcnt:     .res 1                ; frames in a row that say "change"
 gt_fr:    .res 1                ; the clock: frames, seconds, minutes
 gt_sec:   .res 1
 gt_min:   .res 1

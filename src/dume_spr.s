@@ -608,6 +608,13 @@ spr_cols:
         lda sp_u + 1
         cmp sfr + SF_W
         bcs @done
+        lda lowd                        ; low detail: the even columns, two wide
+        beq :+
+        txa
+        lsr
+        bcs @next
+        lda sp_u + 1
+:
         bit sfr + SF_FLAG
         bpl :+
         sec                             ; mirrored
@@ -747,7 +754,7 @@ spr_emit:
         iny
         sta (sprp),y
         iny
-        lda #1
+        lda pwid
         sta (sprp),y                    ; width
         iny
         lda #0

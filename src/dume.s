@@ -41,6 +41,7 @@
 ;   space           use: doors, lifts, switches
 ;   , and .         step sideways
 ;   1, 2, 3         fist, pistol, shotgun
+;   F1              detail: automatic, high, low
 ;   F7 at start     the benchmark first (or always, built with DUME_BENCH)
 ;
 ; Dume stops with instructions and goes back to BASIC where it cannot run:
@@ -586,7 +587,7 @@ ptempl: .byte VICX_DMA_SCALED, VICX_DMA_SRC_XRAM | VICX_DMA_DST_VRAM | VICX_DMA_
         .dword 0, 0
         .word 1, 0, 1, 160
         .byte 0, MAP_TRANS, VICX_DMA_NONE, 0, 0, 0
-        .word $0100, $0100
+        .word 0, $0100                  ; X step 0: a piece two columns wide (low detail) repeats its texel
         .byte 0, 0, 0, 0
 
 ; --- the frame ---------------------------------------------------------------------
@@ -1024,6 +1025,11 @@ render:
         sta psp
         lda #>PSTEP
         sta psp + 1
+        lda lowd_next                   ; this frame's detail: pieces and fills 1 or 2 columns wide
+        sta lowd
+        clc
+        adc #1
+        sta pwid
         lda #0                          ; no sprite records yet, nothing aimed at
         sta nsp
         sta nsp + 1
@@ -1921,9 +1927,27 @@ seg:
         PCOUNT 2
         lda solid,x
         bne @next
-        PS 5
+        lda lowd                        ; low detail: the even columns only, each drawn two
+        beq :+                          ; wide; the odd one takes its neighbour's clips
+        txa
+        lsr
+        bcs @next
+:       PS 5
         jsr column
         PE 5
+        lda lowd
+        beq @next
+        ldx cc
+        lda ccbuf,x
+        sta ccbuf + 1,x
+        lda fcbuf,x
+        sta fcbuf + 1,x
+        lda solid,x
+        beq @next
+        lda solid + 1,x
+        bne @next
+        inc solid + 1,x
+        inc nsolid
 @next:  clc
         lda Sacc
         adc dS
@@ -2015,12 +2039,17 @@ seg:
 @end:   PE 4
         lda closed                      ; a solid wall hides what is behind
         beq @out
+        lda c2                          ; (low detail: its last pair whole)
+        ldx lowd
+        beq :+
+        ora #1
+:       sta t0
         ldx c1
 :       lda solid,x
         bne :+
         inc solid,x
         inc nsolid
-:       cpx c2
+:       cpx t0
         beq @out
         inx
         bne :--
@@ -3733,9 +3762,10 @@ fill:   PCOUNT 3
         rts
 @keep:  lda lastf_ok,y
         beq @new
-        ldx lastf_c,y
-        inx
-        cpx cc
+        clc
+        lda lastf_c,y
+        adc pwid
+        cmp cc
         bne @new
         lda lastf_y,y
         cmp fy1
@@ -3756,7 +3786,7 @@ fill:   PCOUNT 3
         ldy #4
         lda (t0),y
         clc
-        adc #1
+        adc pwid
         sta (t0),y
         inc st_merged
         rts
@@ -3824,7 +3854,7 @@ new_fill:
         iny
         sta (frp),y                     ; +9
         iny
-        lda #1
+        lda pwid
         sta (frp),y                     ; +10 width
         iny
         lda #0
@@ -4000,7 +4030,7 @@ piece:  PCOUNT 4
         iny
         sta (prp),y                     ; +9
         iny
-        lda #1
+        lda pwid
         sta (prp),y                     ; +10 width
         iny
         lda #0
@@ -5625,6 +5655,9 @@ vflast:   .res 1
 vfclast:  .res 1
 vsec:     .res 1
 cellv:    .res 1
+lowd:     .res 1                ; 1: this frame is in low detail
+lowd_next: .res 1               ; the next frame's
+pwid:     .res 1                ; columns a piece or fill covers: 1 + lowd
 tsec:     .res 1                ; try_xy: the sector stepped into
 snx:      .res 2                ; and the place
 sny:      .res 2

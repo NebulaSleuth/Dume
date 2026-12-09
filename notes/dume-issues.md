@@ -86,6 +86,14 @@ VICE at 1 MHz:
   lists 1.1 ms, scatter and start 1.5 ms). The engine alone ran at about
   18 fps at this setting. Not timed with "U64 Turbo Registers" (24 fps
   before).
+- Low detail (2026-12-08; F1, or by itself under 12 fps): only the even
+  columns are worked out, each piece and fill two columns wide (the scaled
+  copy's X step is 0, so both columns read the same texel). The camera path
+  in VICE at 1 MHz: 2168 ms a frame against 2732 ms, 21% less, with half the
+  columns (312) and half the pieces (142). The rest of a frame is the BSP
+  and the set-up of each seg, which low detail does not touch. A room on
+  the C64U with 131 nodes, 109 subsectors, 248 segs and 1009 columns in
+  view ran at 8 fps in high detail and hit the 448 wall pieces.
 - Not in these numbers, because the benchmark does not run them: the
   game's own work each frame (keys, 44 game lines, 20 movers, 219 thing
   slots for pickups and monsters). Each awake monster that moves costs a
