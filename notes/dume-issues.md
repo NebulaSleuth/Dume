@@ -291,6 +291,14 @@ Each: what was expected, what happened, how to see it, and whose it is.
   viewer moves a frame's step at a time, keeps 16 units from closed doors
   and steps too high, and a use starts a mover once. Fireballs still move
   a whole frame's distance at once.
+- Fixed 2026-12-08, also found by playing: claws, bites and fireballs took
+  no notice of a closed door (only gunfire needed the monster in view).
+  Now a melee attack looks at three places between monster and viewer in
+  the collision grid, a fireball is thrown only by an imp in view, and it
+  flies a frame's step at a time and stops at a closed door.
+- The speed check at start waits up to 256 frames: on the C64U the turbo
+  came on about 1.5 s after the program started, though `$D031` read back
+  the new speed at once.
 - Monsters walk through each other and the viewer through them; they do not
   open doors; a monster behind the viewer cannot shoot (it must be drawn
   to see). Shots have no spread and leave no puff. No sound.

@@ -484,6 +484,10 @@ mon_strike:
         lda mdist
         cmp #80
         bcs @far
+        jsr los_short                   ; not through a wall or a closed door
+        bcc @out
+        ldy thi
+        ldx th_kind,y
         jsr rnd
         and #15
         cpx #TK_IMP
@@ -494,6 +498,8 @@ mon_strike:
         jmp player_hurt
 @far:   cpx #TK_IMP
         bne @out
+        bit mvis                        ; a fireball: only at what it sees
+        bpl @out
         jmp ball_new
 @shoot: bit mvis                        ; a shot: only at what it sees, and not every one hits
         bpl @out
@@ -909,16 +915,11 @@ ball_tick:
         sta th_frame,y
         jsr tm_dec
         beq @gone
+        lda dt                          ; a frame's step at a time: a long step would cross a door
+        sta bstep
+@sub:   ldy thi
+        ldx #0
         lda bvx - MAP_NTHINGS,y
-        jsr @times
-        sta msx
-        ldy thi
-        lda bvy - MAP_NTHINGS,y
-        jsr @times
-        sta msy
-        ldy thi
-        ldx #0                          ; (mon_try's sums, without its floor test)
-        lda msx
         bpl :+
         dex
 :       clc
@@ -930,7 +931,7 @@ ball_tick:
         sta nx + 1
         sta th_x + MAP_MAXTH,y
         ldx #0
-        lda msy
+        lda bvy - MAP_NTHINGS,y
         bpl :+
         dex
 :       clc
@@ -941,10 +942,12 @@ ball_tick:
         adc th_y + MAP_MAXTH,y
         sta ny + 1
         sta th_y + MAP_MAXTH,y
-        jsr cell_at                     ; a wall: out
-        lda cellv
-        cmp #$FF
+        jsr cell_at                     ; a wall or a closed door: out
+        ldx cellv
+        cpx #$FF
         beq @gone
+        jsr sec_open
+        bcc @gone
         jsr mon_delta                   ; the viewer: hit
         lda mdist + 1
         bne :+
@@ -956,20 +959,89 @@ ball_tick:
         adc #3
         jsr player_hurt
         jmp @gone
-:       jmp th_locate
+:       dec bstep
+        bne @sub
+        jmp th_locate
 @gone:  ldy thi
         jsr th_unlink
         ldy thi
         lda #TK_NONE
         sta th_kind,y
         rts
-@times: sta t0                          ; A * dt (signed, small)
-        lda #0
-        ldx dt
-        clc
-:       adc t0
-        dex
+
+; Carry set: sector X has room in it (32 units and more from floor to
+; ceiling): not a closed door.
+sec_open:
+        sec
+        lda ce_lo,x
+        sbc fl_lo,x
+        tay
+        lda ce_hi,x
+        sbc fl_hi,x
+        bmi @no
+        bne @yes
+        cpy #32
+        rts
+@yes:   sec
+        rts
+@no:    clc
+        rts
+
+; Carry set: nothing stands between thing thi and the viewer, near as they
+; are (mdx, mdy from mon_delta): the three places a quarter of the way apart
+; are no wall's and no closed door's.
+los_short:
+        ldx #2
+@q:     lda mdx + 1,x
+        sta lq + 1,x
+        lda mdx,x
+        sta lq,x
+        ldy #2
+:       lda lq + 1,x
+        cmp #$80
+        ror lq + 1,x
+        ror lq,x
+        dey
         bne :-
+        dex
+        dex
+        bpl @q
+        ldy thi
+        lda th_x,y
+        sta nx
+        lda th_x + MAP_MAXTH,y
+        sta nx + 1
+        lda th_y,y
+        sta ny
+        lda th_y + MAP_MAXTH,y
+        sta ny + 1
+        lda #3
+        sta lqn
+@l:     clc
+        lda nx
+        adc lq
+        sta nx
+        lda nx + 1
+        adc lq + 1
+        sta nx + 1
+        clc
+        lda ny
+        adc lq + 2
+        sta ny
+        lda ny + 1
+        adc lq + 3
+        sta ny + 1
+        jsr cell_at
+        ldx cellv
+        cpx #$FF
+        beq @no
+        jsr sec_open
+        bcc @no
+        dec lqn
+        bne @l
+        sec
+        rts
+@no:    clc
         rts
 
 .bss
@@ -983,6 +1055,9 @@ flasht:   .res 1                ; frames until the border is black again
 gclk:     .res 1                ; frames, for animations
 mvis:     .res 1
 mkind:    .res 1
+bstep:    .res 1                ; a fireball's steps left this frame
+lq:       .res 4                ; los_short: a quarter of the way (x, y), places left
+lqn:      .res 1
 mdx:      .res 2                ; mon_delta's: viewer - thing, sizes, distance
 mdy:      .res 2
 mabs:     .res 4

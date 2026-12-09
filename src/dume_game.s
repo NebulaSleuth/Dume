@@ -154,8 +154,12 @@ game_init:
         sta HUD_VAL + HUD_COL + 30,x
         dex
         bpl :-
+        lda #<msg_hint                  ; what nobody guesses
+        ldy #>msg_hint
+        jsr message
         jmp hud
 
+msg_hint: .byte "SPACE OPENS DOORS AND WORKS SWITCHES", 0
 hud_val: .byte " HEALTH      ARMOUR      AMMO      KEY  "
 hud_wpn: .byte " 1 FIST   2 PISTOL   3 SHOTGUN          "
 WPN_COL = 1                     ; columns of the weapon names: 1, 10, 21
