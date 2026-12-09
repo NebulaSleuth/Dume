@@ -286,6 +286,11 @@ bits:   .byte 1, 2, 4, 8, 16, 32, 64, 128
 ; (sgx, sgy) + (sgdx, sgdy) crosses does what it does.
 lines_hit:
         sta lnwant
+        ldx #MAP_NMOVERS - 1            ; a mover is started once, however many of its lines are crossed:
+        lda #0                          ; a door is thinner than the reach, and its far side's line
+:       sta mv_hit,x                    ; would turn it straight back
+        dex
+        bpl :-
         ldx #MAP_NLINES - 1
 @l:     stx lnx
         lda ln_kind,x
@@ -328,6 +333,12 @@ activate:
         sta gstate
         rts
 :       ldy ln_mv,x
+        ldx mv_hit,y
+        bne @out
+        tax
+        lda #1
+        sta mv_hit,y
+        txa
         cmp #LN_DOOR
         bne @other
         lda mv_st,y                     ; a door: open it, or turn it round
@@ -981,4 +992,5 @@ mvk:      .res 1
 dyo:      .res 1
 mv_st:    .res MAP_NMOVERS
 mv_tm:    .res MAP_NMOVERS
+mv_hit:   .res MAP_NMOVERS      ; started by this use or step already
 .code

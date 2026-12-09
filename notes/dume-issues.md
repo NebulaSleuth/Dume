@@ -283,6 +283,14 @@ Each: what was expected, what happened, how to see it, and whose it is.
   exit were not checked there by this session.
 - The game logic is 6502 only; `tools/dume_model.py` follows the renderer's
   walls (nodes in XRAM, the 168-row view), not sprites or movers.
+- Fixed 2026-12-08, found by playing on the C64U: the viewer moved a whole
+  frame's distance in one step, so at low frame rates could cross a closed
+  door (32 units thick) or stand in its face and see and be shot through
+  it; and use, whose reach is longer than a door is thick, pressed both
+  faces of a door, which opened it and turned it straight back. Now the
+  viewer moves a frame's step at a time, keeps 16 units from closed doors
+  and steps too high, and a use starts a mover once. Fireballs still move
+  a whole frame's distance at once.
 - Monsters walk through each other and the viewer through them; they do not
   open doors; a monster behind the viewer cannot shoot (it must be drawn
   to see). Shots have no spread and leave no puff. No sound.

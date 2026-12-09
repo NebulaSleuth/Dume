@@ -5126,6 +5126,8 @@ jtab:
         .byte 6, $FE, 0, 8, $FB, 0, 10, $FE, 0, 6, $F7, 0, 10, $FE, 0, 0
 .elseif DUME_JOYTEST = 2                ; use, wait, walk on
         .byte 2, $FF, 0, 1, $FF, K_USE, 8, $FF, 0, 12, $FE, 0, 0
+.elseif DUME_JOYTEST = 7                ; walk up to a door, use, wait, walk on
+        .byte 8, $FE, 0, 1, $FF, K_USE, 8, $FF, 0, 12, $FE, 0, 0
 .elseif DUME_JOYTEST = 3                ; use, and look
         .byte 2, $FF, 0, 1, $FF, K_USE, 200, $FF, 0, 0
 .elseif DUME_JOYTEST = 4                ; fire held
@@ -5143,8 +5145,8 @@ jlog:   .byte 0
 TURN  = 400                     ; binary angle units a frame
 SPEED = 6                       ; map units a frame
 
-; Step SPEED * dt map units towards angle + A * 256, if the way is clear
-; (else along x or y alone).
+; Step SPEED map units dt times towards angle + A * 256, each if the way is
+; clear (else along x or y alone).
 step_dir:
         clc
         adc ang + 1
@@ -5187,6 +5189,20 @@ step_dir:
         sta mvy
         stx mvy + 1
         sty mvy + 2
+        ldx #5                          ; (mvx, mvy: one frame's step)
+:       lda mvx,x
+        sta mv1,x
+        dex
+        bpl :-
+        ; a step for each frame gone by: one long step could cross a door or
+        ; a thin wall without ever standing in it
+        lda dt
+        sta stepn
+@step:  ldx #5
+:       lda mv1,x
+        sta mvx,x
+        dex
+        bpl :-
         ; try x and y, then x alone, then y alone
         jsr try_xy
         bcs @ok
@@ -5207,9 +5223,12 @@ step_dir:
         dex
         bpl :-
         jsr try_xy
-@ok:    rts
+        bcc @out                        ; stuck: no use trying again
+@ok:    dec stepn
+        bne @step
+@out:   rts
 
-; sin table entry (page A, index t1) * SPEED * dt >> 6: 8.8 map units in
+; sin table entry (page A, index t1) * SPEED >> 6: 8.8 map units in
 ; A (fraction), X (low), Y (high)
 step_comp:
         clc
@@ -5232,12 +5251,9 @@ step_comp:
         lda #0
         sbc mb + 1
         sta mb + 1
-:       lda dt
-        asl                             ; * 6 = SPEED
-        adc dt
-        asl
+:       lda #SPEED
         sta ma
-        jsr mul8x16                     ; sin(2.14) * steps: >> 6 for 8.8
+        jsr mul8x16                     ; sin(2.14) * speed: >> 6 for 8.8
         ldx #6
 :       lsr mr + 2
         ror mr + 1
@@ -5311,7 +5327,11 @@ try_xy: clc
         lda t0
         cmp #56
         bcc @no
-:       stx vsec
+:       stx tsec
+        jsr radius_ok
+        bcc @no
+        ldx tsec
+        stx vsec
         lda nxf
         sta pxf
         lda nx
@@ -5325,6 +5345,92 @@ try_xy: clc
         lda ny + 1
         sta py + 1
         sec
+        rts
+@no:    clc
+        rts
+
+; The viewer has a radius: 16 units further the way of the step (mvx, mvy)
+; from (nx, ny) there must be no closed door and no step too high either
+; (walls proper are in the grid).  Without it the viewer could stand in a
+; door's face and see through it.  Carry set: clear.
+radius_ok:
+        MOV16 nx, snx
+        MOV16 ny, sny
+        lda mvx
+        ora mvx + 1
+        ora mvx + 2
+        beq @sy
+        lda #16
+        ldx #0
+        bit mvx + 2
+        bpl :+
+        lda #$F0
+        dex
+:       clc
+        adc snx
+        sta nx
+        txa
+        adc snx + 1
+        sta nx + 1
+        jsr side_ok
+        bcc @no
+@sy:    MOV16 snx, nx
+        lda mvy
+        ora mvy + 1
+        ora mvy + 2
+        beq @go
+        lda #16
+        ldx #0
+        bit mvy + 2
+        bpl :+
+        lda #$F0
+        dex
+:       clc
+        adc sny
+        sta ny
+        txa
+        adc sny + 1
+        sta ny + 1
+        jsr side_ok
+        bcc @no
+@go:    MOV16 sny, ny
+        sec
+        rts
+@no:    clc
+        rts
+
+; Carry set: the sector at (nx, ny) is no higher than 24 above sector tsec's
+; floor and has room to stand in, or the place is a wall's (the grid's own
+; business).
+side_ok:
+        jsr cell_at
+        ldx cellv
+        cpx #$FF
+        beq @ok
+        ldy tsec
+        sec
+        lda fl_lo,x
+        sbc fl_lo,y
+        sta t0
+        lda fl_hi,x
+        sbc fl_hi,y
+        bmi :+
+        bne @no
+        lda t0
+        cmp #25
+        bcs @no
+:       sec
+        lda ce_lo,x
+        sbc fl_lo,x
+        sta t0
+        lda ce_hi,x
+        sbc fl_hi,x
+        bmi @no
+        bne @ok
+        lda t0
+        cmp #56
+        bcc @no
+@ok:    sec
         rts
 @no:    clc
         rts
@@ -5512,14 +5618,19 @@ vflast:   .res 1
 vfclast:  .res 1
 vsec:     .res 1
 cellv:    .res 1
+tsec:     .res 1                ; try_xy: the sector stepped into
+snx:      .res 2                ; and the place
+sny:      .res 2
 pxf:      .res 1
 pyf:      .res 1
 nx:       .res 2
 ny:       .res 2
 nxf:      .res 1
 nyf:      .res 1
-mvx:      .res 3
+mvx:      .res 3                ; (mvy follows: they are copied as one)
 mvy:      .res 3
+mv1:      .res 6                ; one frame's step (x, y)
+stepn:    .res 1
 dt:       .res 1
 joy:      .res 1
 st_nodes: .res 2                ; this frame's counters
