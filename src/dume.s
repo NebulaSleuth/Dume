@@ -285,8 +285,9 @@ main:
         ; fast enough?  The turbo on if the machine gives it, then count how
         ; often a short loop runs in one of VIC-X's frames: about 1400 times
         ; at 1 MHz (1700 at 50 Hz), 16000 in turbo.  Up to 256 frames are
-        ; tried: on the C64U the turbo came on about 1.5 s after the program
-        ; started, though $D031 read back the new speed at once.
+        ; tried: after a reset the Ultimate holds the C64 at 1 MHz for 2^22
+        ; cycles (4.2 s) whatever speed is set, and a program started by its
+        ; menu begins inside that; $D031 reads back the new speed at once.
         jsr turbo_on
         ldy #0
 @try:   lda VICX_FRAME
@@ -336,7 +337,7 @@ msg_slow:
         .byte "  TURBO CONTROL: U64 TURBO REGISTERS", 13, 13
         .byte "(DUME THEN SWITCHES THE TURBO ON), OR", 13, 13
         .byte "  TURBO CONTROL: MANUAL", 13
-        .byte "  CPU SPEED: 48 MHZ", 13, 13
+        .byte "  CPU SPEED: THE HIGHEST", 13, 13
         .byte "THEN RUN DUME AGAIN.", 13, 0
 msg_noblit:
         .byte "THIS DEMO NEEDS VIC-X WITH 128 KB VRAM,", 13
@@ -4997,7 +4998,8 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
 
 ; The Ultimate's turbo, where the user's Turbo Control setting lets a
 ; program have it: with "U64 Turbo Registers" $D031 is live (bits 0-3 the
-; speed, 15 the fastest): the fastest, unless a speed is already set; with
+; speed, 15 the fastest: 64 MHz on a C64 Ultimate, 48 on the first Ultimate
+; 64): the fastest, unless a speed is already set; with
 ; "TurboEnable Bit" $D030 bit 0 switches the menu's speed on.  In any other
 ; setting, and on a machine without them, both read $FF and nothing is
 ; written.
