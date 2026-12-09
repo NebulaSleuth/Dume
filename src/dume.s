@@ -42,6 +42,7 @@
 ;   , and .         step sideways
 ;   1, 2, 3         fist, pistol, shotgun
 ;   F1              detail: automatic, high, low
+;   F3              window: narrow (128 columns of the 160; it starts so), full
 ;   F7 at start     the benchmark first (or always, built with DUME_BENCH)
 ;
 ; Dume stops with instructions and goes back to BASIC where it cannot run:
@@ -105,6 +106,7 @@ FVAL    = PSTEP + MAXW * 3      ; the fills' values: +18
 RESULTS = $CF00                 ; benchmark results, read back over REST
 VIEWH   = 168                   ; rows of the 3D view (the status bar is below)
 VIEWC   = 84                    ; its centre row
+WMARGIN = 16                    ; columns left out each side in the narrow window (128 of 160)
 .ifdef TEST_X                           ; a test build's start
 START_X   = TEST_X
 START_Y   = TEST_Y
@@ -314,6 +316,8 @@ main:
 :
 .endif
         jsr setup
+        lda #1                          ; the narrow window to begin with (F3 changes it)
+        sta narrow
         jsr game_init
 .ifndef DUME_BENCH
         lda #$FE                        ; the benchmark only with F7 held
@@ -1005,6 +1009,31 @@ render:
         lda #0
         sta vcok                        ; the viewer has moved: no cached vertex
         sta nsolid
+        sta wx0
+        lda #160
+        sta wxw
+        lda narrow                      ; the narrow window: 16 columns each side are done before
+        beq @full                       ; anything is drawn, so nothing is worked out for them
+        ldx #WMARGIN - 1
+:       lda #1
+        sta solid,x
+        sta solid + 160 - WMARGIN,x
+        lda #VIEWH + 1
+        sta ccbuf,x
+        sta ccbuf + 160 - WMARGIN,x
+        lda #0
+        sta fcbuf,x
+        sta fcbuf + 160 - WMARGIN,x
+        dex
+        bpl :-
+        lda #2 * WMARGIN
+        sta nsolid
+        lda #WMARGIN
+        sta wx0
+        lda #160 - 2 * WMARGIN
+        sta wxw
+        lda #0
+@full:
         sta nf
         sta nf + 1
         sta np
@@ -1064,7 +1093,26 @@ render:
         lda bgf
         sta fcol
         jsr new_fill_wide
-        lda #<MAP_ROOT
+        lda narrow                      ; the margins black (they may hold a wider frame)
+        beq :+
+        lda #0
+        sta fy1
+        sta fcol
+        lda #VIEWH
+        sta fn
+        lda #0
+        jsr @margin
+        lda #160 - WMARGIN
+        jsr @margin
+        jmp :+
+@margin:
+        sta cc
+        jsr new_fill
+        ldy #4
+        lda #WMARGIN
+        sta (frp),y
+        jmp fill_next
+:       lda #<MAP_ROOT
         sta nid
         lda #>MAP_ROOT
         sta nid + 1
@@ -1074,13 +1122,13 @@ render:
         sta node + 1
         jmp walk
 
-; A 160-wide fill of fn rows from row fy1, colour fcol.
+; A fill as wide as the window, of fn rows from row fy1, colour fcol.
 new_fill_wide:
-        lda #0
+        lda wx0
         sta cc
         jsr new_fill
         ldy #4
-        lda #160
+        lda wxw
         sta (frp),y
         jmp fill_next
 
@@ -4760,7 +4808,10 @@ bench:
         sta RESULTS + 2
         lda #'E'
         sta RESULTS + 3
+        lda narrow                      ; (the full window, whatever the game has: the numbers
+        pha                             ; are compared with older ones)
         lda #0
+        sta narrow
         sta pass
 @pass:  ldx pass
         lda speeds,x
@@ -4800,6 +4851,8 @@ bench:
         sta RESULTS + 4
         cmp #3
         bne @pass
+        pla
+        sta narrow
         rts
 
 speeds:   .byte $00, $0F, $8F
@@ -4999,7 +5052,8 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
 ; The Ultimate's turbo, where the user's Turbo Control setting lets a
 ; program have it: with "U64 Turbo Registers" $D031 is live (bits 0-3 the
 ; speed, 15 the fastest: 64 MHz on a C64 Ultimate, 48 on the first Ultimate
-; 64): the fastest, unless a speed is already set; with
+; 64; bit 7 the badline stalls off): the fastest, unless a speed is already
+; set, and no badline stalls; with
 ; "TurboEnable Bit" $D030 bit 0 switches the menu's speed on.  In any other
 ; setting, and on a machine without them, both read $FF and nothing is
 ; written.
@@ -5008,9 +5062,9 @@ turbo_on:
         cmp #$FF
         beq @d030
         and #$0F
-        bne @done                       ; a speed is set already: keep it
-        lda $D031
-        ora #$0F
+        bne :+                          ; a speed is set already: keep it
+        lda #$0F
+:       ora #$80                        ; bit 7: the VIC-II's badlines no longer stall the 6502
         sta $D031
         rts
 @d030:  lda $D030
@@ -5657,6 +5711,9 @@ vflast:   .res 1
 vfclast:  .res 1
 vsec:     .res 1
 cellv:    .res 1
+narrow:   .res 1                ; 1: the narrow window
+wx0:      .res 1                ; the window's first column and its width
+wxw:      .res 1
 lowd:     .res 1                ; 1: this frame is in low detail
 lowd_next: .res 1               ; the next frame's
 pwid:     .res 1                ; columns a piece or fill covers: 1 + lowd

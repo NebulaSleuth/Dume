@@ -56,15 +56,29 @@ keys:   lda kdown
         eor #$FF
         and #K_1 | K_2 | K_USE | K_CBM
         sta kdown
-        lda #$FE                        ; column 0: F1
+        lda #$FE                        ; column 0: F1, F3
         sta $DC00
         lda $DC01
+        tax
         and #$10
         bne :+
         lda kdown
         ora #K_F1
         sta kdown
-:       lda #$FD                        ; column 1: 3
+:       lda kf3                         ; F3 has a byte of its own: bit 0 down, bit 1 newly
+        and #1
+        sta t0
+        txa
+        and #$20
+        bne :+
+        lda #1
+        ldx t0
+        bne @f3
+        lda #3
+        bne @f3
+:       lda #0
+@f3:    sta kf3
+        lda #$FD                        ; column 1: 3
         sta $DC00
         lda $DC01
         lsr
@@ -117,6 +131,7 @@ game_init:
         sta kdown
         sta wtime
         sta gatk
+        sta kf3
         sta dcnt
 .ifdef DUME_LOW                         ; (builds that stay in low or in high detail: to time
         lda #2                          ; and to look at them; VICE at 1 MHz is always "slow")
@@ -308,7 +323,17 @@ game_tick:
 ; 12 or so, which does not send it back.  (At 12 a second it switched in the
 ; first room, which looked worse and was fast enough.)
 detail_tick:
-        lda kedge
+        lda kf3                         ; F3: the window, narrow or full
+        and #2
+        beq :+
+        lda narrow
+        eor #1
+        sta narrow
+        tax
+        lda wmsg_lo,x
+        ldy wmsg_hi,x
+        jsr message
+:       lda kedge
         and #K_F1
         beq @auto
         ldx detail
@@ -351,6 +376,10 @@ detail_tick:
         sta dcnt
 @out:   rts
 
+wmsg_lo: .byte <wmsg_full, <wmsg_narrow
+wmsg_hi: .byte >wmsg_full, >wmsg_narrow
+wmsg_full:   .byte "WINDOW: FULL", 0
+wmsg_narrow: .byte "WINDOW: NARROW", 0
 dmsg_lo: .byte <dmsg_auto, <dmsg_high, <dmsg_low
 dmsg_hi: .byte >dmsg_auto, >dmsg_high, >dmsg_low
 dmsg_auto: .byte "DETAIL: AUTOMATIC", 0
@@ -1050,6 +1079,7 @@ wowned:   .res 1                ; bit 0 fist, 1 pistol, 2 shotgun
 weapon:   .res 1
 msgt:     .res 1
 detail:   .res 1                ; 0 automatic, 1 high, 2 low
+kf3:      .res 1                ; F3: bit 0 held, bit 1 newly pressed
 dcnt:     .res 1                ; frames in a row that say "change"
 gt_fr:    .res 1                ; the clock: frames, seconds, minutes
 gt_sec:   .res 1
