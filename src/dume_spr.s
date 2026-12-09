@@ -5,7 +5,7 @@
 ; the weapon in hand.
 ;
 ; A sprite is drawn like a wall: one scaled copy a screen column, from a
-; column of its frame in XRAM (half size, pre-shaded, like the textures;
+; column of its frame in XRAM (pre-shaded, like the textures;
 ; the scaled copy leaves MAP_TRANS alone, so the frame's shape masks it).
 ;
 ; What hides a sprite is every wall nearer than it.  The BSP walk comes to
@@ -357,7 +357,7 @@ spr_world:
         sta t7
 @sh:    lda t7
         jsr spr_shade
-        ; columns: a half pixel of the frame is S / 4096 columns wide
+        ; columns: a pixel of the frame is S / 8192 columns wide (left is halved)
         lda sfr + SF_LEFT               ; left edge = x - left * S / 4096
         sta t7
         bpl :+
@@ -393,12 +393,15 @@ spr_world:
         lda sp_sx + 2
         adc mr + 2
         sta sp_xl + 2
-@wid:   lda sfr + SF_W                  ; right edge
+@wid:   lda sfr + SF_W                  ; right edge: a pixel is S / 8192 columns
         sta ma
         jsr mul8x16
         lda #0
         sta mr + 3
         jsr mr_lsr4
+        lsr mr + 2
+        ror mr + 1
+        ror mr
         clc
         lda sp_xl
         adc mr
@@ -456,17 +459,17 @@ spr_world:
 :       lda sp_c2
         cmp sp_c1
         bcc @gone
-        ; du: half pixels of the frame a column, 8.8 = 2^20 / S
+        ; du: pixels of the frame a column, 8.8 = 2^21 / S
         MOV16 sp_S, lv
         lda #0
         sta lv + 2
         sta lv + 3
         jsr lg
         sec
-        lda #<20480
+        lda #<21504
         sbc lr
         sta ex
-        lda #>20480
+        lda #>21504
         sbc lr + 1
         sta ex + 1
         jsr exp
@@ -501,7 +504,7 @@ spr_world:
         sta sp_u + 1
         lda mr + 2
         sta sp_u + 2
-        ; rows: top = centre - relz * S / 4096, a half pixel 2 S / 4096 rows
+        ; rows: top = centre - relz * S / 4096, a pixel S / 4096 rows
         MOV16 sp_relz, ma
         MOV16 sp_S, mb
         jsr smul16
@@ -522,12 +525,7 @@ spr_world:
         jsr mul8x16
         lda #0
         sta mr + 3
-        ldx #3
-:       lsr mr + 2
-        ror mr + 1
-        ror mr
-        dex
-        bne :-
+        jsr mr_lsr4                     ; a pixel is S / 4096 rows
         clc
         lda sp_yt
         adc mr
@@ -784,32 +782,36 @@ spr_emit:
         rts
 
 ; --- a frame on the screen, not in the world (the weapon) ---------------------------------------
-; Frame A as the game's 320x200 screen has it: a pixel of the frame is one
-; column and two rows; left edge at column -left, top at row 32 - 2 top + Y.
+; Frame A as the game's 320x200 screen has it: a pixel of the frame is half
+; a column and one row; left edge at column -left, top at row 32 - 2 top + Y
+; (left and top are the frame's offsets halved).
 spr_screen:
         sty t6
         jsr spr_fetch
         lda #0
         jsr spr_shade
-        lda #$80                        ; the first column's centre
+        lda #0                          ; the first column's centre: a pixel in
         sta sp_u
-        lda #0
-        sta sp_u + 1
         sta sp_u + 2
         sta sp_du
-        sta sp_istep + 1
-        lda #1
-        sta sp_du + 1
-        lda #$80
         sta sp_istep
+        lda #1
+        sta sp_u + 1
+        sta sp_istep + 1
+        lda #2                          ; two pixels a column, one a row
+        sta sp_du + 1
         sec                             ; columns from -left
         lda #0
         sbc sfr + SF_LEFT
         bpl :+
         lda #0                          ; (frames that start left of the screen are not used)
 :       sta sp_c1
+        lda sfr + SF_W                  ; (width + 1) / 2 columns
         clc
-        adc sfr + SF_W
+        adc #1
+        ror a
+        clc
+        adc sp_c1
         sec
         sbc #1
         cmp #160
@@ -827,9 +829,8 @@ spr_screen:
         cmp #VIEWH
         bcs @out
         sta sp_rt
-        lda sfr + SF_H                  ; rows: 2 a pixel
-        asl
-        bcs @full
+        lda sfr + SF_H                  ; rows: one a pixel
+        clc
         adc sp_rt
         bcs @full
         sbc #0                          ; (carry clear: - 1)
@@ -837,7 +838,7 @@ spr_screen:
         bcc :+
 @full:  lda #VIEWH - 1
 :       sta sp_r2
-        lda #$40                        ; a quarter into the first pixel
+        lda #$80                        ; half into the first pixel
         sta sp_tt
         lda #0
         sta sp_tt + 1

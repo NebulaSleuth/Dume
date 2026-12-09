@@ -60,6 +60,9 @@ from the plan above:
   view, so no separate line-of-sight test was needed.
 - Troopers drop a clip and sergeants a shotgun: on skill 3 the map has no
   shotgun lying about.
+- The data is full size since 2026-12-08 and needs a 16 MB REU: wall
+  textures and sprite frames are no longer halved, and seven light levels
+  fit where three did (15.3 MB of XRAM). The frame cost is the same.
 - It runs on the C64U: 16.8 fps on the benchmark at the 48 MHz manual
   setting (the engine alone: about 18).
 - Still to do: the list under "Open in the game" in

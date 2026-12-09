@@ -29,10 +29,11 @@ XRAM layout (all addresses from 0):
   grid         collision grid, page aligned: 256 cells a row, 16 map
                units a cell (GRID_SHIFT), the sector at the cell's centre
                or $FF where a wall is closer than RADIUS
-  textures     each wall texture at half width and half height, column by
-               column (COLLEN texels a column: the texture's height, made
-               longer where a wall needs it to wrap), in SHADES pre-shaded
-               copies made with the WAD's COLORMAP
+  textures     each wall texture column by column (COLLEN texels a column:
+               the texture's height, made longer where a wall needs it to
+               wrap), in SHADES pre-shaded copies made with the WAD's
+               COLORMAP
+  sprites      8-byte frame records, then the frames' pixels (Sprites)
 
 The RAM image (C64 RAM, from RAM_C64):
   tables       page-aligned, see tables() below
@@ -349,14 +350,15 @@ EXTRA = [("BALL", "BAL1A0", 0), ("BALL2", "BAL1B0", 0), ("BALLX", "BAL1C0", 0), 
          ("SHOTGUN", "SHTGA0", 0), ("SHOTGUN2", "SHTGB0", 0), ("SHOTGUN3", "SHTGC0", 0),
          ("SHOTGUN4", "SHTGD0", 0), ("SHOTGUNF", "SHTFA0", 0),
          ("DROP_SHOT", "SHOTA0", 1), ("DROP_CLIP", "CLIPA0", 1)]
+SPRITE_SHADE = 420 * 1024        # about what one shade of the sprite frames takes
 SPARE_THINGS = 16                # slots for fireballs and what dead monsters drop
 
 
 class Sprites:
     """The sprite frames the game uses: each lump's pixels once in XRAM
-    (half size, column by column, in pre-shaded copies), and 8-byte frame
-    records that point at them: address (3), columns, rows, left and top
-    offset in half pixels (signed), shades | $80 if drawn mirrored."""
+    (column by column, in pre-shaded copies), and 8-byte frame records
+    that point at them: address (3), columns, rows, left and top offset
+    halved (signed), shades | $80 if drawn mirrored."""
 
     def __init__(self, w, cmaps, levels, pal, trans):
         self.w, self.cmaps, self.levels, self.pal, self.trans = w, cmaps, levels, pal, trans
@@ -393,14 +395,13 @@ class Sprites:
         d = self.w.lump(self.lumps[lump])
         W, H, left, top = struct.unpack_from("<HHhh", d, 0)
         _, _, cols = self.w.picture(self.lumps[lump])
-        w2, h2 = (W + 1) // 2, (H + 1) // 2
+        w2, h2 = W, H
         assert w2 < 256 and h2 < 256, lump
         base = []
         for x in range(w2):
             col = [None] * h2
-            for row, v in cols[2 * x]:
-                if row % 2 == 0:
-                    col[row // 2] = v
+            for row, v in cols[x]:
+                col[row] = v
             base.append(col)
         off = len(self.data)
         for lev in (self.levels if shaded else [0]):
@@ -589,17 +590,17 @@ def convert(wadpath, mapname, budget):
         assert len(rec) == SEGREC
         segs_out.append(rec)
 
-    # --- texture data: half width, half height, column by column ---------
+    # --- texture data: column by column -------------------------------------
     def shaded(levels):
         out = {}
         for n in names:
             W, H = tsize[n]
             _, _, rows = w.texture(n)
-            w2, h2 = max(1, W // 2), max(1, H // 2)
-            collen = (need[n] + 1) // 2 + 1
+            w2, h2 = W, H                           # (the names are from when these were halved)
+            collen = need[n] + 1
             cols = []
             for x in range(w2):
-                col = [rows[(2 * y) % H][2 * x] for y in range(h2)]
+                col = [rows[y][x] for y in range(h2)]
                 col = [c if c is not None else 0 for c in col]
                 cols.append([col[y % h2] for y in range(collen)])
             out[n] = (w2, h2, collen, cols)
@@ -616,7 +617,7 @@ def convert(wadpath, mapname, budget):
 
     # how many shades fit the budget
     fixed = 1024 + 32768 + len(segs_out) * SEGREC + len(m.subsectors) * 8
-    nshades = max(2, min(8, (budget - fixed) // one))
+    nshades = max(2, min(8, (budget - fixed) // (one + SPRITE_SHADE)))
     levels = shade_levels(nshades)
     allused = set()
     for lev in levels:
@@ -727,7 +728,7 @@ def convert(wadpath, mapname, budget):
                     col = col.replace(bytes([trans]), bytes([remap]))
                 xram += col
         tex_info[n] = dict(addr=addr, stride=w2 * collen, collen=collen, wmask=w2 - 1, h2=h2, H=tsize[n][1])
-        assert w2 & (w2 - 1) == 0, f"{n}: width {tsize[n][0]} not a power of two"
+        assert w2 & (w2 - 1) == 0 and w2 <= 256, f"{n}: width {tsize[n][0]} not a power of two up to 256"
 
     # --- the game's tables: structures of arrays, in a room of their own ------
     game = bytearray()
@@ -901,7 +902,8 @@ def main():
     ap.add_argument("wad")
     ap.add_argument("map")
     ap.add_argument("out")
-    ap.add_argument("--budget", type=int, default=1700 * 1024, help="XRAM bytes the data may use")
+    ap.add_argument("--budget", type=int, default=15800 * 1024,
+                    help="XRAM bytes the data may use (a 16 MB REU)")
     args = ap.parse_args()
     xram, info = convert(args.wad, args.map.upper(), args.budget)
     os.makedirs(os.path.join(args.out, "dume"), exist_ok=True)

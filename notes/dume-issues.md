@@ -94,8 +94,16 @@ VICE at 1 MHz:
 Memory after the change: the program is `$0801-$5AE6` (room to `$62FF`),
 the node stack `$6300`, the game's tables `$6880-$75FF`, wall and fill
 records `$7600-$91FF`, the RAM image `$9800-$BFFF` and `$E000-$F6FF`,
-sprite records in the RAM under the I/O at `$D000`. XRAM holds 1.80 MB of
+sprite records in the RAM under the I/O at `$D000`. XRAM held 1.80 MB of
 2 MB: textures 1.38 MB (3 shades), sprite frames 0.27 MB.
+
+Since 2026-12-08 Dume asks for a 16 MB REU and nothing is halved: wall
+textures 12.8 MB (1.83 MB a shade, 7 shades), sprite frames 2.4 MB,
+15.3 MB in all. The camera path costs the same (2715 ms of 6502 a frame
+in VICE at 1 MHz, against 2710 ms): the records are as many, only the
+steps and addresses differ. No disk holds the data, so there is no disk
+image: the REU image is preloaded, or loaded by an Ultimate over UCI. Not
+yet run on the C64U at 16 MB.
 
 ## Issues
 

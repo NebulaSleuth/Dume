@@ -227,7 +227,7 @@ class Engine:
                 and bs["ccol"] == fs["ccol"] and bs["fcol"] == fs["fcol"]:
             return                                     # nothing to draw, nothing hidden
         tid = tmid or tup or tlo
-        wfull = (self.tex(tid)["wmask"] + 1) * 2 if tid else 1
+        wfull = self.tex(tid)["wmask"] + 1 if tid else 1
         u1 = uoff % wfull                               # (a power of two: an AND)
         u2 = u1 + length
         if Z1 < NEAR:                                   # near clip
@@ -329,7 +329,7 @@ class Engine:
         if sg["drawf"] and yh + 1 < fc:
             self.fill(1, c, max(yh + 1, cc + 1), fc - 1, fs["fcol"])
         u = self.div(US, S, 4) if US else 0             # US = u * S / 16
-        istep = min(65535, self.div(1 << 19, S))       # half-texels per row, 8.8
+        istep = min(65535, self.div(1 << 20, S))       # texels per row, 8.8
         shade = self.ram[self.s["lighttab"] + sg["light"] * 64 + min(63, S >> 8)]
         if sg["bs"] is None:
             if sg["tmid"]:
@@ -383,14 +383,14 @@ class Engine:
         if y2 < y1 or len(self.prec) >= MAXP:
             return
         t = self.tex(tid)
-        # half-texel (8.8) at row y1: tm * 128 + (y1 - 100) * istep, exactly
-        t8 = tm * 128 + (y1 - HC) * istep
+        # texel (8.8) at row y1: tm * 256 + (y1 - centre) * istep, exactly
+        t8 = tm * 256 + (y1 - HC) * istep
         t0 = t8 >> 8
         frac = t8 & 255 if self.frac else 0
         if t0 < 0 or t0 > t["collen"] - 1:
             frac = 0
         t0 = max(0, min(t["collen"] - 1, t0))
-        col = (u >> 1) & t["wmask"]
+        col = u & t["wmask"]
         src = t["addr"] + shade * t["stride"] + col * t["collen"] + t0
         d = BUF[self.buf] + y1 * W + c
         self.prec.append([bytearray([src & 255, (src >> 8) & 255, src >> 16, 0,

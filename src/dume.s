@@ -50,7 +50,7 @@
 ; minutes), with the timings left at RESULTS for reading back (see
 ; notes/dume-issues.md); play then starts with $D031 left at $8F.
 
-NEED_XRAM_MB = 2
+NEED_XRAM_MB = 16
 NEED_FEAT    = VICX_FEAT_BITMAP | VICX_FEAT_BLITTER
 CPU_TEXT     = $0400 + 0 * 40 + 32  ; top row, right
 LD_IN        = $7C00                ; the loader's buffers: where the records and the
@@ -3143,6 +3143,8 @@ tex_cache:
         sta tc_s0,x
         lda tx_s1,y
         sta tc_s1,x
+        lda tx_s2,y
+        sta tc_s2,x
         lda tx_l0,y
         sta tc_l0,x
         lda tx_l1,y
@@ -3167,17 +3169,11 @@ set_tm: sta t1
         lda t1
         bpl :+
         dec t2
-:       ; * 128 = << 7: (t2:t1:t0) << 7 = (t2:t1:t0) << 8 >> 1
-        lda t2
-        lsr                             ; sign into carry
-        lda t1
-        ror a
+:       lda t1                          ; * 256: texels, 8.8
         sta tc_tm2,x
         lda t0
-        ror a
         sta tc_tm1,x
         lda #0
-        ror a
         sta tc_tm0,x
         rts
 
@@ -3288,11 +3284,11 @@ column:
         jsr fill
         PE 7
 @noff:  ; the texture step, column and shade
-        sec                             ; istep = 2^19 / S
-        lda #<(19 * 1024)
+        sec                             ; istep = 2^20 / S: texels a row, 8.8
+        lda #<(20 * 1024)
         sbc lgS
         sta ex
-        lda #>(19 * 1024)
+        lda #>(20 * 1024)
         sbc lgS + 1
         sta ex + 1
         jsr exp
@@ -3810,7 +3806,7 @@ piece:  PCOUNT 4
 :       stx pk
         dec py1                         ; actual rows
         dec py2
-        ; t0 = (tm * 128 + (y1 - 100) * istep) >> 8, held to 0 .. collen - 1
+        ; t0 = (tm * 256 + (y1 - centre) * istep) >> 8, held to 0 .. collen - 1
         lda py1
         sec
         sbc #VIEWC
@@ -3878,7 +3874,15 @@ piece:  PCOUNT 4
         stx t6
         jsr mul8x16
         ldx t6
-        clc
+        ldy tc_s2,x                     ; (a stride of 64 KB and more)
+        beq :++
+:       clc
+        lda mr + 2
+        adc tc_sh,x
+        sta mr + 2
+        dey
+        bne :-
+:       clc
         lda mr
         adc tc_a0,x
         sta tc_b0,x
@@ -3889,10 +3893,7 @@ piece:  PCOUNT 4
         adc tc_a2,x
         sta tc_b2,x
 @shok:  ; + column * collen
-        lda ucol + 1                    ; column = (u >> 1) & wmask
-        lsr
-        lda ucol
-        ror a
+        lda ucol                        ; column = u & wmask
         and tc_w,x
         sta ma
         lda tc_l0,x
@@ -5430,6 +5431,7 @@ tc_a1:    .res 3
 tc_a2:    .res 3
 tc_s0:    .res 3
 tc_s1:    .res 3
+tc_s2:    .res 3
 tc_l0:    .res 3
 tc_l1:    .res 3
 tc_m0:    .res 3
