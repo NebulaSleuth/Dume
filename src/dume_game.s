@@ -302,10 +302,11 @@ game_tick:
 :       jmp hud
 
 ; Detail: F1 steps through automatic, high and low.  Automatic goes to low
-; after three frames in a row of 12 a second or fewer (five VIC-X frames and
-; more each), and back to high after eight in a row of 20 and more (three
-; and fewer): high detail then runs at 15 or so, which does not send it
-; back.
+; only where a view is really heavy: after three frames in a row of 8.5 a
+; second or fewer (seven VIC-X frames and more each), and back to high after
+; eight in a row of 15 and more (four and fewer): high detail then runs at
+; 12 or so, which does not send it back.  (At 12 a second it switched in the
+; first room, which looked worse and was fast enough.)
 detail_tick:
         lda kedge
         and #K_F1
@@ -329,7 +330,7 @@ detail_tick:
 :       lda lowd_next
         bne @low
         lda dt
-        cmp #5
+        cmp #7
         bcc @reset
         inc dcnt
         lda dcnt
@@ -338,7 +339,7 @@ detail_tick:
         lda #1
         bne @set
 @low:   lda dt
-        cmp #4
+        cmp #5
         bcs @reset
         inc dcnt
         lda dcnt
