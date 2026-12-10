@@ -537,6 +537,28 @@ once:
         lda VICX_CAP_FEAT               ; and only where VIC-X has the windows
         and #VICX_FEAT_WINDOWS
         sta sndok
+        ; the volume register alone is all but silent where the SID's output
+        ; has no level of its own (an 8580, most emulations): the three
+        ; voices held at their top, a pulse with the test bit set, give it one
+        ldx #14
+:       lda #$FF
+        sta $D402,x
+        sta $D403,x
+        lda #$00
+        sta $D405,x
+        lda #$F0
+        sta $D406,x
+        lda #$49                        ; pulse, test, gate
+        sta $D404,x
+        txa
+        sec
+        sbc #7
+        tax
+        bpl :-
+        lda #0
+        sta $D417                       ; no filter
+        lda #8
+        sta $D418
 .endif
 .if .not(.defined(DUME_SLOW) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
         ; fast enough?  The turbo on if the machine gives it, then count how
