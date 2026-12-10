@@ -364,26 +364,29 @@ SW_PULSE = $40
 SW_NOISE = $80
 ; pitch: the frequency's high byte (16 is 240 Hz); slide: added to the 16-bit frequency a frame
 snd_tab:
-        SOUND SND_PISTOL, SW_NOISE, $06, $00, $58, -$0300, 10
-        SOUND SND_SHOTGN, SW_NOISE, $09, $00, $30, -$0100, 22
-        SOUND SND_PUNCH,  SW_NOISE, $03, $00, $10, 0, 4
-        SOUND SND_DOROPN, SW_SAW,   $24, $A6, $04, $0010, 40
-        SOUND SND_LIFT,   SW_PULSE, $24, $A6, $03, 0, 30
-        SOUND SND_SWITCH, SW_TRI,   $03, $00, $30, 0, 3
-        SOUND SND_ITEM,   SW_TRI,   $00, $F3, $38, $0400, 6
-        SOUND SND_PLPAIN, SW_SAW,   $00, $F4, $30, -$0200, 12
-        SOUND SND_PLDETH, SW_SAW,   $00, $F8, $40, -$0100, 50
-        SOUND SND_POPAIN, SW_PULSE, $00, $F3, $20, -$0100, 8
-        SOUND SND_PODTH,  SW_NOISE, $0B, $00, $30, -$00C0, 30
-        SOUND SND_BGDTH,  SW_SAW,   $00, $F8, $18, -$0040, 40
-        SOUND SND_SGTDTH, SW_NOISE, $0C, $00, $0C, -$0010, 40
-        SOUND SND_POSIT,  SW_PULSE, $22, $A5, $14, $0080, 20
-        SOUND SND_BGSIT,  SW_SAW,   $22, $A5, $0C, $0060, 20
-        SOUND SND_SGTSIT, SW_NOISE, $22, $C6, $06, $0010, 25
-        SOUND SND_FIRSHT, SW_NOISE, $0A, $00, $60, -$0180, 25
-        SOUND SND_CLAW,   SW_NOISE, $04, $00, $70, 0, 5
-        SOUND SND_SGTATK, SW_NOISE, $06, $00, $10, 0, 10
-        SOUND SND_NOWAY,  SW_PULSE, $00, $F3, $0A, -$0040, 8
+        ; (fitted to the WAD's own effects: their length, how they rise and die
+        ; away, how noisy they are and where their pitch goes, measured from
+        ; the samples; a noise's pitch here is its mean frequency / 61 Hz)
+        SOUND SND_PISTOL, SW_NOISE, $09, $00,  7, -$0018, 19    ; a thump: 360 Hz and under, a third of a second
+        SOUND SND_SHOTGN, SW_NOISE, $0A, $00, 11, -$0010, 45
+        SOUND SND_PUNCH,  SW_NOISE, $06, $00,  8, 0, 8
+        SOUND SND_DOROPN, SW_SAW,   $A0, $A8,  5, $0013, 90     ; 83 Hz up to 180, slow to rise
+        SOUND SND_LIFT,   SW_PULSE, $80, $A8,  4, $0004, 65
+        SOUND SND_SWITCH, SW_NOISE, $09, $00,  5, -$0010, 30
+        SOUND SND_ITEM,   SW_TRI,   $00, $F2,  8, $0266, 10     ; 127 Hz up to 500
+        SOUND SND_PLPAIN, SW_PULSE, $00, $C4, 22, -$00F0, 17
+        SOUND SND_PLDETH, SW_SAW,   $00, $C8, 46, -$005A, 43
+        SOUND SND_POPAIN, SW_PULSE, $00, $C4, 16, 0, 20
+        SOUND SND_PODTH,  SW_PULSE, $00, $A9, 15, -$001B, 95
+        SOUND SND_BGDTH,  SW_SAW,   $20, $A6, 35, $0159, 40
+        SOUND SND_SGTDTH, SW_PULSE, $40, $C9,  4, 0, 70         ; a growl at 60 Hz
+        SOUND SND_POSIT,  SW_PULSE, $90, $A9,  5, 0, 80
+        SOUND SND_BGSIT,  SW_SAW,   $20, $A6, 14, -$000D, 40
+        SOUND SND_SGTSIT, SW_PULSE, $40, $A8,  5, -$0004, 58
+        SOUND SND_FIRSHT, SW_NOISE, $A0, $88, 20, $0025, 110    ; a whoosh that swells for a second
+        SOUND SND_CLAW,   SW_NOISE, $08, $00, 80, 0, 24
+        SOUND SND_SGTATK, SW_SAW,   $00, $C6, 46, -$0190, 26
+        SOUND SND_NOWAY,  SW_PULSE, $00, $C3, 14, -$008C, 11
 snd_voff: .byte 0, 7, 14
 
 ; Start sound A.  X and Y are kept.
@@ -588,8 +591,12 @@ once:
         sta sv_tm
         sta sv_tm + 1
         sta sv_tm + 2
+        sta $D415
+        lda #$58                        ; all three through the low pass: darker
+        sta $D416
+        lda #$07
         sta $D417
-        lda #$0F
+        lda #$1F
         sta $D418
 .endif
 .if .not(.defined(DUME_SLOW) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
