@@ -27,9 +27,10 @@ LN_DOOR = 0
 LN_STAY = 1
 LN_LIFT = 2
 LN_EXIT = 3
+LN_TELE = 4                     ; to a place: ln_mv is its number (tp_x, tp_y, tp_a, tp_z)
 LN_ONCE = 8
 LN_WALK = 16
-LN_BLUE = 32
+LN_KEYS = $E0                   ; the keys it needs: blue 32, yellow 64, red 128 (pkeys has the same bits)
 
 ; mover states
 MS_REST = 0
@@ -235,7 +236,7 @@ msg_hint: .byte 0
 .else
 msg_hint: .byte "SPACE OPENS DOORS AND WORKS SWITCHES", 0
 .endif
-hud_val: .byte " HEALTH      ARMOUR      AMMO      KEY  "
+hud_val: .byte " HEALTH      ARMOUR      AMMO     KEY   "
 hud_wpn: .byte " 1 FIST   2 PISTOL   3 SHOTGUN          "
 WPN_COL = 1                     ; columns of the weapon names: 1, 10, 21
 wpn_col: .byte 1, 10, 21
@@ -552,16 +553,22 @@ lines_hit:
 activate:
         lda ln_kind,x
         sta t0
-        and #LN_BLUE
+        and #LN_KEYS
         beq :+
-        lda pkeys
-        and #1
+        and pkeys
         bne :+
         lda #SND_NOWAY
         jsr snd_play
-        lda #<msg_blue
-        ldy #>msg_blue
-        jmp message
+        ldx #0                          ; which key: blue, yellow, red
+        lda t0
+        and #$C0
+        beq @need
+        inx
+        cmp #$40
+        beq @need
+        inx
+@need:  lda #kp_need - kp_have
+        jmp keymsg
 :       lda t0
         and #LN_ONCE
         beq :+
@@ -576,6 +583,42 @@ activate:
         lda #1
         sta gstate
         rts
+:       cmp #LN_TELE
+        bne :+
+        ldy ln_mv,x                     ; a teleporter: to its place, in the zone that is home to it
+        lda tp_x,y
+        sta px
+        lda tp_x + MAP_NTP,y
+        sta px + 1
+        lda tp_y,y
+        sta py
+        lda tp_y + MAP_NTP,y
+        sta py + 1
+        lda tp_a,y
+        sta ang + 1
+        lda #0
+        sta ang
+        sta pxf
+        sta pyf
+        lda tp_z,y
+        cmp zcur
+        beq @here
+        clc
+        adc #1
+        jsr zone_go
+@here:  jsr cell_here
+        lda cellv
+        cmp #$FF
+        beq @tout
+        sta vsec
+@tout:  lda #0                          ; (the lines are another zone's now: no more of them this frame)
+        sta lnx
+        lda #4                          ; a blink of the border, as for a pick-up
+        sta flasht
+        lda #7
+        sta $D020
+        lda #SND_ITEM
+        jmp snd_play
 :       ldy ln_mv,x
         ldx mv_hit,y
         bne @out
@@ -614,7 +657,45 @@ activate:
         jsr snd_play
 @out:   rts
 
-msg_blue: .byte "YOU NEED A BLUE KEY", 0
+; The message "YOU HAVE THE" (A = 0) or "YOU NEED THE" (A = kp_need - kp_have) and key X's name.
+keymsg: stx t2
+        tay
+        ldx #0
+:       lda kp_have,y
+        beq :+
+        and #$3F
+        sta HUD_MSG + 1,x
+        iny
+        inx
+        bne :-
+:       ldy t2
+        lda kn_at,y
+        tay
+:       lda kn_blue,y
+        beq :+
+        and #$3F
+        sta HUD_MSG + 1,x
+        iny
+        inx
+        bne :-
+:       lda #$20
+:       cpx #38
+        bcs :+
+        sta HUD_MSG + 1,x
+        inx
+        bne :-
+:       lda #200
+        sta msgt
+        rts
+kp_have: .byte "YOU HAVE THE ", 0
+kp_need: .byte "YOU NEED THE ", 0
+kn_at:   .byte 0, kn_yellow - kn_blue, kn_red - kn_blue
+kn_blue:   .byte "BLUE KEY", 0
+kn_yellow: .byte "YELLOW KEY", 0
+kn_red:    .byte "RED KEY", 0
+kbits:   .byte $20, $40, $80
+kch:     .byte $02, $19, $12             ; B, Y, R
+kcol:    .byte 6, 7, 2
 
 ; Show the message at A (low), Y (high) for a few seconds.
 message:
@@ -1045,16 +1126,20 @@ hud:    lda health
         lda shells
 :       ldx #30
         jsr put3
-@keys:  lda pkeys
-        and #1
-        beq :+
-        lda #$02                        ; B, blue
-        ldx #6
-        bne @k
-:       lda #$2D
-        ldx #11
-@k:     sta HUD_VAL + 39
-        stx HUD_VAL + HUD_COL + 39
+@keys:  ldx #2                          ; the keys: B, Y, R in their colours
+@kl:    lda kbits,x
+        and pkeys
+        beq @kd
+        lda kch,x
+        ldy kcol,x
+        bne @kp
+@kd:    lda #$2D
+        ldy #11
+@kp:    sta HUD_VAL + 37,x
+        tya
+        sta HUD_VAL + HUD_COL + 37,x
+        dex
+        bpl @kl
         ; the weapons: in hand yellow, owned white, the others dark
         ldx #2
 @w:     lda #11
@@ -1213,7 +1298,7 @@ health:   .res 1
 armour:   .res 1
 bullets:  .res 1
 shells:   .res 1
-pkeys:    .res 1                ; bit 0: the blue key
+pkeys:    .res 1                ; the keys held: blue $20, yellow $40, red $80
 wowned:   .res 1                ; bit 0 fist, 1 pistol, 2 shotgun
 weapon:   .res 1
 msgt:     .res 1

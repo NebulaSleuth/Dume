@@ -276,26 +276,82 @@ def grid(m, ox, oy, sh, gw, gh):
     return g
 
 
-# line specials: action (LN_*), flags, mover speed (map units a frame at 60 Hz)
-LN_DOOR, LN_STAY, LN_LIFT, LN_EXIT = 0, 1, 2, 3
-LN_ONCE, LN_WALK, LN_BLUE = 8, 16, 32
-SPECIALS = {
-    1: (LN_DOOR, 1),                        # door: open, wait, close (use)
-    26: (LN_DOOR | LN_BLUE, 1),             # the same, with the blue key
-    117: (LN_DOOR, 5),                      # fast door
-    2: (LN_STAY | LN_ONCE | LN_WALK, 1),    # door opens and stays (walk over, once)
-    88: (LN_LIFT | LN_WALK, 2),             # lift: down, wait, up (walk over)
-    62: (LN_LIFT, 2),                       # lift (use)
-    23: (LN_STAY | LN_ONCE, 1),             # floor lowers to the lowest around it (use, once)
-    11: (LN_EXIT, 0),                       # exit switch
-}
+# line specials.  Game line kinds: the action in bits 0-2, then flags.
+LN_DOOR, LN_STAY, LN_LIFT, LN_EXIT, LN_TELE = 0, 1, 2, 3, 4
+LN_ONCE, LN_WALK, LN_BLUE, LN_YELLOW, LN_RED = 8, 16, 32, 64, 128
+W1, WR, S1, SR = LN_ONCE | LN_WALK, LN_WALK, LN_ONCE, 0        # walked over or used, once or again
+# special -> (trigger and key, action, what the mover's other end is, speed in
+# map units a frame at 60 Hz, "behind": the sector behind the line, not the tagged ones).
+# Ends: open (a door's ceiling 4 under the lowest ceiling around), shut (the
+# ceiling on the floor), lowest / highest (the floor to the lowest / highest
+# floor around; highest8: 8 above that), lowceil (the floor up to the lowest
+# ceiling around), next (the floor up to the next higher floor around),
+# up24 / up32 / up512, ceilhigh (the ceiling to the highest around), and
+# stairs8 / stairs16 (the tagged sector and those after it, a step each).
+# Shots (G1, GR) count as use.
+SPECIALS = {}
+for _trig, _act, _end, _speed, _behind, _nums in (
+        (SR, LN_DOOR, "open", 1, True, (1,)), (SR | LN_BLUE, LN_DOOR, "open", 1, True, (26,)),
+        (SR | LN_YELLOW, LN_DOOR, "open", 1, True, (27,)), (SR | LN_RED, LN_DOOR, "open", 1, True, (28,)),
+        (SR, LN_DOOR, "open", 5, True, (117,)),
+        (S1, LN_STAY, "open", 1, True, (31,)), (S1 | LN_BLUE, LN_STAY, "open", 1, True, (32,)),
+        (S1 | LN_RED, LN_STAY, "open", 1, True, (33,)), (S1 | LN_YELLOW, LN_STAY, "open", 1, True, (34,)),
+        (S1, LN_STAY, "open", 5, True, (118,)),
+        (W1, LN_DOOR, "open", 1, False, (4,)), (S1, LN_DOOR, "open", 1, False, (29,)),
+        (SR, LN_DOOR, "open", 1, False, (63,)), (WR, LN_DOOR, "open", 1, False, (90,)),
+        (WR, LN_DOOR, "open", 5, False, (105,)), (W1, LN_DOOR, "open", 5, False, (108,)),
+        (S1, LN_DOOR, "open", 5, False, (111,)), (SR, LN_DOOR, "open", 5, False, (114,)),
+        (SR | LN_BLUE, LN_DOOR, "open", 5, False, (99,)), (SR | LN_RED, LN_DOOR, "open", 5, False, (134,)),
+        (SR | LN_YELLOW, LN_DOOR, "open", 5, False, (136,)),
+        (W1, LN_STAY, "open", 1, False, (2,)), (WR, LN_STAY, "open", 1, False, (86,)),
+        (S1, LN_STAY, "open", 1, False, (103,)), (SR, LN_STAY, "open", 1, False, (61, 46)),
+        (WR, LN_STAY, "open", 5, False, (106,)), (W1, LN_STAY, "open", 5, False, (109,)),
+        (S1, LN_STAY, "open", 5, False, (112,)), (SR, LN_STAY, "open", 5, False, (115,)),
+        (S1 | LN_BLUE, LN_STAY, "open", 5, False, (133,)), (S1 | LN_RED, LN_STAY, "open", 5, False, (135,)),
+        (S1 | LN_YELLOW, LN_STAY, "open", 5, False, (137,)),
+        (W1, LN_STAY, "shut", 1, False, (3,)), (SR, LN_STAY, "shut", 1, False, (42, 43)),
+        (S1, LN_STAY, "shut", 1, False, (50, 41)), (WR, LN_STAY, "shut", 1, False, (75,)),
+        (WR, LN_STAY, "shut", 5, False, (107,)), (W1, LN_STAY, "shut", 5, False, (110,)),
+        (S1, LN_STAY, "shut", 5, False, (113,)), (SR, LN_STAY, "shut", 5, False, (116,)),
+        (W1, LN_LIFT, "lowest", 2, False, (10,)), (S1, LN_LIFT, "lowest", 2, False, (21,)),
+        (SR, LN_LIFT, "lowest", 2, False, (62,)), (WR, LN_LIFT, "lowest", 2, False, (88,)),
+        (WR, LN_LIFT, "lowest", 4, False, (120,)), (W1, LN_LIFT, "lowest", 4, False, (121,)),
+        (S1, LN_LIFT, "lowest", 4, False, (122,)), (SR, LN_LIFT, "lowest", 4, False, (123,)),
+        (S1, LN_STAY, "lowest", 1, False, (23,)), (W1, LN_STAY, "lowest", 1, False, (38, 37)),
+        (SR, LN_STAY, "lowest", 1, False, (60,)), (WR, LN_STAY, "lowest", 1, False, (82, 84)),
+        (W1, LN_STAY, "highest", 1, False, (19,)), (SR, LN_STAY, "highest", 1, False, (45,)),
+        (WR, LN_STAY, "highest", 1, False, (83,)), (S1, LN_STAY, "highest", 1, False, (102,)),
+        (W1, LN_STAY, "highest8", 4, False, (36,)), (SR, LN_STAY, "highest8", 4, False, (70,)),
+        (S1, LN_STAY, "highest8", 4, False, (71,)), (WR, LN_STAY, "highest8", 4, False, (98,)),
+        (W1, LN_STAY, "lowceil", 1, False, (5,)), (S1, LN_STAY, "lowceil", 1, False, (24, 101)),
+        (SR, LN_STAY, "lowceil", 1, False, (64,)), (WR, LN_STAY, "lowceil", 1, False, (91,)),
+        (S1, LN_STAY, "next", 1, False, (18, 20, 47)), (W1, LN_STAY, "next", 1, False, (22, 119)),
+        (SR, LN_STAY, "next", 1, False, (68, 69)), (WR, LN_STAY, "next", 1, False, (95, 128)),
+        (WR, LN_STAY, "next", 4, False, (129,)), (W1, LN_STAY, "next", 4, False, (130,)),
+        (S1, LN_STAY, "next", 4, False, (131,)), (SR, LN_STAY, "next", 4, False, (132,)),
+        (W1, LN_STAY, "up24", 1, False, (58, 59)), (WR, LN_STAY, "up24", 1, False, (92, 93)),
+        (S1, LN_STAY, "up24", 1, False, (15,)), (SR, LN_STAY, "up24", 1, False, (66,)),
+        (S1, LN_STAY, "up32", 1, False, (14,)), (SR, LN_STAY, "up32", 1, False, (67,)),
+        (S1, LN_STAY, "up512", 1, False, (140,)),
+        (W1, LN_STAY, "ceilhigh", 1, False, (40,)),
+        (S1, LN_STAY, "stairs8", 1, False, (7,)), (W1, LN_STAY, "stairs8", 1, False, (8,)),
+        (W1, LN_STAY, "stairs16", 4, False, (100,)), (S1, LN_STAY, "stairs16", 4, False, (127,)),
+        (S1, LN_EXIT, None, 0, False, (11, 51)), (W1, LN_EXIT, None, 0, False, (52, 124)),
+        (W1, LN_TELE, None, 0, False, (39,)), (WR, LN_TELE, None, 0, False, (97,))):
+    for _n in _nums:
+        SPECIALS[_n] = (_trig | _act, _end, _speed, _behind)
+# specials that change nothing the game has (lights, scrolling walls, monsters' teleporters)
+SPECIALS_NONE = (12, 13, 17, 35, 48, 79, 80, 81, 104, 125, 126, 138, 139)
+CEILING_ENDS = ("open", "shut", "ceilhigh")
 MV_FLOOR = 1                     # mover kind: the floor moves (else the ceiling)
 
 
 def specials(m):
     """The map's line specials as movers (a sector whose floor or ceiling
-    travels between its height in the WAD and `act') and game lines (a
-    line, what it does, the mover it starts)."""
+    travels between its height in the WAD and `act'), game lines (a line,
+    what it does, the mover it starts or the place it teleports to) and
+    those places (x, y, angle, sector).  A sector has one mover: a second
+    special that wants another end for it is left out (-> skipped)."""
     around = {}                                     # sector -> sectors across its two-sided lines
     for ld in m.lines:
         if ld.left != 0xFFFF and ld.right != 0xFFFF:
@@ -303,52 +359,107 @@ def specials(m):
             if a != b:
                 around.setdefault(a, set()).add(b)
                 around.setdefault(b, set()).add(a)
-    movers, index, lines = [], {}, []
+    movers, index, lines, dests, skipped = [], {}, [], [], set()
 
-    def mover(si, floor, speed):
+    def end(si, what, step=0):
+        sec = m.sectors[si]
+        nb = [m.sectors[k] for k in around.get(si, ())]
+        if what == "open":
+            return min(k.ceil for k in nb) - 4 if nb else sec.ceil
+        if what == "shut":
+            return sec.floor
+        if what == "lowest":
+            return min([sec.floor] + [k.floor for k in nb])
+        if what in ("highest", "highest8"):
+            return (max(k.floor for k in nb) if nb else sec.floor) + (8 if what == "highest8" else 0)
+        if what == "lowceil":
+            return min([sec.ceil] + [k.ceil for k in nb])
+        if what == "next":
+            return min([k.floor for k in nb if k.floor > sec.floor], default=sec.floor)
+        if what == "ceilhigh":
+            return max([sec.ceil] + [k.ceil for k in nb])
+        if what.startswith("up"):
+            return sec.floor + int(what[2:])
+        raise AssertionError(what)
+
+    def mover(si, floor, speed, act):
         if si not in index:
             sec = m.sectors[si]
-            nb = [m.sectors[k] for k in around.get(si, ())]
-            if floor:
-                act = min([sec.floor] + [k.floor for k in nb])
-            else:
-                act = min(k.ceil for k in nb) - 4 if nb else sec.ceil
             index[si] = len(movers)
             movers.append(dict(sector=si, floor=floor, rest=sec.floor if floor else sec.ceil, act=act, speed=speed))
-        assert movers[index[si]]["floor"] == floor, f"sector {si} moves both ways"
-        return index[si]
+        mv = movers[index[si]]
+        return index[si] if mv["floor"] == floor and mv["act"] == act else None
+
+    def stairs(si, step):
+        """the sectors of a staircase from si and the height each rises to"""
+        out, h, seen = [], m.sectors[si].floor, {si}
+        while True:
+            h += step
+            out.append((si, h))
+            nxt = None
+            for ld in m.lines:
+                if ld.left == 0xFFFF or ld.right == 0xFFFF or m.sides[ld.right].sector != si:
+                    continue
+                t = m.sides[ld.left].sector
+                if t not in seen and m.sectors[t].floorpic == m.sectors[si].floorpic:
+                    nxt = t
+                    break
+            if nxt is None:
+                return out
+            seen.add(nxt)
+            si = nxt
 
     for i, ld in enumerate(m.lines):
-        if not ld.special:
+        if not ld.special or ld.special in SPECIALS_NONE:
             continue
         if ld.special not in SPECIALS:
             print(f"line {i}: special {ld.special} is not done", file=sys.stderr)
             continue
-        kind, speed = SPECIALS[ld.special]
+        kind, what, speed, behind = SPECIALS[ld.special]
         a, b = m.vertices[ld.v1], m.vertices[ld.v2]
+        rec = dict(line=i, x1=a.x, y1=a.y, x2=b.x, y2=b.y, kind=kind, mover=0xFF, dest=None)
         act = kind & 7
         if act == LN_EXIT:
-            targets = [0xFF]
-        elif ld.special in (1, 26, 117):            # the sector behind the line
-            targets = [mover(m.sides[ld.left].sector, False, speed)]
+            lines.append(rec)
+            continue
+        if act == LN_TELE:
+            to = [t for t in m.things if t.type == 14 and m.sectors[locate(m, t.x, t.y)].tag == ld.tag]
+            if not to or len(dests) >= 255:
+                skipped.add(ld.special)
+                continue
+            d = dict(x=to[0].x, y=to[0].y, ang=(to[0].angle * 256 // 360) & 255)
+            if d not in dests:
+                dests.append(d)
+            lines.append(dict(rec, dest=dests.index(d)))
+            continue
+        floor = what not in CEILING_ENDS
+        if behind:
+            targets = [(m.sides[ld.left].sector, end(m.sides[ld.left].sector, what))] if ld.left != 0xFFFF else []
+        elif what.startswith("stairs"):
+            targets = [t for k, sec in enumerate(m.sectors) if sec.tag == ld.tag
+                       for t in stairs(k, int(what[6:]))]
         else:
-            secs = [k for k, sec in enumerate(m.sectors) if sec.tag == ld.tag]
-            targets = [mover(k, act == LN_LIFT or ld.special == 23, speed) for k in secs]
-        for t in targets:
-            lines.append(dict(line=i, x1=a.x, y1=a.y, x2=b.x, y2=b.y, kind=kind, mover=t))
-    return movers, lines
+            targets = [(k, end(k, what)) for k, sec in enumerate(m.sectors) if sec.tag == ld.tag]
+        for si, h in targets:
+            t = mover(si, floor, speed, h)
+            if t is None:
+                skipped.add(ld.special)
+            else:
+                lines.append(dict(rec, mover=t))
+    return movers, lines, dests, sorted(skipped)
 
 
 # --- things and their sprites ---------------------------------------------------
 # thing kinds (th_kind); the engine's TK_* constants come from here
 TK = dict(NONE=0, BONUS_H=1, BONUS_A=2, STIM=3, MEDI=4, CLIP=5, AMMO=6, SHELLS=7, SBOX=8, SHOTGUN=9,
-          ARMOUR1=10, ARMOUR2=11, BLUEKEY=12, SOUL=13, DECOR=20, CORPSE=21, BALL=24, PUFF=25,
+          ARMOUR1=10, ARMOUR2=11, BLUEKEY=12, SOUL=13, YELKEY=14, REDKEY=15, DECOR=20, CORPSE=21, BALL=24, PUFF=25,
           TROOPER=32, SERGEANT=33, IMP=34, DEMON=35, SPECTRE=36)
 # map thing type -> (kind, sprite lump)
 ITEMS = {2014: ("BONUS_H", "BON1A0"), 2015: ("BONUS_A", "BON2A0"), 2011: ("STIM", "STIMA0"),
          2012: ("MEDI", "MEDIA0"), 2007: ("CLIP", "CLIPA0"), 2048: ("AMMO", "AMMOA0"),
          2008: ("SHELLS", "SHELA0"), 2049: ("SBOX", "SBOXA0"), 2001: ("SHOTGUN", "SHOTA0"),
-         2018: ("ARMOUR1", "ARM1A0"), 2019: ("ARMOUR2", "ARM2A0"), 5: ("BLUEKEY", "BKEYA0"),
+         2018: ("ARMOUR1", "ARM1A0"), 2019: ("ARMOUR2", "ARM2A0"), 5: ("BLUEKEY", "BKEYA0"), 40: ("BLUEKEY", "BSKUA0"), 6: ("YELKEY", "YKEYA0"),
+         39: ("YELKEY", "YSKUA0"), 13: ("REDKEY", "RKEYA0"), 38: ("REDKEY", "RSKUA0"),
          2013: ("SOUL", "SOULA0"),
          2035: ("DECOR", "BAR1A0"), 47: ("DECOR", "SMITA0"), 54: ("DECOR", "TRE2A0"), 43: ("DECOR", "TRE1A0"),
          2028: ("DECOR", "COLUA0"), 48: ("DECOR", "ELECA0"), 15: ("DECOR", "PLAYN0"), 10: ("DECOR", "PLAYW0"),
@@ -611,9 +722,11 @@ def convert(wadpath, mapname, budget):
         need[tex] = max(need[tex], (H if moving else t0) + height + 2)
         return t0
 
-    movers, glines = specials(m)
+    movers, glines, dests, skipped = specials(m)
     mv_of = {mv["sector"]: mv for mv in movers}
-    unknown = sorted({ld.special for ld in m.lines if ld.special and ld.special not in SPECIALS})
+    unknown = sorted({ld.special for ld in m.lines
+                      if ld.special and ld.special not in SPECIALS and ld.special not in SPECIALS_NONE}
+                     | set(skipped))
 
     def states(si):
         """the (floor, ceiling) pairs sector si can have: as in the WAD, and
@@ -1076,7 +1189,13 @@ def convert(wadpath, mapname, budget):
         for k in ("x1", "y1", "x2", "y2"):
             gput("ln_" + k, [glines[i][k] for i in zln], nln, True)
         gput("ln_kind", [glines[i]["kind"] for i in zln] + [0xFF] * (nln - len(zln)), nln)
-        gput("ln_mv", [0xFF if glines[i]["mover"] == 0xFF else mvl[glines[i]["mover"]] for i in zln], nln)
+        gput("ln_mv", [glines[i]["dest"] if glines[i]["dest"] is not None else
+                       0xFF if glines[i]["mover"] == 0xFF else mvl[glines[i]["mover"]] for i in zln], nln)
+        ntp = max(1, len(dests))                        # where the teleporters lead: the same in every zone
+        gput("tp_x", [d["x"] for d in dests], ntp, True)
+        gput("tp_y", [d["y"] for d in dests], ntp, True)
+        gput("tp_a", [d["ang"] for d in dests], ntp)
+        gput("tp_z", [max(0, primary[ss_sec[locate_ss(m, d["x"], d["y"])]]) for d in dests], ntp)
         maxth = nth + SPARE_THINGS
         for k in ("th_x", "th_y", "th_ss"):
             gput(k, [], maxth, True)
@@ -1154,7 +1273,7 @@ def convert(wadpath, mapname, budget):
                 nshades=nshades, levels=levels, trans=trans, remapped=remap is not None,
                 origin=list(origin), bbshift=shift, nsect=nsect, ntex=ntex,
                 grid_x=z0["grx"], grid_org=[gox, goy], grid_shift=gsh, grid_h=gh,
-                nmovers=nmv, nlines=nln, consts=consts, scratch=scratch,
+                nmovers=nmv, nlines=nln, ntp=max(1, len(dests)), consts=consts, scratch=scratch,
                 sprite_bytes=len(spr.data), nframes=len(spr.frames),
                 nnodes=len(m.nodes), nsegs=len(m.segs), nssec=len(m.subsectors),
                 tex_bytes_one_shade=one, xram_len=len(xram), viewz=VIEWZ,
@@ -1189,6 +1308,7 @@ def write_inc(info, path):
               f"MAP_SCRATCH   = {info['scratch']}       ; that one",
               f"MAP_NTEX      = {info['ntex']}       ; textures in a zone",
               f"MAP_NMOVERS   = {info['nmovers']}       ; moving sectors in a zone",
+              f"MAP_NTP       = {info['ntp']}       ; places the level's teleporters lead to",
               f"MAP_NLINES    = {info['nlines']}       ; lines that do something, in a zone",
               f"MAP_NZONES    = {info['nzones']}",
               f"MAP_ZSTART    = {info['zstart']}       ; the zone the level starts in",

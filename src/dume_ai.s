@@ -74,12 +74,20 @@ near24: beq @pos
 ; The viewer is on pickup Y.
 pick:   ldx th_kind,y
         cpx #TK_BLUEKEY
-        bne :+
-        lda #1
+        beq @key
+        cpx #TK_YELKEY
+        bcc :+
+@key:   txa                             ; a key: blue 12, yellow 14, red 15 -> 0, 1, 2
+        sec
+        sbc #13
+        bcs @k
+        lda #0
+@k:     tax
+        lda kbits,x
+        ora pkeys
         sta pkeys
-        lda #<msg_key
-        ldy #>msg_key
-        jsr message
+        lda #0
+        jsr keymsg
         jmp @take
 :       cpx #TK_SHOTGUN
         bne :+
@@ -128,10 +136,8 @@ pick:   ldx th_kind,y
 @out:   rts
 
 .ifdef DUME_PROF
-msg_key:
 msg_shot: .byte 0
 .else
-msg_key:  .byte "YOU HAVE THE BLUE KEY", 0
 msg_shot: .byte "YOU HAVE THE SHOTGUN", 0
 .endif
 
