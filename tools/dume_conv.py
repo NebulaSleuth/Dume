@@ -61,8 +61,8 @@ import dume_zones as dz  # noqa: E402
 
 RAM_C64 = 0x9800                 # where the RAM image goes in C64 RAM
 RAM_END = 0xC000                 # first byte after the image's room ($9800-$BFFF)
-RAM_HI = 0xE000                  # a second room under the KERNAL: $E000-$FFEF
-RAM_HI_END = 0xFFF0
+RAM_HI = 0xE000                  # a second room under the KERNAL: $E000-$F6FF
+RAM_HI_END = 0xF700                # (PSTEP in dume.s: the pieces' steps and the vertex cache follow)
 RAM_GAME = 0x6880                # the game's tables (movers, lines, things): $6880-$75FF
 RAM_GAME_END = 0x7600
 SEGREC = 24
@@ -941,9 +941,11 @@ def convert(wadpath, mapname, budget):
         sect_rows["ce_lo"].append(s.ceil & 255)
         sect_rows["ce_hi"].append((s.ceil >> 8) & 255)
         sect_rows["sec_light"].append(min(15, s.light >> 4))
-        sect_rows["sec_fcol"].append(flat_colour(s.floorpic, s.light, False))
+        fc = flat_colour(s.floorpic, s.light, False)
         cc = flat_colour(s.ceilpic, s.light, True)
-        sect_rows["sec_ccol"].append(nearest(pal, (88, 96, 120)) if cc is None else cc)
+        skycol = nearest(pal, (88, 96, 120))
+        sect_rows["sec_fcol"].append(skycol if fc is None else fc)
+        sect_rows["sec_ccol"].append(skycol if cc is None else cc)
         sect_rows["sec_flags"].append(1 if sky[i] else 0)
     spawn_ss = [locate_ss(m, t["x"], t["y"]) for t in thinglist]
     zinfo = []
@@ -1064,7 +1066,7 @@ def convert(wadpath, mapname, budget):
     ram_parts = [(z0["r0"], ROOMS[0][0], rlen[0]), (z0["r1"], ROOMS[1][0], rlen[1]),
                  (z0["gx"], RAM_GAME, len(zinfo[zstart]["game"]))]
     nmons = sum(1 for t in thinglist if t["kind"] >= TK["TROOPER"])
-    consts = dict(SPRTAB_X=sprtab_x, MAP_NTHINGS=nth, MAP_MAXTH=nth + SPARE_THINGS, MAP_NMONS=nmons,
+    consts = dict(SPRTAB_X=sprtab_x, MAP_NTHINGS=nth, MAP_MAXTH=nth + SPARE_THINGS, MAP_NMONS=min(255, nmons),
                   M_WALK=M_WALK, M_ATTACK=M_ATTACK, M_PAIN=M_PAIN, M_DEATH=M_DEATH)
     consts.update({"TK_" + k: v for k, v in TK.items()})
     consts.update({"FR_" + k: (v[0] if isinstance(v, list) else v) for k, v in frames.items()})

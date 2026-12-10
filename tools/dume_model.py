@@ -48,6 +48,7 @@ class Engine:
         for xoff, c64, n in self.info["ram_parts"]:
             self.ram[c64:c64 + n] = self.x[xoff:xoff + n]
         self.s = self.info["syms"]
+        self.nb = self.info.get("nbase", 0)     # the start zone's base: node numbers count from it
         self.fl = use_float
         self.frac = fraction            # the build takes scaled-copy start fractions (+28)
         self.buf = 0
@@ -117,15 +118,15 @@ class Engine:
         while True:
             ch, n = self.child(node, self.side(node, x, y))
             if n:
-                return ch << 3
+                return self.nb + (ch << 3)
             node = ch
 
     def child(self, a, side):
-        r, l, nr, nl = struct.unpack_from("<HHBB", self.x, (a << 3) + 8)
+        r, l, nr, nl = struct.unpack_from("<HHBB", self.x, self.nb + (a << 3) + 8)
         return (r, nr) if side == 0 else (l, nl)
 
     def side(self, a, x, y):
-        nx, ny, ndx, ndy = struct.unpack_from("<hhhh", self.x, a << 3)
+        nx, ny, ndx, ndy = struct.unpack_from("<hhhh", self.x, self.nb + (a << 3))
         if ndx == 0:
             return int(ndy > 0) if x <= nx else int(ndy < 0)
         if ndy == 0:
@@ -143,7 +144,7 @@ class Engine:
                 return
             ch, n = self.child(a, k)
             if n:
-                self.subsector(ch << 3, n)
+                self.subsector(self.nb + (ch << 3), n)
             else:
                 self.walk(ch)
             if self.nsolid == W:
@@ -153,7 +154,7 @@ class Engine:
         """the id Tech 1 bounding box test: the box's two silhouette corners
         as angles, then columns, then is any of them still open?"""
         self.stats["bbox"] += 1
-        box = self.x[(a << 3) + 14 + 4 * k:(a << 3) + 18 + 4 * k]
+        box = self.x[self.nb + (a << 3) + 14 + 4 * k:self.nb + (a << 3) + 18 + 4 * k]
         sh = self.info["bbshift"]
         ox, oy = self.info["origin"]
         bb = [(box[0] << sh) + oy, (box[1] << sh) + oy, (box[2] << sh) + ox, (box[3] << sh) + ox]
