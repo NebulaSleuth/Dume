@@ -44,6 +44,8 @@
 ;   F1              detail: automatic, high, low
 ;   F3              window: narrow (128 columns of the 160; it starts so), full
 ;   F5              far walls: flat, in their texture's average colour (it starts so), or textured
+;   + and -         test: far walls textured out to further, or less far (4 rows of a 128-unit wall a press)
+;   X               test: monsters in full detail when the walls are in low, or as the walls
 ;   F7 at start     the benchmark first (or always, built with DUME_BENCH)
 ;
 ; Dume stops with instructions and goes back to BASIC where it cannot run:
@@ -92,7 +94,7 @@ PLIST   = $1A800                ; scaled-copy descriptors
 .assert PLIST + (MAXP + 1) * 32 <= $20000, error, "the lists run past VRAM"
 MAXF    = 320                   ; fill records a frame
 .ifndef FAR_S
-FAR_S   = 768                   ; a wall at a scale under this is drawn flat (F5)
+FAR_S   = 768                   ; a wall at a scale under this is drawn flat (F5), to begin with
 .endif
 MAXW    = 448                   ; piece records a frame: the walls',
 MAXS    = 255                   ; the sprites'
@@ -300,6 +302,12 @@ main:
         lda #1                          ; the narrow window to begin with (F3 changes it)
         sta narrow
         sta farflat
+        lda #<FAR_S
+        sta fars
+        lda #>FAR_S
+        sta fars + 1
+        lda #0
+        sta sprfull
         jsr game_init
 .ifndef DUME_BENCH
         lda #$FE                        ; the benchmark only with F7 held
@@ -3479,9 +3487,9 @@ column:
         lda farflat
         beq @near
         lda Sacc + 2
-        cmp #<FAR_S
+        cmp fars
         lda Sacc + 3
-        sbc #>FAR_S
+        sbc fars + 1
         bcs @near
         inc far
         bne @rows
@@ -5934,6 +5942,8 @@ vsec:     .res 1
 cellv:    .res 1
 narrow:   .res 1                ; 1: the narrow window
 farflat:  .res 1                ; 1: far walls are drawn flat
+fars:     .res 2                ; under this scale (+ and - change it)
+sprfull:  .res 1                ; 1: monsters in every column in low detail too (X)
 far:      .res 1                ; this column is a far wall's
 wx0:      .res 1                ; the window's first column and its width
 wxw:      .res 1

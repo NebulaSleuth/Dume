@@ -115,7 +115,23 @@ keys:   lda kdown
         lda kdown
         ora #K_RIGHT
         sta kdown
-:       lda #$FF                        ; no column: the joystick reads clean
+:       lda t0                          ; the test keys: + and - (column 5), X (column 2)
+        and #$09
+        sta t1
+        lda #$FB
+        sta $DC00
+        lda $DC01
+        bmi :+
+        lda t1
+        ora #$80
+        sta t1
+:       lda ktest
+        eor #$FF
+        and t1
+        sta ktedge
+        lda t1
+        sta ktest
+        lda #$FF                        ; no column: the joystick reads clean
         sta $DC00
         lda kprev
         eor #$FF
@@ -146,6 +162,7 @@ game_init:
         sta gatk
         sta kf3
         sta kf5
+        sta ktest
         sta dcnt
 .ifdef DUME_LOW                         ; (builds that stay in low or in high detail: to time
         lda #2                          ; and to look at them; VICE at 1 MHz is always "slow")
@@ -341,6 +358,62 @@ game_tick:
 ; 12 or so, which does not send it back.  (At 12 a second it switched in the
 ; first room, which looked worse and was fast enough.)
 detail_tick:
+        lda ktedge                      ; X: monsters in full detail always, or as the walls
+        bpl :+
+        lda sprfull
+        eor #1
+        sta sprfull
+        tax
+        lda smsg_lo,x
+        ldy smsg_hi,x
+        jsr message
+:       lda ktedge                      ; + and -: where far walls go flat
+        and #$09
+        beq @nofar
+        and #1
+        beq @fminus
+        sec                             ; +: textured further out
+        lda fars
+        sbc #128
+        sta fars
+        lda fars + 1
+        sbc #0
+        bcs :+
+        lda #0
+        sta fars
+:       sta fars + 1
+        jmp @fshow
+@fminus:
+        lda fars + 1
+        cmp #>3072
+        bcs @fshow
+        clc
+        lda fars
+        adc #128
+        sta fars
+        bcc @fshow
+        inc fars + 1
+@fshow: lda fars + 1                    ; in rows of a 128-unit wall: the scale / 32
+        sta t1
+        lda fars
+        ldx #5
+:       lsr t1
+        ror a
+        dex
+        bne :-
+        ldx #$30
+:       cmp #10
+        bcc :+
+        sbc #10
+        inx
+        bne :-
+:       ora #$30
+        sta rmsg_n + 1
+        stx rmsg_n
+        lda #<rmsg
+        ldy #>rmsg
+        jsr message
+@nofar:
         lda kf3                         ; F3: the window, narrow or full
         and #2
         beq :+
@@ -422,6 +495,12 @@ fmsg_flat:   .byte "FAR WALLS: FLAT", 0
 wmsg_full:   .byte "WINDOW: FULL", 0
 wmsg_narrow: .byte "WINDOW: NARROW", 0
 .endif
+smsg_lo: .byte <smsg_wall, <smsg_full
+smsg_hi: .byte >smsg_wall, >smsg_full
+smsg_wall: .byte "MONSTERS: DETAIL AS THE WALLS", 0
+smsg_full: .byte "MONSTERS: FULL DETAIL", 0
+rmsg:    .byte "WALLS FLAT WHEN UNDER "
+rmsg_n:  .byte "00 ROWS HIGH", 0
 dmsg_lo: .byte <dmsg_auto, <dmsg_high, <dmsg_low
 dmsg_hi: .byte >dmsg_auto, >dmsg_high, >dmsg_low
 .ifndef DUME_PROF
@@ -1125,6 +1204,8 @@ msgt:     .res 1
 detail:   .res 1                ; 0 automatic, 1 high, 2 low
 kf3:      .res 1                ; F3: bit 0 held, bit 1 newly pressed
 kf5:      .res 1                ; F5 the same
+ktest:    .res 1                ; the test keys held: 1 +, 8 -, $80 X
+ktedge:   .res 1                ; and newly pressed
 dcnt:     .res 1                ; frames in a row that say "change"
 gt_fr:    .res 1                ; the clock: frames, seconds, minutes
 gt_sec:   .res 1

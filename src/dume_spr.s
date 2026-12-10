@@ -143,6 +143,14 @@ spr_thing:
         ldy thi
         lda th_frame,y
         sta sp_frame
+        ldx lowd                        ; its detail: the walls', or full for a monster (X)
+        lda th_kind,y
+        cmp #TK_TROOPER
+        bcc :+
+        lda sprfull
+        beq :+
+        ldx #0
+:       stx sp_low
         lda th_kind,y
         cmp #TK_TROOPER
         bcc @fetch
@@ -608,7 +616,7 @@ spr_cols:
         lda sp_u + 1
         cmp sfr + SF_W
         bcs @done
-        lda lowd                        ; low detail: the even columns, two wide
+        lda sp_low                      ; low detail: the even columns, two wide
         beq :+
         txa
         lsr
@@ -753,7 +761,9 @@ spr_emit:
         iny
         sta (sprp),y
         iny
-        lda pwid
+        clc
+        lda sp_low
+        adc #1
         sta (sprp),y                    ; width
         iny
         lda #0
@@ -793,6 +803,8 @@ spr_emit:
 ; (left and top are the frame's offsets halved).
 spr_screen:
         sty t6
+        ldx lowd
+        stx sp_low
         jsr spr_fetch
         lda #0
         jsr spr_shade
@@ -873,6 +885,7 @@ sp_du:    .res 2
 sp_tt:    .res 2
 sp_istep: .res 2
 sp_idx:   .res 1
+sp_low:   .res 1                ; 1: this sprite in the even columns, two wide
 sp_drawn: .res 1                ; bit 0: a column was drawn; bit 7: in the middle
 nsp:      .res 2                ; sprite records this frame
 .code
