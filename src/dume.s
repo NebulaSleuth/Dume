@@ -33,6 +33,8 @@
 ; three weapons and a status bar on the VIC-II's text screen under a
 ; 160x168 view.  The BSP nodes are fetched from XRAM like the subsectors,
 ; which leaves C64 RAM for all that.
+; The WAD's sound effects play through the SID's volume register, one at a
+; time (snd_play).
 ;
 ; Controls (joystick in port 2, and the keyboard):
 ;   up, down        walk
@@ -47,7 +49,7 @@
 ;   + and -         test: the frame rate at which automatic detail goes low (walls two columns wide):
 ;                   + keeps high detail down to a lower rate, - goes low sooner
 ;   X               test: monsters in full detail when the walls are in low (it starts so), or as the walls
-;   F7 at start     the benchmark first (or always, built with DUME_BENCH)
+;   (the benchmark is a build of its own: DUME_BENCH)
 ;
 ; Dume stops with instructions and goes back to BASIC where it cannot run:
 ; no REU of 16 MB, its data not in the REU, or a 6502 at 1 MHz (it counts
@@ -274,9 +276,9 @@ spsp    = $E3
 main:
         lda #$35                        ; RAM under BASIC and KERNAL, I/O on
         sta $01
-        lda #<nmi
+        lda #<snd_nmi
         sta $FFFA
-        lda #>nmi
+        lda #>snd_nmi
         sta $FFFB
         lda VICX_CAP_BLIT               ; scaled copy and lists in VRAM?
         and #VICX_BLIT_SCALED | VICX_BLIT_LIST
@@ -315,20 +317,111 @@ main:
         lda #FAR_START                  ; far walls textured (F5 makes them flat)
         sta farflat
         jsr game_init
-.ifndef DUME_BENCH
-        lda #$FE                        ; the benchmark only with F7 held
-        sta $DC00
-        lda $DC01
-        ldx #$FF
-        stx $DC00
-        and #$08
-        bne :+
-.endif
+.ifdef DUME_BENCH                       ; (the benchmark is a build of its own: no room for both)
         jsr bench
         jsr to_start
-:       jmp play
+.endif
+        jmp play
 
-nmi:    rti
+; --- sounds ----------------------------------------------------------------------
+; The WAD's sound effects, one at a time: 8000 values a second for the SID's
+; volume register, straight from XRAM.  A CIA 2 timer NMI maps the sound's
+; 8 KB page at $4000 (window 0) for the one read, so the handler itself must
+; not be there; the program under the window is untouched.  A sound gives
+; way to one of its priority or above.  (A profiling or benchmark build has
+; no room, and no use for them.)
+.if .defined(DUME_PROF) .or .defined(DUME_BENCH)
+snd_nmi: rti
+snd_play: rts
+.else
+snd_nmi:
+        pha
+        lda $01                         ; (the I/O may be switched out: sprite records)
+        pha
+        lda #$35
+        sta $01
+        lda snd_on                      ; (the RESTORE key gets here too)
+        beq snd_done
+        lda #VICX_SLOT_4000 | VICX_SLOT_ON
+        sta VICX_W0_SLOT
+snd_rd: lda $4000                       ; (the address moves on)
+        sta $D418
+        lda #0
+        sta VICX_W0_SLOT
+        inc snd_rd + 1
+        bne snd_cnt
+        inc snd_rd + 2
+        lda snd_rd + 2
+        cmp #$60
+        bne snd_cnt
+        lda #$40                        ; the next page
+        sta snd_rd + 2
+        inc snd_pg
+        bne :+
+        inc snd_pg + 1
+:       lda snd_pg
+        sta VICX_W0_PAGEL
+        lda snd_pg + 1
+        sta VICX_W0_PAGEH
+snd_cnt:
+        inc snd_left
+        bne snd_done
+        inc snd_left + 1
+        bne snd_done
+        lda #$7F                        ; the end: no more NMIs
+        sta $DD0D
+        lda #0
+        sta snd_on
+snd_done:
+        lda $DD0D
+        pla
+        sta $01
+        pla
+        rti
+.assert * < $4000, error, "the sound NMI must be below its window"
+
+; Start sound A, unless one of a higher priority is playing.  X and Y are kept.
+snd_play:
+        stx snd_x
+        tax
+        lda sndok
+        beq @out
+        lda snd_on
+        beq @go
+        lda snd_pr,x
+        cmp snd_cur
+        bcc @out
+@go:    lda #$7F
+        sta $DD0D
+        lda #0
+        sta $DD0E
+        lda $DD0D
+        lda snd_pr,x
+        sta snd_cur
+        lda snd_pl,x
+        sta snd_pg
+        sta VICX_W0_PAGEL
+        lda snd_ph,x
+        sta snd_pg + 1
+        sta VICX_W0_PAGEH
+        lda #0
+        sta snd_rd + 1
+        lda #$40
+        sta snd_rd + 2
+        lda snd_nl,x
+        sta snd_left
+        lda snd_nh,x
+        sta snd_left + 1
+        lda #1
+        sta snd_on
+        lda #$81                        ; timer A underflow: NMI
+        sta $DD0D
+        lda #$11                        ; start, continuous, load the latch
+        sta $DD0E
+@out:   ldx snd_x
+        rts
+        SND_TABLES
+.endif
 
 ; --- profiling (a build with -D DUME_PROF) ---------------------------------------
 ; PS n / PE n time a section with CIA 1 timer A into PROF + 4 n (32 bits);
@@ -429,6 +522,22 @@ prof_n: .byte 0
 ; cache's first half is (ONCE in dume.cfg), which is empty until the first frame.
 .segment "ONCE"
 once:
+.if .not (.defined(DUME_PROF) .or .defined(DUME_BENCH))
+        lda #$7F                        ; the sounds: no NMIs yet; the timer at 8000 a second
+        sta $DD0D
+        lda #0
+        sta $DD0E
+        sta snd_on
+        sta $DD05
+        ldx #123                        ; (985248 / 8000)
+        lda $02A6                       ; the KERNAL's PAL flag
+        bne :+
+        ldx #128                        ; (1022727 / 8000)
+:       stx $DD04
+        lda VICX_CAP_FEAT               ; and only where VIC-X has the windows
+        and #VICX_FEAT_WINDOWS
+        sta sndok
+.endif
 .if .not(.defined(DUME_SLOW) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
         ; fast enough?  The turbo on if the machine gives it, then count how
         ; often a short loop runs in one of VIC-X's frames: about 1400 times
@@ -5095,6 +5204,7 @@ R_MERGED = 48
 R_BBOX   = 52
 R_SIZE   = 56
 
+.ifdef DUME_BENCH
 bench:
 .ifdef DUME_PROF
         ldx #0
@@ -5212,6 +5322,8 @@ path_at:
         sta vsec
 :       rts
 
+.endif
+
 ; vfacc += VIC-X frames since the last call
 vf_count:
         lda VICX_FRAME
@@ -5226,6 +5338,7 @@ vf_count:
         inc vfacc + 1
 :       rts
 
+.ifdef DUME_BENCH
 ; t5:t4 = table (A:Y, 16-bit words) [X] + ([X+1] - [X]) * t0 / 16
 path_lerp:
         sta t6
@@ -5290,6 +5403,8 @@ path_lerp:
         sta t5
         ldx pleg
         rts
+
+.endif
 
 zero_stats:
         lda #0
@@ -5912,9 +6027,11 @@ cell_at:
 .rodata
 ; the camera path (E1M1): through the first room and out into the next,
 ; turning, then up to a curved wall; PATHN / 16 legs of 16 frames
+.ifdef DUME_BENCH
 path_x: .word (-416) & $FFFF, (-100) & $FFFF, 300, 600, 700
 path_y: .word 256, 256, 256, 300, 350
 path_a: .word 0, 0, 3641, 10923, 21845
+.endif
 
 ; --- variables ------------------------------------------------------------------
 .bss
@@ -5962,6 +6079,12 @@ fl_x:     .res 1                ; flush: X and Y kept, the records drawn early t
 fl_y:     .res 1
 fl_nf:    .res 2
 fl_np:    .res 2
+sndok:    .res 1                ; not 0: sounds can play
+snd_on:   .res 1                ; one is playing
+snd_cur:  .res 1                ; its priority
+snd_pg:   .res 2                ; its page of XRAM
+snd_left: .res 2                ; minus the samples left
+snd_x:    .res 1
 vc_i:     .res 1                ; the vertex cache's place in use
 pleg:     .res 1
 mvs:      .res 3

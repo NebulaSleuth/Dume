@@ -114,7 +114,9 @@ pick:   ldx th_kind,y
         bcc :+
 @max:   lda pk_max - 1,x
 :       sta pstat,y
-@take:  ldy thi
+@take:  lda #SND_ITEM
+        jsr snd_play
+        ldy thi
         jsr th_unlink
         ldy thi
         lda #TK_NONE
@@ -125,8 +127,13 @@ pick:   ldx th_kind,y
         sta $D020
 @out:   rts
 
+.ifdef DUME_PROF
+msg_key:
+msg_shot: .byte 0
+.else
 msg_key:  .byte "YOU HAVE THE BLUE KEY", 0
 msg_shot: .byte "YOU HAVE THE SHOTGUN", 0
+.endif
 
 ; --- the weapon in hand ----------------------------------------------------------------
 ; a firing sequence: wtime runs down from the first entry; each entry is the
@@ -195,6 +202,8 @@ weapon_tick:
 @fall:  stx weapon
         rts
 :       dec bullets - 1,x
+        lda wsnd - 1,x
+        jsr snd_play
         jsr noise
 @go:    ldx weapon
         lda wseq_lo,x
@@ -213,6 +222,8 @@ weapon_tick:
         lda aim_S + 1                   ; the fist: within 64 units
         cmp #$28
         bcc @out
+        lda #SND_PUNCH
+        jsr snd_play
 :       jsr rnd
         and wdmg_and,x
         clc
@@ -287,8 +298,13 @@ mon_hurt:
         sta th_frame,y
         lda #10
         sta th_tm,y
+        lda #SND_POPAIN
+        jsr snd_play
 @out:   rts
-@die:   lda #MO_DYING
+@die:   ldx th_kind,y
+        lda dsnd - TK_TROOPER,x
+        jsr snd_play
+        lda #MO_DYING
         sta th_st,y
         lda #M_DEATH
         sta th_frame,y
@@ -319,10 +335,14 @@ player_hurt:
         sbc t0
         beq @dead
         bcs :+
-@dead:  lda #2
+@dead:  lda #SND_PLDETH
+        jsr snd_play
+        lda #2
         sta gstate
         lda #0
 :       sta health
+        lda #SND_PLPAIN
+        jsr snd_play
         lda #6                          ; the border red for a moment
         sta flasht
         lda #2
@@ -375,6 +395,9 @@ mon_tick:
         sta th_st,y
         lda #60                         ; a second before its first attack
         sta th_tm,y
+        ldx th_kind,y
+        lda ssnd - TK_TROOPER,x
+        jsr snd_play
 @out:   rts
 :       cmp #MO_DYING
         bcc :+
@@ -487,6 +510,11 @@ mon_tick:
 @walk:  jmp mon_walk
 
 ; Monster thi strikes: by its kind.
+; the monsters' sounds (trooper, sergeant, imp, demon) and the weapons' (pistol, shotgun)
+ssnd:   .byte SND_POSIT, SND_POSIT, SND_BGSIT, SND_SGTSIT
+dsnd:   .byte SND_PODTH, SND_PODTH, SND_BGDTH, SND_SGTDTH
+asnd:   .byte SND_PISTOL, SND_SHOTGN, SND_CLAW, SND_SGTATK
+wsnd:   .byte SND_PISTOL, SND_SHOTGN
 mon_strike:
         ldx th_kind,y
         cpx #TK_IMP
@@ -500,6 +528,8 @@ mon_strike:
         bcc @out
         ldy thi
         ldx th_kind,y
+        lda asnd - TK_TROOPER,x
+        jsr snd_play
         jsr rnd                         ; claws 3-10, a demon's bite 4-18
         and #7
         cpx #TK_IMP
@@ -513,9 +543,13 @@ mon_strike:
         bne @out
         bit mvis                        ; a fireball: only at what it sees
         bpl @out
+        lda #SND_FIRSHT
+        jsr snd_play
         jmp ball_new
 @shoot: bit mvis                        ; a shot: only at what it sees, and not every one hits
         bpl @out
+        lda asnd - TK_TROOPER,x
+        jsr snd_play
         jsr rnd                         ; half of them: 3-10, a sergeant's 6-13
         bmi @out
         jsr rnd

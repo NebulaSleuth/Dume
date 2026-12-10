@@ -492,10 +492,17 @@ wmsg_narrow: .byte "WINDOW: NARROW", 0
 .endif
 smsg_lo: .byte <smsg_wall, <smsg_full
 smsg_hi: .byte >smsg_wall, >smsg_full
+.ifdef DUME_PROF
+smsg_wall:
+smsg_full:
+rmsg:
+rmsg_n:  .byte 0, 0, 0
+.else
 smsg_wall: .byte "MONSTERS: DETAIL AS THE WALLS", 0
 smsg_full: .byte "MONSTERS: FULL DETAIL", 0
 rmsg:    .byte "LOW DETAIL UNDER "
 rmsg_n:  .byte "00 FRAMES A SECOND", 0
+.endif
 dmsg_lo: .byte <dmsg_auto, <dmsg_high, <dmsg_low
 dmsg_hi: .byte >dmsg_auto, >dmsg_high, >dmsg_low
 .ifndef DUME_PROF
@@ -548,6 +555,8 @@ activate:
         lda pkeys
         and #1
         bne :+
+        lda #SND_NOWAY
+        jsr snd_play
         lda #<msg_blue
         ldy #>msg_blue
         jmp message
@@ -560,6 +569,8 @@ activate:
         and #7
         cmp #LN_EXIT
         bne :+
+        lda #SND_SWITCH
+        jsr snd_play
         lda #1
         sta gstate
         rts
@@ -591,6 +602,14 @@ activate:
 @rest:  ldx mv_st,y                     ; only from rest
         bne @out
 @set:   sta mv_st,y
+        lda t0                          ; a door's sound, or a lift's
+        and #7
+        cmp #LN_DOOR
+        beq :+
+        lda #SND_LIFT
+        .byte $2C
+:       lda #SND_DOROPN
+        jsr snd_play
 @out:   rts
 
 msg_blue: .byte "YOU NEED A BLUE KEY", 0
