@@ -57,6 +57,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wad as wadlib  # noqa: E402
+import dume_zones as dz  # noqa: E402
 
 RAM_C64 = 0x9800                 # where the RAM image goes in C64 RAM
 RAM_END = 0xC000                 # first byte after the image's room ($9800-$BFFF)
@@ -235,10 +236,10 @@ def locate(m, x, y):
 
 def grid(m, ox, oy, sh, gw, gh):
     cell = 1 << sh
-    g = bytearray(gw * gh)
+    g = [0] * (gw * gh)
     for gy in range(gh):
         for gx in range(gw):
-            g[gy * gw + gx] = locate(m, ox + gx * cell + cell // 2, oy + gy * cell + cell // 2) & 0xFF
+            g[gy * gw + gx] = locate(m, ox + gx * cell + cell // 2, oy + gy * cell + cell // 2)
     for ld in m.lines:
         blocking = ld.left == 0xFFFF or not (ld.flags & wadlib.ML_TWOSIDED) or (ld.flags & 1)
         if not blocking:
@@ -253,8 +254,8 @@ def grid(m, ox, oy, sh, gw, gh):
                 cx, cy = ox + gx * cell + cell // 2, oy + gy * cell + cell // 2
                 t = max(0, min(1, ((cx - a.x) * dx + (cy - a.y) * dy) / ll))
                 if math.hypot(cx - a.x - t * dx, cy - a.y - t * dy) < RADIUS:
-                    g[gy * gw + gx] = 0xFF
-    return bytes(g)
+                    g[gy * gw + gx] = 0xFFFF
+    return g
 
 
 # line specials: action (LN_*), flags, mover speed (map units a frame at 60 Hz)
@@ -487,12 +488,81 @@ def things(m, spr):
     return out, fr
 
 
+def ram_layout(tabs, nsect, ntex, nshades):
+    """{name: C64 address} of the RAM image's arrays, first fit in the two
+    rooms, and the rooms' lengths; None if they do not fit."""
+    blobs = [(n, len(b), 256) for n, b in tabs]
+    blobs += [(n, nsect, 1) for n in SECT_NAMES]
+    blobs += [(n, ntex + 1, 1) for n in TEX_NAMES]
+    blobs.append(("tx_avg", nshades * (ntex + 1), 1))   # a flat colour for each shade: far walls
+    used = [0, 0]
+    syms = {}
+    for name, size, align in sorted(blobs, key=lambda b: -b[1]):
+        for k, (lo, hi) in enumerate(ROOMS):
+            at = lo + used[k]
+            pad = (-at) % align
+            if at + pad + size <= hi:
+                used[k] += pad + size
+                syms[name] = at + pad
+                break
+        else:
+            return None
+    return syms, used
+
+
+SECT_NAMES = ("fl_lo", "fl_hi", "ce_lo", "ce_hi", "sec_light", "sec_fcol", "sec_ccol", "sec_flags")
+TEX_NAMES = ("tx_a0", "tx_a1", "tx_a2", "tx_s0", "tx_s1", "tx_s2", "tx_l0", "tx_l1", "tx_wmask", "tx_H0", "tx_H1")
+ROOMS = ((RAM_C64, RAM_END), (RAM_HI, RAM_HI_END))
+GAME_ROOM = RAM_GAME_END - RAM_GAME
+LIMITS = (254, 240, 224, 208, 192, 176, 160, 144, 128, 112, 96, 80, 64)
+DROPS = 32                       # level things for what dead monsters drop
+THREC = 16                       # a level thing: x, y, kind, frame, angle, health, state, timer, moved
+ZREC = 32                        # a zone's entry in the zone table
+NZMAX = 48
+OVL_X = 0xFD0000                 # the program's overlay (dume.s), copied there at start
+PRG_X = 0xFE0000                 # the program itself (build.py), for the level chain
+DATA_END = OVL_X
+
+
+def next_map(name):
+    """the map the exit leads to (the secret exits are not done): None after E4M8"""
+    e, k = int(name[1]), int(name[3])
+    if k == 9:
+        return f"E{e}M{ {1: 4, 2: 6, 3: 7, 4: 3}[e] }"
+    if k == 8:
+        return f"E{e + 1}M1" if e < 4 else None
+    return f"E{e}M{k + 1}"
+
+
+def reu_name(name):
+    """the REU image of a map on the Ultimate's USB stick (build.py)"""
+    return "dume.reu" if name == "E1M1" else f"dume-{name.lower()}.reu"
+
+
+def zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex):
+    """per zone: loaded sectors (sorted), textures (at most), movers, game lines, things at the start"""
+    out = []
+    for z in zones:
+        ld = z["loaded"]
+        lines = [i for i, g in enumerate(glines) if line_secs[g["line"]] & ld]
+        mvs = sorted({k for k, mv in enumerate(movers) if mv["sector"] in ld}
+                     | {glines[i]["mover"] for i in lines if glines[i]["mover"] != 0xFF})
+        tex = set()
+        for s in ld:
+            tex |= sect_tex[s]
+        out.append(dict(loaded=sorted(ld), home=z["home"], tex=tex, movers=mvs, lines=lines,
+                        things=sum(1 for s in thing_secs if s in ld)))
+    return out
+
+
 def convert(wadpath, mapname, budget):
     w = wadlib.Wad(wadpath)
     m = w.map(mapname)
     pal = w.palette()
     cmaps = w.colormaps()
     flats = {}
+    ns = len(m.sectors)
+    report = []
 
     # sectors: colours from the average of each flat, lit like the sector
     def flat_colour(name, light, ceiling):
@@ -507,7 +577,6 @@ def convert(wadpath, mapname, budget):
 
     # textures used, and how far each wall needs a texture's column to run
     names = sorted({t for s in m.sides for t in (s.upper, s.lower, s.middle) if t != "-"})
-    tid = {n: i + 1 for i, n in enumerate(names)}
     tsize = {n: w.texture_size(n) for n in names}
     need = {n: tsize[n][1] for n in names}         # texels a column must hold (full res)
     sky = [s.ceilpic == "F_SKY1" for s in m.sectors]
@@ -525,6 +594,7 @@ def convert(wadpath, mapname, budget):
 
     movers, glines = specials(m)
     mv_of = {mv["sector"]: mv for mv in movers}
+    unknown = sorted({ld.special for ld in m.lines if ld.special and ld.special not in SPECIALS})
 
     def states(si):
         """the (floor, ceiling) pairs sector si can have: as in the WAD, and
@@ -536,7 +606,8 @@ def convert(wadpath, mapname, budget):
             out.append((mv["act"], sec.ceil) if mv["floor"] else (sec.floor, mv["act"]))
         return out
 
-    segs_out = []
+    # --- the segs, as the whole map has them ----------------------------------
+    segs = []
     for sg in m.segs:
         ld = m.lines[sg.line]
         side = m.sides[ld.right if sg.side == 0 else ld.left]
@@ -574,49 +645,204 @@ def convert(wadpath, mapname, budget):
         if other is not None:
             up = up if keep_up else "-"
             lo = lo if keep_lo else "-"
-        fs = m.sectors[side.sector]
-        bs = m.sectors[other.sector] if other else None
         v1, v2 = m.vertices[sg.v1], m.vertices[sg.v2]
         length = round(math.hypot(v2.x - v1.x, v2.y - v1.y))
         contrast = 0x40 if v1.y == v2.y else 0x80 if v1.x == v2.x else 0   # -1 / +1 light
         flags = ((1 if ld.flags & wadlib.ML_DONTPEGBOTTOM else 0) | (2 if ld.flags & wadlib.ML_DONTPEGTOP else 0)
-                 | (4 if bs is not None else 0) | (8 if dynamic else 0) | contrast)
+                 | (4 if other is not None else 0) | (8 if dynamic else 0) | contrast)
         assert all(0 <= t < 256 for t in tt)
-        rec = struct.pack("<hhhhhHBBBBBBBBBBH", v1.x, v1.y, v2.x, v2.y,
-                          (sg.offset + side.xoff), length,
-                          side.sector, other.sector if bs is not None else 0xFF,
-                          tid.get(mid, 0), tid.get(up, 0), tid.get(lo, 0), flags,
-                          tt[0], tt[1], tt[2], side.yoff & 255, sg.line)
-        assert len(rec) == SEGREC
-        segs_out.append(rec)
+        segs.append(dict(v=(v1.x, v1.y, v2.x, v2.y), u=sg.offset + side.xoff, length=length, front=side.sector,
+                         back=bsec, tex=[mid, up, lo], flags=flags, tt=tt, yoff=side.yoff, line=sg.line,
+                         side=side, dynamic=dynamic, pegb=bool(ld.flags & wadlib.ML_DONTPEGBOTTOM)))
+    plain = {}
+
+    def plain_wall(i):
+        """seg i as a one-sided wall: its back sector is not loaded"""
+        if i not in plain:
+            sg = segs[i]
+            side = sg["side"]
+            tex = next((t for t in (side.upper, side.lower, side.middle) if t != "-"), names[0])
+            fs = m.sectors[sg["front"]]
+            ref = fs.floor + tsize[tex][1] if sg["pegb"] else fs.ceil
+            t0 = use(tex, ref, fs.ceil, fs.ceil - fs.floor, side.yoff, sg["dynamic"])
+            plain[i] = (tex, t0)
+        return plain[i]
+
+    # --- zones ----------------------------------------------------------------
+    ss_sec = []
+    for ss in m.subsectors:
+        first = m.segs[ss.first]
+        ld = m.lines[first.line]
+        ss_sec.append(m.sides[ld.right if first.side == 0 else ld.left].sector)
+    sees = dz.reject(w, mapname, ns)
+    start = next(t for t in m.things if t.type == 1)
+    s0 = locate(m, start.x, start.y)
+    line_secs = [{m.sides[s].sector for s in (ld.right, ld.left) if s != 0xFFFF} for ld in m.lines]
+    sect_tex = [set() for _ in range(ns)]
+    for s in m.sides:
+        sect_tex[s.sector] |= {t for t in (s.upper, s.lower, s.middle) if t != "-"}
+    spr_lumps = w.between(["S_START", "SS_START"], ["S_END", "SS_END"])
+    spots = [t for t in m.things if t.flags & 2 and not t.flags & 16
+             and (t.type in MONSTERS or (t.type in ITEMS and ITEMS[t.type][1] in spr_lumps))]
+    thing_secs = [ss_sec[locate_ss(m, t.x, t.y)] for t in spots]
+    left_out = sorted({t.type for t in m.things if t.flags & 2 and not t.flags & 16
+                       and t.type not in MONSTERS and t.type not in ITEMS and t.type not in (1, 2, 3, 4, 11)})
+    tabs = tables()
+    tabs.append(("lighttab", bytes(1024)))         # (its size; filled in below)
+    why = None
+    for limit in LIMITS:
+        zones, primary, too_big = dz.cut(m, sees, s0, limit)
+        st = zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex)
+        nsect = max(len(z["loaded"]) for z in st) + 1           # and a sector for movers not loaded
+        ntex = max(len(z["tex"]) for z in st)
+        nmv = max(1, max(len(z["movers"]) for z in st))
+        nln = max(1, max(len(z["lines"]) for z in st))
+        nth = max(z["things"] for z in st)
+        game = nmv * 7 + nln * 10 + (nth + SPARE_THINGS) * 13
+        if len(zones) > NZMAX:
+            why = f"{len(zones)} zones (at most {NZMAX})"
+        elif nth + SPARE_THINGS > 255:
+            why = f"{nth} things in a zone (at most {255 - SPARE_THINGS})"
+        elif game > GAME_ROOM:
+            why = f"the game's tables take {game} bytes (room for {GAME_ROOM})"
+        elif ram_layout(tabs, nsect, ntex, 8) is None:
+            why = f"{nsect - 1} sectors and {ntex} textures do not fit the RAM image"
+        elif max(len(z["movers"]) for z in st) > 255 or max(len(z["lines"]) for z in st) > 255:
+            why = "more than 255 movers or game lines in a zone"
+        else:
+            why = None
+            break
+    if why:
+        raise SystemExit(f"{mapname}: {why}, even in zones of {LIMITS[-1]} sectors")
+    if too_big:
+        report.append(f"sectors that see more than {limit} and are home nowhere: {too_big}")
+    zstart = primary[s0]
+    assert zstart >= 0, f"{mapname}: the start's sector {s0} has no zone"
+    nz = len(zones)
+    scratch = nsect - 1
+
+    # --- each zone's segs, subsectors, nodes and grid -------------------------
+    # (before the textures: a wall turned one-sided can make a column longer)
+    xs = [v.x for v in m.vertices]
+    ys = [v.y for v in m.vertices]
+    origin = (min(xs) & ~15, min(ys) & ~15)
+    shift = 4
+    while ((max(max(xs) - origin[0], max(ys) - origin[1]) + (1 << shift)) >> shift) > 255:
+        shift += 1
+    gox, goy = min(xs) & ~15, min(ys) & ~15
+    gsh = 4
+    while (max(xs) - gox) >> gsh >= 256:
+        gsh += 1
+    gw, gh = 256, ((max(ys) - goy) >> gsh) + 1
+    lgrid = grid(m, gox, goy, gsh, gw, gh)
+    zdata = []
+    for zi, z in enumerate(st):
+        local = {s: i for i, s in enumerate(z["loaded"])}
+        zss = [k for k in range(len(m.subsectors)) if ss_sec[k] in local]
+        recs = {}
+        ztex = set()
+        for k in zss:
+            ss = m.subsectors[k]
+            for i in range(ss.first, ss.first + ss.count):
+                sg = segs[i]
+                if sg["back"] is not None and sg["back"] not in local:
+                    tex, t0 = plain_wall(i)
+                    recs[i] = dict(back=0xFF, tex=[tex, "-", "-"], tt=[t0, 0, 0], flags=sg["flags"] & ~4)
+                else:
+                    recs[i] = dict(back=0xFF if sg["back"] is None else local[sg["back"]], tex=sg["tex"],
+                                   tt=sg["tt"], flags=sg["flags"])
+                ztex |= {t for t in recs[i]["tex"] if t != "-"}
+        tid = {n: k + 1 for k, n in enumerate(sorted(ztex))}
+        block = bytearray()
+        ss_addr = {}
+        for k in zss:
+            ss = m.subsectors[k]
+            while len(block) % 8:
+                block.append(0)
+            ss_addr[k] = len(block)
+            block += bytes([local[ss_sec[k]], 0])
+            for i in range(ss.first, ss.first + ss.count):
+                sg, r = segs[i], recs[i]
+                block += struct.pack("<hhhhhHBBBBBBBBBBH", *sg["v"], sg["u"], sg["length"],
+                                     local[sg["front"]], r["back"], tid.get(r["tex"][0], 0),
+                                     tid.get(r["tex"][1], 0), tid.get(r["tex"][2], 0), r["flags"],
+                                     r["tt"][0], r["tt"][1], r["tt"][2], sg["yoff"] & 255, sg["line"])
+        # the BSP without the subtrees that hold no subsector of the zone
+        keep = {}
+
+        def prune(c):
+            if c & wadlib.NF_SUBSECTOR:
+                return c if (c & 0x7FFF) in ss_addr else None
+            if c in keep:
+                return keep[c]
+            nd = m.nodes[c]
+            r, l = prune(nd.right), prune(nd.left)
+            keep[c] = c if (r is not None and l is not None) else (r if l is None else l)
+            return keep[c]
+        root = prune(len(m.nodes) - 1)
+        assert root is not None and not root & wadlib.NF_SUBSECTOR, f"zone {zi}: no node left"
+        order = []
+
+        def visit(c):
+            if c & wadlib.NF_SUBSECTOR or c in order:
+                return
+            order.append(c)
+            nd = m.nodes[c]
+            visit(keep[nd.right] if not nd.right & wadlib.NF_SUBSECTOR else nd.right)
+            visit(keep[nd.left] if not nd.left & wadlib.NF_SUBSECTOR else nd.left)
+        visit(root)
+        while len(block) % 8:
+            block.append(0)
+        node_at = {c: len(block) + i * NODESTEP for i, c in enumerate(order)}
+        for c in order:
+            nd = m.nodes[c]
+            ch, cnt = [], []
+            for c2 in (nd.right, nd.left):
+                if c2 & wadlib.NF_SUBSECTOR:
+                    k = c2 & 0x7FFF
+                    ch.append(ss_addr[k] >> 3)
+                    cnt.append(m.subsectors[k].count)
+                else:
+                    t = keep[c2]
+                    if t & wadlib.NF_SUBSECTOR:
+                        ch.append(ss_addr[t & 0x7FFF] >> 3)
+                        cnt.append(m.subsectors[t & 0x7FFF].count)
+                    else:
+                        ch.append(node_at[t] >> 3)
+                        cnt.append(0)
+            block += node_record(nd, ch, cnt, origin, shift) + bytes(NODESTEP - NODEREC)
+        assert len(block) < 8 * 65536, f"zone {zi}: subsector and node records past 512 KB"
+        g = bytes(0xFF if v == 0xFFFF or v not in local else local[v] for v in lgrid)
+        zdata.append(dict(local=local, tid=tid, block=bytes(block), root=node_at[root] >> 3, grid=g,
+                          ss_addr=ss_addr, nnodes=len(order), nss=len(zss)))
+    ntex = max(len(zd["tid"]) for zd in zdata)
 
     # --- texture data: column by column -------------------------------------
-    def shaded(levels):
-        out = {}
-        for n in names:
-            W, H = tsize[n]
-            _, _, rows = w.texture(n)
-            w2, h2 = W, H                           # (the names are from when these were halved)
-            collen = need[n] + 1
-            cols = []
-            for x in range(w2):
-                col = [rows[y][x] for y in range(h2)]
-                col = [c if c is not None else 0 for c in col]
-                cols.append([col[y % h2] for y in range(collen)])
-            out[n] = (w2, h2, collen, cols)
-        return out
-
-    base = shaded(None)
+    base = {}
+    for n in names:
+        W, H = tsize[n]
+        _, _, rows = w.texture(n)
+        collen = need[n] + 1
+        cols = []
+        for x in range(W):
+            col = [rows[y][x] for y in range(H)]
+            col = [c if c is not None else 0 for c in col]
+            cols.append([col[y % H] for y in range(collen)])
+        base[n] = (W, H, collen, cols)
     one = sum(w2 * collen for (w2, h2, collen, cols) in base.values())
-
-    # palette entries no texture uses, for the scaled copy's transparent value
     used = set()
     for (_, _, _, cols) in base.values():
         for c in cols:
             used.update(c)
 
-    # how many shades fit the budget
-    fixed = 1024 + 32768 + len(segs_out) * SEGREC + len(m.subsectors) * 8
+    # --- how many shades fit the budget ---------------------------------------
+    lay8 = ram_layout(tabs, nsect, ntex, 8)
+    ram_len = sum(lay8[1])
+    lvn = len(spots) + DROPS
+    lvlen = lvn * THREC + len(movers) * 4 + len(glines)
+    fixed = 1024 + nz * ZREC + 2 * lvlen + 1024 + 2048
+    for zd in zdata:
+        fixed += ram_len + GAME_ROOM + 512 + 2 * lvn + len(zd["block"]) + len(zd["grid"]) + 1024
     nshades = max(2, min(8, (budget - fixed) // (one + SPRITE_SHADE)))
     levels = shade_levels(nshades)
     allused = set()
@@ -627,8 +853,7 @@ def convert(wadpath, mapname, budget):
         trans = free[-1]
         remap = None
     else:
-        # the rarest colour gives way to its nearest neighbour
-        counts = {}
+        counts = {}                                 # the rarest colour gives way to its nearest neighbour
         for (_, _, _, cols) in base.values():
             for c in cols:
                 for v in c:
@@ -636,87 +861,29 @@ def convert(wadpath, mapname, budget):
                         counts[cmaps[lev][v]] = counts.get(cmaps[lev][v], 0) + 1
         trans = min(counts, key=lambda k: counts[k] if k else 1 << 30)
         remap = nearest(pal, pal[trans], avoid=(trans,))
-
-    # --- C64 RAM: tables and map data, placed first-fit in two rooms -------
-    tabs = tables()
-    tabs.append(("lighttab", light_table(nshades)))
-    nsect = len(m.sectors)
-    ntex = len(names)
-    sect_names = ("fl_lo", "fl_hi", "ce_lo", "ce_hi", "sec_light", "sec_fcol", "sec_ccol", "sec_flags")
-    tex_names = ("tx_a0", "tx_a1", "tx_a2", "tx_s0", "tx_s1", "tx_s2", "tx_l0", "tx_l1",
-                 "tx_wmask", "tx_H0", "tx_H1")
-    blobs = [(n, len(b), 256) for n, b in tabs]
-    blobs += [(n, nsect, 1) for n in sect_names]
-    blobs += [(n, ntex + 1, 1) for n in tex_names]
-    blobs.append(("tx_avg", 8 * (ntex + 1), 1))     # a flat colour for each shade: far walls
-    rooms = [[RAM_C64, RAM_END, bytearray()], [RAM_HI, RAM_HI_END, bytearray()]]
-    syms = {}
-    for name, size, align in sorted(blobs, key=lambda b: -b[1]):
-        for room in rooms:
-            at = room[0] + len(room[2])
-            pad = (-at) % align
-            if at + pad + size <= room[1]:
-                room[2] += bytes(pad + size)
-                syms[name] = at + pad
-                break
-        else:
-            raise SystemExit(f"{mapname}: no room in C64 RAM for {name} ({size} bytes)")
-
-    def put(name, data):
-        for room in rooms:
-            if room[0] <= syms[name] < room[1]:
-                o = syms[name] - room[0]
-                assert len(data) <= len(room[2]) - o
-                room[2][o:o + len(data)] = data
-                return
-        raise AssertionError(name)
+    tabs[-1] = ("lighttab", light_table(nshades))
+    syms, rlen = ram_layout(tabs, nsect, ntex, nshades)
 
     # --- XRAM image -----------------------------------------------------------
     xram = bytearray()
     xram += b"".join(bytes(pal[i]) + b"\0" for i in range(256))
-    room_x = []
-    for room in rooms:
-        room_x.append(len(xram))
-        xram += bytes(len(room[2]))
-    game_x = len(xram)
-    xram += bytes(RAM_GAME_END - RAM_GAME)          # the game's tables (filled in below)
-    while len(xram) % 8:
-        xram.append(0)
-    # subsectors
-    ss_addr = []
-    for ss in m.subsectors:
-        while len(xram) % 8:
+    zt_x = len(xram)
+    xram += bytes(nz * ZREC)
+
+    def align(n):
+        while len(xram) % n:
             xram.append(0)
-        ss_addr.append(len(xram))
-        first = m.segs[ss.first]
-        ld = m.lines[first.line]
-        sec = m.sides[ld.right if first.side == 0 else ld.left].sector
-        xram += bytes([sec, 0])
-        for k in range(ss.count):
-            xram += segs_out[ss.first + k]
-        assert ss.count < 256
-    # BSP nodes: 22 bytes in 24, fetched like subsectors
-    while len(xram) % 8:
-        xram.append(0)
-    node_x = len(xram)
-    xram += bytes(len(m.nodes) * NODESTEP)
-    assert len(xram) < 8 * 65536, "subsector and node records past 512 KB"
-    # collision grid: 256 cells a row, GRID units each; a cell holds the
-    # sector its centre is in, or $FF where a wall is too close to stand
-    while len(xram) % 256:
-        xram.append(0)
-    grid_x = len(xram)
-    xs = [v.x for v in m.vertices]
-    ys = [v.y for v in m.vertices]
-    gox, goy = min(xs) & ~15, min(ys) & ~15
-    gsh = 4
-    while (max(xs) - gox) >> gsh >= 256:
-        gsh += 1
-    gw, gh = 256, ((max(ys) - goy) >> gsh) + 1
-    xram += grid(m, gox, goy, gsh, gw, gh)
+    align(256)
+    lv_x = len(xram)                                # the level's state, as play changes it
+    xram += bytes(lvlen)
+    align(256)
+    lv0_x = len(xram)                               # and as it starts
+    xram += bytes(lvlen)
+    align(256)
+    lids_x = len(xram)                              # the loaded zone's things: their level numbers
+    xram += bytes(512)
     # textures
-    while len(xram) % 256:
-        xram.append(0)
+    align(256)
     tex_info = {}
     for n in names:
         w2, h2, collen, cols = base[n]
@@ -730,43 +897,11 @@ def convert(wadpath, mapname, budget):
                 xram += col
         tex_info[n] = dict(addr=addr, stride=w2 * collen, collen=collen, wmask=w2 - 1, h2=h2, H=tsize[n][1])
         assert w2 & (w2 - 1) == 0 and w2 <= 256, f"{n}: width {tsize[n][0]} not a power of two up to 256"
-
-    # --- the game's tables: structures of arrays, in a room of their own ------
-    game = bytearray()
-
-    def gput(name, vals, word=False):
-        syms[name] = RAM_GAME + len(game)
-        game.extend(bytes(v & 255 for v in vals))
-        if word:
-            game.extend(bytes((v >> 8) & 255 for v in vals))
-
-    gput("mv_sec", [mv["sector"] for mv in movers])
-    gput("mv_kind", [MV_FLOOR if mv["floor"] else 0 for mv in movers])
-    gput("mv_speed", [mv["speed"] for mv in movers])
-    gput("mv_rest", [mv["rest"] for mv in movers], True)
-    gput("mv_act", [mv["act"] for mv in movers], True)
-    for k in ("x1", "y1", "x2", "y2"):
-        gput("ln_" + k, [g[k] for g in glines], True)
-    gput("ln_kind", [g["kind"] for g in glines])
-    gput("ln_mv", [g["mover"] for g in glines])
+    # sprite frames: the records, then the pixels
     spr = Sprites(w, cmaps, levels, pal, trans)
     thinglist, frames = things(m, spr)
-    nth = len(thinglist) + SPARE_THINGS
-    pad = [0] * SPARE_THINGS
-    gput("th_x", [t["x"] for t in thinglist] + pad, True)
-    gput("th_y", [t["y"] for t in thinglist] + pad, True)
-    gput("th_ss", [ss_addr[t["ss"]] >> 3 for t in thinglist] + pad, True)
-    gput("th_kind", [t["kind"] for t in thinglist] + pad)
-    gput("th_frame", [t["frame"] for t in thinglist] + pad)
-    gput("th_ang", [t["ang"] for t in thinglist] + pad)
-    gput("th_hp", [t["hp"] for t in thinglist] + pad)
-    for k in ("th_next", "th_st", "th_tm"):         # the game's own, cleared
-        gput(k, [0] * nth)
-    assert len(game) <= RAM_GAME_END - RAM_GAME, f"the game's tables are too big ({len(game)} bytes)"
-    xram[game_x:game_x + len(game)] = game
-    # sprite frames: the records, then the pixels
-    while len(xram) % 8:
-        xram.append(0)
+    assert len(thinglist) == len(spots)
+    align(8)
     sprtab_x = len(xram)
     assert len(spr.frames) <= 256, f"{len(spr.frames)} sprite frames"
     xram += bytes(8 * len(spr.frames))
@@ -774,96 +909,188 @@ def convert(wadpath, mapname, budget):
     xram += spr.data
     xram[sprtab_x:sprtab_x + 8 * len(spr.frames)] = spr.records(spr_x)
 
+    # the level's state: things, movers, game lines
+    lv = bytearray()
+    for t in thinglist:
+        lv += struct.pack("<hhBBBBBBB", t["x"], t["y"], t["kind"], t["frame"], t["ang"], t["hp"], 0, 0, 0)
+        lv += bytes(THREC - 11)
+    lv += bytes(DROPS * THREC)
+    lv_mv = len(lv)
+    for mv in movers:
+        lv += struct.pack("<BBh", 0, 0, mv["rest"])
+    lv_ln = len(lv)
+    lv += bytes(len(glines))
+    assert len(lv) == lvlen
+    xram[lv_x:lv_x + lvlen] = lv
+    xram[lv0_x:lv0_x + lvlen] = lv
 
-    # --- RAM contents -----------------------------------------------------------
-    for name, b in tabs:
-        put(name, b)
-    soa = {k: [] for k in sect_names}
-    skycol = None
-    for i, s in enumerate(m.sectors):
-        soa["fl_lo"].append(s.floor & 255)
-        soa["fl_hi"].append((s.floor >> 8) & 255)
-        soa["ce_lo"].append(s.ceil & 255)
-        soa["ce_hi"].append((s.ceil >> 8) & 255)
-        soa["sec_light"].append(min(15, s.light >> 4))
-        soa["sec_fcol"].append(flat_colour(s.floorpic, s.light, False))
-        cc = flat_colour(s.ceilpic, s.light, True)
-        if cc is None:
-            if skycol is None:
-                skycol = nearest(pal, (88, 96, 120))
-            cc = skycol
-        soa["sec_ccol"].append(cc)
-        soa["sec_flags"].append(1 if sky[i] else 0)
-    for k, v in soa.items():
-        put(k, bytes(v))
-    tsoa = {k: [0] for k in tex_names}
+    # the RAM image's shared part: tables and textures
+    avg = {}
     for n in names:
-        t = tex_info[n]
-        for k, v in (("tx_a", t["addr"]), ("tx_s", t["stride"])):
-            tsoa[k + "0"].append(v & 255)
-            tsoa[k + "1"].append((v >> 8) & 255)
-            tsoa[k + "2"].append((v >> 16) & 255)
-        tsoa["tx_l0"].append(t["collen"] & 255)
-        tsoa["tx_l1"].append(t["collen"] >> 8)
-        tsoa["tx_wmask"].append(t["wmask"])
-        tsoa["tx_H0"].append(t["H"] & 255)
-        tsoa["tx_H1"].append(t["H"] >> 8)
-    for k, v in tsoa.items():
-        put(k, bytes(v))
-    # the average colour of each texture in each shade, [shade][texture]
-    avg = bytearray(8 * (ntex + 1))
-    for i, n in enumerate(names):
         _, _, rows = w.texture(n)
         px = [c for r in rows for c in r if c is not None] or [0]
-        for k, lev in enumerate(levels):
+        avg[n] = []
+        for lev in levels:
             cm = cmaps[lev]
             rgb = [sum(pal[cm[c]][j] for c in px) / len(px) for j in range(3)]
-            avg[k * (ntex + 1) + 1 + i] = nearest(pal, rgb, avoid=(trans,))
-    put("tx_avg", bytes(avg))
-    xs = [v.x for v in m.vertices]
-    ys = [v.y for v in m.vertices]
-    origin = (min(xs) & ~15, min(ys) & ~15)
-    shift = 4
-    while ((max(max(xs) - origin[0], max(ys) - origin[1]) + (1 << shift)) >> shift) > 255:
-        shift += 1
-    nb = bytearray()
-    for nd in m.nodes:
-        ch, ns = [], []
-        for c in (nd.right, nd.left):
-            if c & wadlib.NF_SUBSECTOR:
-                k = c & 0x7FFF
-                ch.append(ss_addr[k] >> 3)
-                ns.append(m.subsectors[k].count)
-            else:
-                ch.append((node_x + c * NODESTEP) >> 3)
-                ns.append(0)
-        nb += node_record(nd, ch, ns, origin, shift) + bytes(NODESTEP - NODEREC)
-    xram[node_x:node_x + len(nb)] = nb
-    for room, x in zip(rooms, room_x):
-        xram[x:x + len(room[2])] = room[2]
-    ram_parts = [(x, room[0], len(room[2])) for room, x in zip(rooms, room_x)]
-    ram_parts.append((game_x, RAM_GAME, len(game)))
-    consts = dict(SPRTAB_X=sprtab_x, MAP_NTHINGS=len(thinglist), MAP_MAXTH=nth,
+            avg[n].append(nearest(pal, rgb, avoid=(trans,)))
+    sect_rows = {k: [] for k in SECT_NAMES}
+    for i, s in enumerate(m.sectors):
+        sect_rows["fl_lo"].append(s.floor & 255)
+        sect_rows["fl_hi"].append((s.floor >> 8) & 255)
+        sect_rows["ce_lo"].append(s.ceil & 255)
+        sect_rows["ce_hi"].append((s.ceil >> 8) & 255)
+        sect_rows["sec_light"].append(min(15, s.light >> 4))
+        sect_rows["sec_fcol"].append(flat_colour(s.floorpic, s.light, False))
+        cc = flat_colour(s.ceilpic, s.light, True)
+        sect_rows["sec_ccol"].append(nearest(pal, (88, 96, 120)) if cc is None else cc)
+        sect_rows["sec_flags"].append(1 if sky[i] else 0)
+    spawn_ss = [locate_ss(m, t["x"], t["y"]) for t in thinglist]
+    zinfo = []
+    for zi, (z, zd) in enumerate(zip(st, zdata)):
+        rooms = [bytearray(n) for n in rlen]
+
+        def put(name, data):
+            for k, (lo, hi) in enumerate(ROOMS):
+                if lo <= syms[name] < hi:
+                    o = syms[name] - lo
+                    assert o + len(data) <= len(rooms[k]), name
+                    rooms[k][o:o + len(data)] = data
+                    return
+            raise AssertionError(name)
+        for name, b in tabs:
+            put(name, b)
+        local = zd["local"]
+        for k in SECT_NAMES:
+            row = [sect_rows[k][s] for s in z["loaded"]]
+            if k == "sec_flags":                    # bits 1-7: the zone to go to from here, + 1 (0: home)
+                row = [f | (0 if s in z["home"] or primary[s] < 0 else (primary[s] + 1) << 1)
+                       for f, s in zip(row, z["loaded"])]
+            put(k, bytes(row + [0] * (nsect - len(row))))
+        tsoa = {k: [0] * (ntex + 1) for k in TEX_NAMES}
+        zavg = bytearray(nshades * (ntex + 1))
+        for n, i in zd["tid"].items():
+            t = tex_info[n]
+            for k, v in (("tx_a", t["addr"]), ("tx_s", t["stride"])):
+                tsoa[k + "0"][i] = v & 255
+                tsoa[k + "1"][i] = (v >> 8) & 255
+                tsoa[k + "2"][i] = (v >> 16) & 255
+            tsoa["tx_l0"][i] = t["collen"] & 255
+            tsoa["tx_l1"][i] = t["collen"] >> 8
+            tsoa["tx_wmask"][i] = t["wmask"]
+            tsoa["tx_H0"][i] = t["H"] & 255
+            tsoa["tx_H1"][i] = t["H"] >> 8
+            for k in range(nshades):
+                zavg[k * (ntex + 1) + i] = avg[n][k]
+        for k, v in tsoa.items():
+            put(k, bytes(v))
+        put("tx_avg", bytes(zavg))
+        # the game's tables: structures of arrays, in a room of their own
+        game = bytearray()
+        gsyms = {}
+
+        def gput(name, vals, n, word=False):
+            vals = list(vals) + [0] * (n - len(vals))
+            gsyms[name] = RAM_GAME + len(game)
+            game.extend(bytes(v & 255 for v in vals))
+            if word:
+                game.extend(bytes((v >> 8) & 255 for v in vals))
+        zmv = z["movers"]
+        mvl = {k: i for i, k in enumerate(zmv)}
+        gput("mv_sec", [local.get(movers[k]["sector"], scratch) for k in zmv], nmv)
+        gput("mv_kind", [MV_FLOOR if movers[k]["floor"] else 0 for k in zmv], nmv)
+        gput("mv_speed", [movers[k]["speed"] for k in zmv], nmv)
+        gput("mv_rest", [movers[k]["rest"] for k in zmv], nmv, True)
+        gput("mv_act", [movers[k]["act"] for k in zmv], nmv, True)
+        zln = z["lines"]
+        for k in ("x1", "y1", "x2", "y2"):
+            gput("ln_" + k, [glines[i][k] for i in zln], nln, True)
+        gput("ln_kind", [glines[i]["kind"] for i in zln] + [0xFF] * (nln - len(zln)), nln)
+        gput("ln_mv", [0xFF if glines[i]["mover"] == 0xFF else mvl[glines[i]["mover"]] for i in zln], nln)
+        maxth = nth + SPARE_THINGS
+        for k in ("th_x", "th_y", "th_ss"):
+            gput(k, [], maxth, True)
+        for k in ("th_kind", "th_frame", "th_ang", "th_hp", "th_next", "th_st", "th_tm"):
+            gput(k, [], maxth)
+        assert len(game) <= GAME_ROOM
+        if zi == 0:
+            gsyms0 = gsyms
+        assert gsyms == gsyms0
+        ids = bytes(zmv) + bytes(256 - len(zmv)) + bytes(zln) + bytes(256 - len(zln))
+        ths = bytearray()
+        for k in range(lvn):
+            a = 0
+            if k < len(thinglist) and spawn_ss[k] in zd["ss_addr"]:
+                a = zd["ss_addr"][spawn_ss[k]] >> 3
+            ths += struct.pack("<H", a)
+        zinfo.append(dict(rooms=rooms, game=bytes(game), ids=ids, ths=bytes(ths)))
+    syms.update(gsyms0)
+
+    # each zone's block: its RAM image, game tables, movers' and lines' level
+    # numbers, its things' subsectors at the start; then (page aligned, the
+    # zone's base: node and subsector numbers count from it) subsectors and
+    # nodes; then the grid
+    zt = bytearray()
+    for zi, (zd, zx) in enumerate(zip(zdata, zinfo)):
+        align(256)
+        r0 = len(xram)
+        xram += zx["rooms"][0]
+        r1 = len(xram)
+        xram += zx["rooms"][1]
+        gx = len(xram)
+        xram += zx["game"]
+        idx = len(xram)
+        xram += zx["ids"]
+        thx = len(xram)
+        xram += zx["ths"]
+        align(256)
+        nb = len(xram)
+        xram += zd["block"]
+        align(256)
+        grx = len(xram)
+        xram += zd["grid"]
+        z = st[zi]
+        rec = (r0.to_bytes(3, "little") + r1.to_bytes(3, "little") + gx.to_bytes(3, "little")
+               + nb.to_bytes(3, "little") + zd["root"].to_bytes(2, "little") + grx.to_bytes(3, "little")
+               + idx.to_bytes(3, "little") + (idx + 256).to_bytes(3, "little") + thx.to_bytes(3, "little")
+               + bytes([len(z["movers"]), len(z["lines"])]))
+        zt += rec + bytes(ZREC - len(rec))
+        zd.update(r0=r0, r1=r1, gx=gx, nb=nb, grx=grx)
+    xram[zt_x:zt_x + len(zt)] = zt
+    if len(xram) > min(budget, DATA_END):
+        raise SystemExit(f"{mapname}: {len(xram)} bytes of XRAM (room for {min(budget, DATA_END)})")
+
+    z0 = zdata[zstart]
+    ram_parts = [(z0["r0"], ROOMS[0][0], rlen[0]), (z0["r1"], ROOMS[1][0], rlen[1]),
+                 (z0["gx"], RAM_GAME, len(zinfo[zstart]["game"]))]
+    nmons = sum(1 for t in thinglist if t["kind"] >= TK["TROOPER"])
+    consts = dict(SPRTAB_X=sprtab_x, MAP_NTHINGS=nth, MAP_MAXTH=nth + SPARE_THINGS, MAP_NMONS=nmons,
                   M_WALK=M_WALK, M_ATTACK=M_ATTACK, M_PAIN=M_PAIN, M_DEATH=M_DEATH)
     consts.update({"TK_" + k: v for k, v in TK.items()})
     consts.update({"FR_" + k: (v[0] if isinstance(v, list) else v) for k, v in frames.items()})
     for k, v in frames.items():
         if isinstance(v, list):
             assert v == list(range(v[0], v[0] + M_FRAMES)), f"{k}: frames not in a row"
-    ram_len = sum(len(r[2]) for r in rooms) + len(game)
-
-    start = next(t for t in m.things if t.type == 1)
-    info = dict(map=mapname, ram_parts=ram_parts, ram_len=ram_len, syms=syms,
-                root=(node_x + (len(m.nodes) - 1) * NODESTEP) >> 3,
+    nxt = next_map(mapname)
+    zones_out = [dict(home=len(z["home"]), loaded=len(z["loaded"]), textures=len(zd["tid"]),
+                      movers=len(z["movers"]), lines=len(z["lines"]), things=z["things"],
+                      nodes=zd["nnodes"], subsectors=zd["nss"], bytes=len(zd["block"]))
+                 for z, zd in zip(st, zdata)]
+    info = dict(map=mapname, ram_parts=ram_parts, ram_len=sum(rlen) + len(zinfo[0]["game"]), syms=syms,
+                root=z0["root"], nbase=z0["nb"],
                 start=[start.x, start.y, (start.angle * 65536 // 360) & 0xFFFF],
                 nshades=nshades, levels=levels, trans=trans, remapped=remap is not None,
                 origin=list(origin), bbshift=shift, nsect=nsect, ntex=ntex,
-                grid_x=grid_x, grid_org=[gox, goy], grid_shift=gsh, grid_h=gh,
-                nmovers=len(movers), nlines=len(glines), consts=consts,
+                grid_x=z0["grx"], grid_org=[gox, goy], grid_shift=gsh, grid_h=gh,
+                nmovers=nmv, nlines=nln, consts=consts, scratch=scratch,
                 sprite_bytes=len(spr.data), nframes=len(spr.frames),
                 nnodes=len(m.nodes), nsegs=len(m.segs), nssec=len(m.subsectors),
                 tex_bytes_one_shade=one, xram_len=len(xram), viewz=VIEWZ,
-                textures={n: dict(id=tid[n], **tex_info[n]) for n in names})
+                zones=zones_out, nzones=nz, zstart=zstart, zt_x=zt_x, zone_limit=limit,
+                lv_x=lv_x, lv0_x=lv0_x, lv_len=lvlen, lv_mv=lv_mv, lv_ln=lv_ln, lv_n=lvn, lids_x=lids_x,
+                level_things=len(thinglist), level_movers=len(movers), level_lines=len(glines),
+                next=nxt, next_reu=reu_name(nxt) if nxt else "", left_out=left_out, specials_not_done=unknown,
+                report=report, textures={n: dict(**tex_info[n]) for n in names})
     return bytes(xram), info
 
 
@@ -872,11 +1099,11 @@ def write_inc(info, path):
     lines = ["; dume_map.inc - generated by tools/dume_conv.py: the converted map's",
              f"; addresses and constants ({info['map']})", ""]
     for k, (x, c, n) in enumerate(info["ram_parts"]):
-        lines += [f"MAP_RAM{k}_X    = ${x:06X}     ; XRAM offset (from DUME_DATA) of RAM part {k}",
+        lines += [f"MAP_RAM{k}_X    = ${x:06X}     ; XRAM offset of RAM part {k} (the start zone's)",
                   f"MAP_RAM{k}_C64  = ${c:04X}",
                   f"MAP_RAM{k}_LEN  = {n}"]
+    nxt = info["next_reu"]
     lines += [
-              f"MAP_ROOT      = ${info['root']:04X}       ; the root node (XRAM address / 8)",
               f"MAP_START_X   = {info['start'][0]}",
               f"MAP_START_Y   = {info['start'][1]}",
               f"MAP_START_ANG = ${info['start'][2]:04X}",
@@ -885,19 +1112,36 @@ def write_inc(info, path):
               f"MAP_ORG_X     = {info['origin'][0]}",
               f"MAP_ORG_Y     = {info['origin'][1]}",
               f"MAP_BBSHIFT   = {info['bbshift']}",
-              f"MAP_NSECT     = {info['nsect']}",
-              f"MAP_NTEX      = {info['ntex']}",
-              f"MAP_NMOVERS   = {info['nmovers']}       ; moving sectors",
-              f"MAP_NLINES    = {info['nlines']}       ; lines that do something",
+              f"MAP_NSECT     = {info['nsect']}       ; sectors in a zone, with the one for movers not loaded",
+              f"MAP_SCRATCH   = {info['scratch']}       ; that one",
+              f"MAP_NTEX      = {info['ntex']}       ; textures in a zone",
+              f"MAP_NMOVERS   = {info['nmovers']}       ; moving sectors in a zone",
+              f"MAP_NLINES    = {info['nlines']}       ; lines that do something, in a zone",
+              f"MAP_NZONES    = {info['nzones']}",
+              f"MAP_ZSTART    = {info['zstart']}       ; the zone the level starts in",
+              f"ZT_X          = ${info['zt_x']:06X}     ; the zone table, 32 bytes a zone",
+              f"LV_X          = ${info['lv_x']:06X}     ; the level's state: things, movers, game lines",
+              f"LV0_X         = ${info['lv0_x']:06X}     ; the same as the level starts",
+              f"LV_LEN        = {info['lv_len']}",
+              f"LV_MV         = {info['lv_mv']}       ; (offsets of the movers and lines in it)",
+              f"LV_LN         = {info['lv_ln']}",
+              f"LV_N          = {info['lv_n']}       ; level things, with room for drops",
+              f"LV_NDROP      = {DROPS}",
+              f"LIDS_X        = ${info['lids_x']:06X}     ; the loaded zone's things' level numbers",
+              f"OVL_X         = ${OVL_X:06X}     ; the overlay, copied there at start",
+              f"PRG_X         = ${PRG_X:06X}     ; the program (build.py): length, then from $0801",
               f"VIEWZ_EYE     = {info['viewz']}",
-              f"GRID_X        = ${info['grid_x']:06X}     ; collision grid, 256 cells a row",
               f"GRID_ORG_X    = {info['grid_org'][0]}",
               f"GRID_ORG_Y    = {info['grid_org'][1]}",
               f"GRID_SHIFT    = {info['grid_shift']}",
               f"GRID_H        = {info['grid_h']}",
               f"LG_20480      = {LG(20480)}       ; log2 constants, 1024ths",
               f"LG_SCALE      = {LG(160 * 16 * 4096)}",
-              f"LG_10430      = {LG(10430)}", ""]
+              f"LG_10430      = {LG(10430)}",
+              f"NEXT_LEN      = {len(nxt)}       ; the next level's REU image (0: the last level)",
+              ".pushseg", ".rodata",
+              f'next_reu:     .byte "{nxt}"' if nxt else "next_reu:",
+              ".popseg", ""]
     for k, v in s.items():
         lines.append(f"{k:<13} = ${v:04X}")
     lines.append("")
@@ -919,11 +1163,21 @@ def main():
     open(os.path.join(args.out, "dume_xram.bin"), "wb").write(xram)
     json.dump(info, open(os.path.join(args.out, "dume_map.json"), "w"), indent=1)
     write_inc(info, os.path.join(args.out, "dume", "dume_map.inc"))
-    print(f"{info['map']}: {info['nnodes']} nodes, {info['nssec']} subsectors, {info['nsegs']} segs, "
-          f"{info['ntex']} textures x {info['nshades']} shades ({info['tex_bytes_one_shade']} bytes a shade); "
-          f"{info['consts']['MAP_NTHINGS']} things, {info['nframes']} sprite frames ({info['sprite_bytes']} bytes); "
+    zs = info["zones"]
+    print(f"{info['map']}: {info['nnodes']} nodes, {info['nssec']} subsectors, {info['nsegs']} segs; "
+          f"{info['nzones']} zone{'s' if info['nzones'] > 1 else ''} of up to {info['zone_limit']} sectors "
+          f"(loaded {max(z['loaded'] for z in zs)}, textures {info['ntex']}, movers {info['nmovers']}, "
+          f"game lines {info['nlines']}, things {info['consts']['MAP_NTHINGS']}); "
+          f"{len(info['textures'])} textures x {info['nshades']} shades ({info['tex_bytes_one_shade']} bytes a shade); "
+          f"{info['level_things']} things, {info['nframes']} sprite frames ({info['sprite_bytes']} bytes); "
           f"RAM image {info['ram_len']} bytes; XRAM {info['xram_len']} bytes; transparent {info['trans']}"
           f"{' (one colour remapped)' if info['remapped'] else ''}")
+    for r in info["report"]:
+        print(f"  {r}")
+    if info["left_out"]:
+        print(f"  things the engine does not have, left out: {info['left_out']}")
+    if info["specials_not_done"]:
+        print(f"  line specials not done: {info['specials_not_done']}")
 
 
 if __name__ == "__main__":

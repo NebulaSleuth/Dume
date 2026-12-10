@@ -177,23 +177,25 @@ game_init:
 .endif
         sta lowd_next
         sta kills
-        sta nmons
         sta flasht
         sta $D020
-        ldy #MAP_NTHINGS - 1            ; how many monsters there are
-:       lda th_kind,y
-        cmp #TK_TROOPER
-        bcc :+
-        inc nmons
-:       dey
-        cpy #$FF
-        bne :--
+        lda #MAP_NMONS                  ; how many monsters there are
+        sta nmons
         lda #50
         sta bullets
         lda #3                          ; fist and pistol
         sta wowned
         lda #1
         sta weapon
+        lda carry_buf                   ; brought from the level before: health, armour,
+        cmp #CARRY_MAGIC                ; ammunition, weapons (not the key)
+        bne :++
+        ldx #6
+:       lda carry_buf + 1,x
+        sta health,x
+        dex
+        bpl :-
+:
         ; the status bar
         ldx #39
 :       lda #$43                        ; a rule

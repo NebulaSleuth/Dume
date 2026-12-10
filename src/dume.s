@@ -575,6 +575,7 @@ prof_n: .byte 0
 ; cache's first half is (ONCE in dume.cfg), which is empty until the first frame.
 .segment "ONCE"
 once:
+        jsr zone_once                   ; (first: the overlay is where the game's tables go)
 .if .not (.defined(DUME_PROF) .or .defined(DUME_BENCH))
         ldx #14                         ; the sounds: the voices quiet, pulses square, full volume
 :       lda #0
@@ -751,10 +752,10 @@ ptempl: .byte VICX_DMA_SCALED, VICX_DMA_SRC_XRAM | VICX_DMA_DST_VRAM | VICX_DMA_
 
 ; --- set-up ---------------------------------------------------------------------
 setup:
-        ; the RAM image: tables and the map
-        XRAM_TO_C64 MAP_RAM0_X, MAP_RAM0_C64, MAP_RAM0_LEN
-        XRAM_TO_C64 MAP_RAM1_X, MAP_RAM1_C64, MAP_RAM1_LEN
-        XRAM_TO_C64 MAP_RAM2_X, MAP_RAM2_C64, MAP_RAM2_LEN
+        ; the level from its start: its state, and the start zone's RAM
+        ; image (tables and the map) and things (dume_zone.s)
+        jsr ovl_get
+        jsr ovl_level
         ; the text screen: blank, white, the title on the top row
         ldx #0
 :       lda #$20
@@ -1446,9 +1447,9 @@ render:
         lda #WMARGIN
         sta (frp),y
         jmp fill_next
-:       lda #<MAP_ROOT
+:       lda zroot
         sta nid
-        lda #>MAP_ROOT
+        lda zroot + 1
         sta nid + 1
         jmp walk
 
@@ -1587,7 +1588,7 @@ node_fetch:
         sta REU_CMD
         rts
 
-; REU address = nid * 8.
+; REU address = the zone's base + nid * 8.
 reu_nid:
         lda nid
         sta t0
@@ -1603,9 +1604,12 @@ reu_nid:
         bne :-
         lda t0
         sta REU_ADDR
+        clc
         lda t1
+        adc zbase
         sta REU_ADDR + 1
         lda t2
+        adc zbase + 1
         sta REU_ADDR + 2
         rts
 
@@ -5534,13 +5538,23 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         MOV16 py, opy
         jsr move
         jsr game_tick
-        lda gstate
+        ldx vsec                        ; not a home sector of the zone: the zone it is home in
+        lda sec_flags,x
+        lsr
+        beq :+
+        jsr zone_go
+:       lda gstate
         bne :+
         jsr zero_stats
         jsr frame
         jmp @loop
-:       jsr level_done                  ; the exit, or dead: the level again, from the start
-        jsr setup
+:       jsr level_done                  ; the exit: the next level, where there is one to load
+        lda gstate
+        cmp #1
+        bne :+
+        jsr ovl_get
+        jsr ovl_next
+:       jsr setup                       ; dead, or no next level: this one again, from the start
         jmp play
 
 ; The Ultimate's turbo, where the user's Turbo Control setting lets a
@@ -5570,6 +5584,7 @@ turbo_on:
 .include "dume_game.s"
 .include "dume_spr.s"
 .include "dume_ai.s"
+.include "dume_zone.s"
 
 ; Joystick 2: turn, walk, step sideways; by the VIC-X frames since the
 ; last frame (up to 8).
@@ -5702,11 +5717,39 @@ joy_script:
         clc
         adc #8
         sta jlog
-:       pla
+:       ldx #0                          ; x, y and the sector on the top row
+        lda px + 1
+        jsr @hex
+        lda px
+        jsr @hex
+        inx
+        lda py + 1
+        jsr @hex
+        lda py
+        jsr @hex
+        inx
+        lda vsec
+        jsr @hex
+        pla
         rts
 @hold:  lda #0                          ; (a breakpoint here: the script is over)
         sta kdown
         lda #$FF
+        rts
+@hex:   pha
+        lsr
+        lsr
+        lsr
+        lsr
+        jsr @dig
+        pla
+        and #$0F
+@dig:   cmp #10
+        bcc :+
+        sbc #57
+:       adc #$30
+        sta $0400 + 11,x
+        inx
         rts
 jtab:
 .if DUME_JOYTEST = 1                    ; up, left, up, right, up
@@ -5723,6 +5766,12 @@ jtab:
         .byte 50, $EF, 0, 0
 .elseif DUME_JOYTEST = 6                ; fire held, longer
         .byte 120, $EF, 0, 0
+.elseif DUME_JOYTEST = 8                ; stand, walk on, walk back, stand
+        .byte 2, $FF, 0, 4, $FE, 0, 4, $FD, 0, 0
+.elseif DUME_JOYTEST = 9                ; stand, walk on, stand, walk back, stand
+        .byte 2, $FF, 0, 6, $FE, 0, 3, $FF, 0, 6, $FD, 0, 0
+.elseif DUME_JOYTEST = 10               ; the same, further
+        .byte 2, $FF, 0, 9, $FE, 0, 3, $FF, 0, 9, $FD, 0, 0
 .endif
 jsi:    .byte 0
 jsc:    .byte 0
@@ -6058,24 +6107,24 @@ cell_at:
         bne :-
         lda t1
         bne @out
+        lda t2                          ; (rows: GRID_H, which may be over 256)
+        cmp #<GRID_H
         lda t3
-        bne @out
-        lda t2
-        cmp #GRID_H
+        sbc #>GRID_H
         bcs @out
         lda #<cellv
         sta REU_C64
         lda #>cellv
         sta REU_C64 + 1
         clc
-        lda #<GRID_X
+        lda zgrid
         adc t0
         sta REU_ADDR
-        lda #>GRID_X
+        lda zgrid + 1
         adc t2
         sta REU_ADDR + 1
-        lda #^GRID_X
-        adc #0
+        lda zgrid + 2
+        adc t3
         sta REU_ADDR + 2
         lda #1
         sta REU_LEN

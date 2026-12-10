@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wad as wadlib  # noqa: E402
 
 LIMIT = 254
+TELEPORT = (39, 97, 125, 126)            # line specials that teleport
 
 
 def reject(w, name, ns):
@@ -69,10 +70,24 @@ def cut(m, sees, start=0, limit=LIMIT):
     ns = len(m.sectors)
     adj = touching(m)
     need = [sees[s] | adj[s] for s in range(ns)]        # what must be loaded with s as home
-    too_big = [s for s in range(ns) if len(need[s]) > limit]
+    # only sectors the viewer can walk to from the start are ever home; the
+    # others (seen only, or reached by a teleporter the engine does not
+    # have) are loaded where they are seen and need no zone of their own
+    way = [set(a) for a in adj]                         # (a teleporter leads to its tagged sectors)
+    for ld in m.lines:
+        if ld.special in TELEPORT and ld.right != 0xFFFF:
+            a = m.sides[ld.right].sector
+            way[a] |= {k for k, sec in enumerate(m.sectors) if sec.tag == ld.tag}
+    reach, todo = {start}, [start]
+    while todo:
+        for t in way[todo.pop()]:
+            if t not in reach:
+                reach.add(t)
+                todo.append(t)
+    too_big = [s for s in range(ns) if len(need[s]) > limit and s in reach]
     primary = [-1] * ns
     zones = []
-    order = [start] + [s for s in range(ns) if s != start]
+    order = [start] + [s for s in range(ns) if s != start and s in reach]
     frontier = []
     while True:
         seed = next((s for s in frontier if primary[s] < 0 and len(need[s]) <= limit), None)
@@ -85,8 +100,8 @@ def cut(m, sees, start=0, limit=LIMIT):
         while True:
             best, cost = None, None
             for h in home:
-                for t in adj[h]:
-                    if primary[t] >= 0 or len(need[t]) > limit:
+                for t in way[h]:
+                    if primary[t] >= 0 or len(need[t]) > limit or t not in reach:
                         continue
                     c = len(need[t] - loaded)
                     if len(loaded) + c <= limit and (cost is None or c < cost):
@@ -97,14 +112,14 @@ def cut(m, sees, start=0, limit=LIMIT):
             loaded |= need[best]
             primary[best] = len(zones)
         zones.append(dict(home=home, loaded=loaded, own=set(home)))
-        frontier = [t for z in zones for h in z["own"] for t in adj[h] if primary[t] < 0] + frontier
+        frontier = [t for z in zones for h in z["own"] for t in way[h] if primary[t] < 0 and t in reach] + frontier
     for z in zones:                                     # the edges are home on both sides
         grown = True
         while grown:
             grown = False
             for h in list(z["home"]):
                 for t in adj[h]:
-                    if t in z["home"] or len(need[t]) > limit:
+                    if t in z["home"] or len(need[t]) > limit or t not in reach:
                         continue
                     if t in z["own"] or len(z["loaded"] | need[t]) > limit:
                         continue
@@ -118,7 +133,7 @@ def cut(m, sees, start=0, limit=LIMIT):
 
 def report(name, m, zones, primary, too_big):
     ns = len(m.sectors)
-    homeless = [s for s in range(ns) if primary[s] < 0]
+    homeless = [s for s in range(ns) if primary[s] < 0 and s in too_big]
     worst = max((len(z["loaded"]) for z in zones), default=0)
     small = sum(1 for z in zones if len(z["own"]) <= 2)
     state = "one zone" if len(zones) == 1 and not homeless else \

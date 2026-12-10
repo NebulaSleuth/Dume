@@ -1,0 +1,827 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Michael Hartman
+;
+; dume_zone.s - Dume's zones and levels (included by dume.s).
+;
+; A sector is a byte, so Dume holds at most 254 of a map's sectors at a time:
+; the converter (../tools/dume_conv.py, with dume_zones.py) cuts a bigger map
+; into zones and writes each its own data set in XRAM: a RAM image (the
+; tables, and the zone's sectors and textures numbered from 0), the game's
+; tables (its movers and game lines), its subsectors and BSP (node and
+; subsector numbers count from the zone's base), and its collision grid.
+; The zone table (ZT_X) says where, 32 bytes a zone.  Bits 1-7 of a
+; sector's flags are 0 where it is home in the zone, else the zone it is home
+; in + 1: the viewer stepping there loads that zone (zone_go).  A sector at
+; a zone's edge is home in both, so stepping back does not change zones
+; again.
+;
+; What play changes is kept for the whole level in XRAM (LV_X): for each of
+; the level's things its place, kind (0 once taken), frame, angle, health,
+; state and timer, and whether it has moved; for each mover its state and
+; height; for each game line whether it is done for good.  A switch writes
+; the zone's part of it back and reads the new zone's: its movers and lines
+; by the level numbers the zone lists, its things by going through all of
+; the level's: a thing that has not moved is in the zone if the zone's
+; table gives its subsector, one that has moved if the grid has its place.
+; A mover whose sector the zone does not hold moves a sector of its own
+; (MAP_SCRATCH) and is saved at the end it was going to.
+;
+; The code that does it runs where the piece records are ($7600), which is
+; free between frames: the overlay (segment OVL) is loaded behind the program
+; at $6880, kept in XRAM at OVL_X from the start, and fetched when needed.
+; Program space is too short for it otherwise.
+;
+; At the exit the next level's REU image is loaded through the Ultimate's
+; command interface, and its program (each image holds its own, at PRG_X:
+; the map's addresses and counts are assemble-time constants) copied over
+; this one and started, with the player's health, armour, ammunition and
+; weapons in CARRY.  Without the command interface (VICE) the level starts
+; again.
+
+CARRY       = $02A7             ; what the player brings to the next level: a magic byte, then pstat's 7
+CARRY_MAGIC = $A5
+OVL_LOAD    = $6880             ; where the overlay lands when the program is loaded (dume.cfg)
+OVL_RUN     = PREC              ; where it runs
+OVL_ROOM    = $0B00
+.import __OVL_SIZE__
+.assert OVL_LOAD + OVL_ROOM <= OVL_RUN, error, "the overlay loads over where it runs"
+
+ovl_zone  = OVL_RUN             ; A = a zone: save this one's state, load that one
+ovl_level = OVL_RUN + 3         ; the level from the start
+ovl_next  = OVL_RUN + 6         ; the next level, if there is one to load
+
+; --- resident ------------------------------------------------------------------
+; The viewer is in a sector the zone is not home to: A = the zone to load + 1.
+zone_go:
+        sec
+        sbc #1
+        pha
+        jsr dma_drain                   ; (the lists use the records' room)
+        jsr ovl_get
+        pla
+.ifdef DUME_JOYTEST                     ; (a test build shows the zone, top row)
+        pha
+        jsr ovl_zone
+        pla
+        ora #$30
+        sta $0400 + 8
+        rts
+.else
+        jmp ovl_zone
+.endif
+
+; The overlay from XRAM into the records' room, by the REU.
+ovl_get:
+        lda #<OVL_RUN
+        sta REU_C64
+        lda #>OVL_RUN
+        sta REU_C64 + 1
+        lda #<OVL_X
+        sta REU_ADDR
+        lda #>OVL_X
+        sta REU_ADDR + 1
+        lda #^OVL_X
+        sta REU_ADDR + 2
+        lda #<__OVL_SIZE__
+        sta REU_LEN
+        lda #>__OVL_SIZE__
+        sta REU_LEN + 1
+        lda #0
+        sta REU_CTRL
+        lda #$91                        ; REU to C64
+        sta REU_CMD
+        rts
+
+.segment "ONCE"
+; At the start: the overlay into XRAM before the game's tables cover it,
+; and what the level before left, if a program before this one left it.
+zone_once:
+        lda #<OVL_LOAD
+        sta REU_C64
+        lda #>OVL_LOAD
+        sta REU_C64 + 1
+        lda #<OVL_X
+        sta REU_ADDR
+        lda #>OVL_X
+        sta REU_ADDR + 1
+        lda #^OVL_X
+        sta REU_ADDR + 2
+        lda #<__OVL_SIZE__
+        sta REU_LEN
+        lda #>__OVL_SIZE__
+        sta REU_LEN + 1
+        lda #0
+        sta REU_CTRL
+        lda #$90                        ; C64 to REU
+        sta REU_CMD
+        ldx #7
+:       lda CARRY,x
+        sta carry_buf,x
+        dex
+        bpl :-
+        lda #0
+        sta CARRY
+        rts
+
+; --- the overlay ---------------------------------------------------------------------
+.segment "OVL"
+        jmp zn_switch
+        jmp zn_level
+        jmp zn_next
+
+SCR     = OVL_RUN + OVL_ROOM    ; its buffers and variables, in the records' room too
+zhdr    = SCR                   ; the zone's entry in the zone table (32)
+recb    = SCR + 32              ; a level thing (16)
+idb     = SCR + 48              ; the zone's movers' and lines' level numbers (256 + 256)
+lidb    = SCR + 560             ; the zone's things' level numbers, low and high (256 + 256)
+lnb     = SCR + 1072            ; the level's game lines (256)
+mvb     = SCR + 1328            ; the level's movers, 4 bytes each (1024)
+ov_k    = SCR + 2352
+ov_id   = SCR + 2353            ; (2)
+ov_n    = SCR + 2355
+ov_z    = SCR + 2356
+rx_c    = SCR + 2357            ; rx: C64 address (2), XRAM address (3), length (2)
+rx_x    = SCR + 2359
+rx_n    = SCR + 2362
+CHUNK   = SCR + 32              ; zn_level's buffer (over the others)
+CHUNKSZ = 2048
+MVLEN   = LV_LN - LV_MV
+LNLEN   = LV_LEN - LV_LN
+.assert rx_n + 2 <= NCACHE1, error, "the overlay's buffers run into the node cache"
+.assert CHUNK + CHUNKSZ <= NCACHE1, error, "the overlay's buffers run into the node cache"
+.assert MVLEN <= 1024 && LNLEN <= 256, error, "too many movers or game lines in the level"
+
+.macro RXSET c64, n
+        lda #<(c64)
+        sta rx_c
+        lda #>(c64)
+        sta rx_c + 1
+        lda #<(n)
+        sta rx_n
+        lda #>(n)
+        sta rx_n + 1
+.endmacro
+.macro RXX xa
+        lda #<(xa)
+        sta rx_x
+        lda #>(xa)
+        sta rx_x + 1
+        lda #^(xa)
+        sta rx_x + 2
+.endmacro
+
+; An REU transfer of rx_n bytes between rx_c and rx_x: A = $91 to C64 RAM,
+; $90 to XRAM.  Keeps A and Y.
+rx:     ldx rx_c
+        stx REU_C64
+        ldx rx_c + 1
+        stx REU_C64 + 1
+        ldx rx_x
+        stx REU_ADDR
+        ldx rx_x + 1
+        stx REU_ADDR + 1
+        ldx rx_x + 2
+        stx REU_ADDR + 2
+        ldx rx_n
+        stx REU_LEN
+        ldx rx_n + 1
+        stx REU_LEN + 1
+        ldx #0
+        stx REU_CTRL
+        sta REU_CMD
+        rts
+
+; --- a switch: this zone's state into the level's, then zone A ---------------------
+zn_switch:
+        sta ov_z
+        jsr zn_save
+        lda ov_z
+        jmp zn_load
+
+; --- the level from the start: its state as it was, the start zone -------------------
+zn_level:
+        ldx #0
+@c:     stx ov_k
+        lda #0
+        sta t0
+        txa                             ; the chunk's offset: X * 2048
+        asl
+        asl
+        asl
+        sta t1
+        ldy #<CHUNKSZ
+        lda #>CHUNKSZ
+        cpx #LV_LEN / CHUNKSZ
+        bcc :+
+        ldy #<(LV_LEN .mod CHUNKSZ)     ; the last
+        lda #>(LV_LEN .mod CHUNKSZ)
+:       sty rx_n
+        sta rx_n + 1
+        ora rx_n
+        beq @done
+        lda #<CHUNK
+        sta rx_c
+        lda #>CHUNK
+        sta rx_c + 1
+        clc
+        lda #<LV0_X
+        adc t0
+        sta rx_x
+        lda #>LV0_X
+        adc t1
+        sta rx_x + 1
+        lda #^LV0_X
+        adc #0
+        sta rx_x + 2
+        lda #$91
+        jsr rx
+        clc
+        lda #<LV_X
+        adc t0
+        sta rx_x
+        lda #>LV_X
+        adc t1
+        sta rx_x + 1
+        lda #^LV_X
+        adc #0
+        sta rx_x + 2
+        lda #$90
+        jsr rx
+        ldx ov_k
+        inx
+        cpx #LV_LEN / CHUNKSZ + 1
+        bcc @c
+@done:  lda #0
+        sta zthn
+.ifdef TEST_Z                           ; (a test build's start zone)
+        lda #TEST_Z
+.else
+        lda #MAP_ZSTART
+.endif
+        ; fall through
+
+; --- zone A in: its RAM image, its movers', lines' and things' state ----------------
+zn_load:
+        sta zcur
+        jsr zhdr_get
+        ldx #2                          ; the RAM image's three parts
+:       lda zhdr,x
+        sta rx_x,x
+        dex
+        bpl :-
+        RXSET MAP_RAM0_C64, MAP_RAM0_LEN
+        lda #$91
+        jsr rx
+        ldx #2
+:       lda zhdr + 3,x
+        sta rx_x,x
+        dex
+        bpl :-
+        RXSET MAP_RAM1_C64, MAP_RAM1_LEN
+        lda #$91
+        jsr rx
+        ldx #2
+:       lda zhdr + 6,x
+        sta rx_x,x
+        dex
+        bpl :-
+        RXSET MAP_RAM2_C64, MAP_RAM2_LEN
+        lda #$91
+        jsr rx
+        lda zhdr + 10                   ; its base, root and grid
+        sta zbase
+        lda zhdr + 11
+        sta zbase + 1
+        lda zhdr + 12
+        sta zroot
+        lda zhdr + 13
+        sta zroot + 1
+        lda zhdr + 14
+        sta zgrid
+        lda zhdr + 15
+        sta zgrid + 1
+        lda zhdr + 16
+        sta zgrid + 2
+        ldx #127                        ; the node cache empty: node numbers are the zone's own
+        lda #$FF
+:       sta nc_th,x
+        dex
+        bpl :-
+        ; the movers: state, and height where the zone holds the sector
+        jsr ids_get
+        lda #$91
+        jsr lvml
+        ldx #0
+@m:     cpx zhdr + 26
+        bcs @mp
+        jsr mvptr
+        ldy #0
+        lda (t0),y
+        sta mv_st,x
+        iny
+        lda (t0),y
+        sta mv_tm,x
+        iny
+        lda (t0),y
+        sta t2
+        iny
+        lda (t0),y
+        sta t3
+        ldy mv_sec,x
+        cpy #MAP_SCRATCH
+        beq @mn
+        lda mv_kind,x
+        bne @f
+        lda t2
+        sta ce_lo,y
+        lda t3
+        sta ce_hi,y
+        jmp @mn
+@f:     lda t2
+        sta fl_lo,y
+        lda t3
+        sta fl_hi,y
+@mn:    inx
+        bne @m
+@mp:    cpx #MAP_NMOVERS                ; the rest (padding) at rest
+        bcs @l0
+        lda #MS_REST
+        sta mv_st,x
+        inx
+        bne @mp
+@l0:    ldx #0                          ; the game lines done for good
+@l:     cpx zhdr + 27
+        bcs @t0
+        ldy idb + 256,x
+        lda lnb,y
+        beq :+
+        lda #$FF
+        sta ln_kind,x
+:       inx
+        bne @l
+        ; the things: all of the level's that are here, in the order they come
+@t0:    jsr things_init                 ; (every bucket empty: no slot holds a thing yet)
+        lda #0
+        sta ov_n
+        sta ov_id
+        sta ov_id + 1
+@t:     jsr lvrec
+        lda #$91
+        jsr rx
+        lda recb + 4                    ; gone
+        bne :+
+        jmp @tn
+:       lda recb + 10
+        bne @tm
+        lda ov_id                       ; where it started: its subsector here, from the table
+        asl
+        sta t0
+        lda ov_id + 1
+        rol
+        sta t1
+        clc
+        lda zhdr + 23
+        adc t0
+        sta rx_x
+        lda zhdr + 24
+        adc t1
+        sta rx_x + 1
+        lda zhdr + 25
+        adc #0
+        sta rx_x + 2
+        RXSET recb + 14, 2
+        lda #$91
+        jsr rx
+        lda recb + 14
+        ora recb + 15
+        beq @tn                         ; not in this zone
+        jsr th_put
+        lda recb + 14
+        sta th_ss,y
+        lda recb + 15
+        sta th_ss + MAP_MAXTH,y
+        jsr th_link
+        jmp @tk
+@tm:    lda recb                        ; moved: where the grid has its place here
+        sta nx
+        lda recb + 1
+        sta nx + 1
+        lda recb + 2
+        sta ny
+        lda recb + 3
+        sta ny + 1
+        jsr cell_at
+        lda cellv
+        cmp #$FF
+        beq @tn
+        jsr th_put
+        sty thi
+        jsr th_locate
+@tk:    ldx ov_n
+        lda ov_id
+        sta lidb,x
+        lda ov_id + 1
+        sta lidb + 256,x
+        inx
+        stx ov_n
+        cpx #MAP_NTHINGS
+        beq @td                         ; no room for more
+@tn:    inc ov_id
+        bne :+
+        inc ov_id + 1
+:       lda ov_id
+        cmp #<LV_N
+        bne :+
+        lda ov_id + 1
+        cmp #>LV_N
+        beq @td
+:       jmp @t
+@td:    lda ov_n
+        sta zthn
+        RXX LIDS_X                      ; their level numbers, for the save
+        RXSET lidb, 512
+        lda #$90
+        jsr rx
+        jsr cell_here                   ; the viewer's sector, as this zone numbers it
+        lda cellv
+        cmp #$FF
+        beq :+
+        sta vsec
+:       rts
+
+; --- the zone's state into the level's -------------------------------------------------
+zn_save:
+        jsr zhdr_get
+        RXX LIDS_X                      ; the things
+        RXSET lidb, 512
+        lda #$91
+        jsr rx
+        lda #0
+        sta ov_k
+@s:     ldx ov_k
+        cpx zthn
+        bcs @sd
+        lda lidb,x
+        sta ov_id
+        lda lidb + 256,x
+        sta ov_id + 1
+        jsr lvrec
+        lda #$91
+        jsr rx
+        ldx ov_k
+        lda th_x,x                      ; moved?
+        cmp recb
+        bne @mv
+        lda th_x + MAP_MAXTH,x
+        cmp recb + 1
+        bne @mv
+        lda th_y,x
+        cmp recb + 2
+        bne @mv
+        lda th_y + MAP_MAXTH,x
+        cmp recb + 3
+        beq :+
+@mv:    lda #1
+        sta recb + 10
+:       jsr th_get
+        lda #$90
+        jsr rx
+        inc ov_k
+        bne @s
+@sd:    ldx #MAP_NTHINGS                ; what the dead dropped: into the level's free drop records
+@dr:    stx ov_k
+        lda th_kind,x
+        cmp #TK_CLIP
+        beq :+
+        cmp #TK_SHOTGUN
+        bne @dn
+:       lda #<(LV_N - LV_NDROP)
+        sta ov_id
+        lda #>(LV_N - LV_NDROP)
+        sta ov_id + 1
+@df:    jsr lvrec
+        lda #$91
+        jsr rx
+        lda recb + 4
+        beq @dp
+        inc ov_id
+        bne :+
+        inc ov_id + 1
+:       lda ov_id
+        cmp #<LV_N
+        bne @df
+        lda ov_id + 1
+        cmp #>LV_N
+        bne @df
+        beq @dn                         ; none free: it is lost
+@dp:    ldx ov_k
+        jsr th_get
+        lda #1
+        sta recb + 10
+        lda #$90
+        jsr rx
+@dn:    ldx ov_k
+        inx
+        cpx #MAP_MAXTH
+        bne @dr
+        ; the movers
+        jsr ids_get
+        lda #$91
+        jsr lvml
+        ldx #0
+@ms:    cpx zhdr + 26
+        bcs @msd
+        jsr mvptr
+        ldy mv_sec,x
+        cpy #MAP_SCRATCH
+        beq @mz
+        lda mv_kind,x
+        bne :+
+        lda ce_lo,y
+        sta t2
+        lda ce_hi,y
+        sta t3
+        jmp @mw
+:       lda fl_lo,y
+        sta t2
+        lda fl_hi,y
+        sta t3
+@mw:    lda mv_st,x
+        ldy #0
+        sta (t0),y
+        lda mv_tm,x
+        iny
+        sta (t0),y
+        jmp @mh2
+@mz:    lda mv_st,x                     ; not held here: saved at the end it was going to
+        cmp #MS_GOST
+        beq :+
+        cmp #MS_HELD
+        beq :+
+        lda mv_rest,x
+        sta t2
+        lda mv_rest + MAP_NMOVERS,x
+        sta t3
+        lda #MS_REST
+        bpl @mh
+:       lda mv_act,x
+        sta t2
+        lda mv_act + MAP_NMOVERS,x
+        sta t3
+        lda #MS_HELD
+@mh:    ldy #0
+        sta (t0),y
+        tya
+        iny
+        sta (t0),y
+@mh2:   lda t2
+        iny
+        sta (t0),y
+        lda t3
+        iny
+        sta (t0),y
+        inx
+        bne @ms
+@msd:   ldx #0                          ; the game lines done for good
+@ls:    cpx zhdr + 27
+        bcs @lsd
+        lda ln_kind,x
+        cmp #$FF
+        bne :+
+        ldy idb + 256,x
+        sta lnb,y
+:       inx
+        bne @ls
+@lsd:   lda #$90
+        ; fall through
+
+; The level's movers and game lines between XRAM and mvb, lnb: A = $91 in, $90 out.
+lvml:   tay
+.if MVLEN > 0
+        RXX LV_X + LV_MV
+        RXSET mvb, MVLEN
+        tya
+        jsr rx
+.endif
+.if LNLEN > 0
+        RXX LV_X + LV_LN
+        RXSET lnb, LNLEN
+        tya
+        jsr rx
+.endif
+        rts
+
+; t0 = mvb + 4 * the level number of the zone's mover X.  Keeps X.
+mvptr:  lda idb,x
+        sta t0
+        lda #0
+        sta t1
+        asl t0
+        rol t1
+        asl t0
+        rol t1
+        clc
+        lda t0
+        adc #<mvb
+        sta t0
+        lda t1
+        adc #>mvb
+        sta t1
+        rts
+
+; The zone's movers' and lines' level numbers into idb.
+ids_get:
+        ldx #2
+:       lda zhdr + 17,x
+        sta rx_x,x
+        dex
+        bpl :-
+        RXSET idb, 512
+        lda #$91
+        jmp rx
+
+; Zone zcur's entry in the zone table into zhdr.
+zhdr_get:
+        lda zcur
+        sta t0
+        lda #0
+        sta t1
+        ldx #5
+:       asl t0
+        rol t1
+        dex
+        bne :-
+        clc
+        lda t0
+        adc #<ZT_X
+        sta rx_x
+        lda t1
+        adc #>ZT_X
+        sta rx_x + 1
+        lda #^ZT_X
+        adc #0
+        sta rx_x + 2
+        RXSET zhdr, 32
+        lda #$91
+        jmp rx
+
+; rx set for level thing ov_id's record and recb.
+lvrec:  lda ov_id
+        sta t0
+        lda ov_id + 1
+        sta t1
+        lda #0
+        sta t2
+        ldx #4
+:       asl t0
+        rol t1
+        rol t2
+        dex
+        bne :-
+        clc
+        lda t0
+        adc #<LV_X
+        sta rx_x
+        lda t1
+        adc #>LV_X
+        sta rx_x + 1
+        lda t2
+        adc #^LV_X
+        sta rx_x + 2
+        RXSET recb, 16
+        rts
+
+; The record in recb into slot ov_n (Y).
+th_put: ldy ov_n
+        lda recb
+        sta th_x,y
+        lda recb + 1
+        sta th_x + MAP_MAXTH,y
+        lda recb + 2
+        sta th_y,y
+        lda recb + 3
+        sta th_y + MAP_MAXTH,y
+        lda recb + 4
+        sta th_kind,y
+        lda recb + 5
+        sta th_frame,y
+        lda recb + 6
+        sta th_ang,y
+        lda recb + 7
+        sta th_hp,y
+        lda recb + 8
+        sta th_st,y
+        lda recb + 9
+        sta th_tm,y
+        rts
+
+; Slot X into recb.
+th_get: lda th_x,x
+        sta recb
+        lda th_x + MAP_MAXTH,x
+        sta recb + 1
+        lda th_y,x
+        sta recb + 2
+        lda th_y + MAP_MAXTH,x
+        sta recb + 3
+        lda th_kind,x
+        sta recb + 4
+        lda th_frame,x
+        sta recb + 5
+        lda th_ang,x
+        sta recb + 6
+        lda th_hp,x
+        sta recb + 7
+        lda th_st,x
+        sta recb + 8
+        lda th_tm,x
+        sta recb + 9
+        rts
+
+; --- the next level ------------------------------------------------------------------
+; Its REU image through the Ultimate's command interface, then its program
+; over this one.  Back (carry clear or set, nothing loaded) where there is no
+; command interface or no image.
+zn_next:
+.if NEXT_LEN > 0
+        lda UCI_CMD
+        cmp #UCI_ID
+        beq :+
+        jmp @no
+:
+        lda #CARRY_MAGIC                ; what the player brings: health, armour, ammunition,
+        sta CARRY                       ; the weapons (not the key)
+        ldx #6
+:       lda health,x
+        sta CARRY + 1,x
+        dex
+        bpl :-
+        lda #0
+        sta CARRY + 1 + (pkeys - health)
+        lda #$0C                        ; abort anything pending
+        sta UCI_CTRL
+        jsr @open
+        bcc @load
+        ldx #<uci_c_home                ; not here: the home directory
+        ldy #>uci_c_home
+        lda #2
+        jsr uci_send
+        jsr uci_exec
+        jsr @open
+        bcc @load
+        jmp @no
+@load:  ldx #<uci_c_loadreu
+        ldy #>uci_c_loadreu
+        lda #10
+        jsr uci_send
+        jsr uci_exec
+        php
+        ldx #<uci_c_close
+        ldy #>uci_c_close
+        lda #2
+        jsr uci_send
+        jsr uci_exec
+        plp
+        bcs @no
+        RXX PRG_X                       ; the program's length, then the program from $0801
+        RXSET recb, 2
+        lda #$91
+        jsr rx
+        lda recb
+        sta rx_n
+        lda recb + 1
+        sta rx_n + 1
+        RXX PRG_X + 2
+        lda #<$0801
+        sta rx_c
+        lda #>$0801
+        sta rx_c + 1
+        sei
+        lda #$37
+        sta $01
+        lda #$91
+        jsr rx
+        jmp $080D                       ; its start-up, as from SYS 2061
+@open:  ldx #<uci_c_open
+        ldy #>uci_c_open
+        lda #3
+        jsr uci_send
+        ldx #<next_reu
+        ldy #>next_reu
+        lda #NEXT_LEN
+        jsr uci_send
+        jmp uci_exec
+@no:    lda #0
+        sta CARRY
+.endif
+        rts
+
+.code
+.bss
+zcur:      .res 1               ; the zone loaded
+zbase:     .res 2               ; its base in XRAM, bits 8-23 (node and subsector numbers count from it)
+zroot:     .res 2               ; its root node
+zgrid:     .res 3               ; its collision grid
+zthn:      .res 1               ; things it took from the level's
+carry_buf: .res 8               ; CARRY, as the program found it
+.code

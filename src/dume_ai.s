@@ -828,9 +828,9 @@ th_locate:
         sta py
         lda th_y + MAP_MAXTH,y
         sta py + 1
-        lda #<MAP_ROOT
+        lda zroot
         sta nid
-        lda #>MAP_ROOT
+        lda zroot + 1
         sta nid + 1
 @l:     jsr node_get
         jsr node_side
