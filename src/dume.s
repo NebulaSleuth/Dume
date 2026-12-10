@@ -690,15 +690,21 @@ frame:
         jsr tadd
         jsr cpu_end
         ; counters
+        clc                             ; (with what was drawn early: flush)
         lda nf
+        adc fl_nf
         sta t0
         lda nf + 1
+        adc fl_nf + 1
         sta t1
         ldx #R_NF
         jsr radd16b
+        clc
         lda np
+        adc fl_np
         sta t0
         lda np + 1
+        adc fl_np + 1
         sta t1
         ldx #R_NP
         jsr radd16b
@@ -795,6 +801,94 @@ irq:    pha
 bufs_lo: .byte <BUF0, <BUF1, <BUF2
 bufs_hi: .byte >BUF0, >BUF1, >BUF2
 bufs_b2: .byte ^BUF0, ^BUF1, ^BUF2
+
+; The records are full in the middle of a frame: those there are go to the
+; lists and are drawn now, into this frame's buffer (the last frame's lists
+; finish first, and the buffer must be off the screen, as in flip), and the
+; records start again.  The sprites' wait for the end of the frame: they go
+; over the walls.  X, Y and t0-t7 are kept.
+flush:
+        stx fl_x
+        sty fl_y
+        ldx #7
+:       lda t0,x
+        pha
+        dex
+        bpl :-
+        jsr dma_drain
+:       lda dispbuf
+        cmp buf
+        beq :-
+        clc                             ; (for the counts of the frame)
+        lda fl_nf
+        adc nf
+        sta fl_nf
+        lda fl_nf + 1
+        adc nf + 1
+        sta fl_nf + 1
+        clc
+        lda fl_np
+        adc np
+        sta fl_np
+        lda fl_np + 1
+        adc np + 1
+        sta fl_np + 1
+        lda nsp
+        pha
+        lda nsp + 1
+        pha
+        lda buf
+        pha
+        lda #0
+        sta nsp
+        sta nsp + 1
+        jsr kick
+        jsr dma_drain
+        pla
+        sta buf
+        pla
+        sta nsp + 1
+        pla
+        sta nsp
+        lda #0
+        sta nf
+        sta nf + 1
+        sta np
+        sta np + 1
+        ldx #4
+:       sta lastf_ok,x
+        dex
+        bpl :-
+        jsr rec_start
+        ldx #0
+:       pla
+        sta t0,x
+        inx
+        cpx #8
+        bne :-
+        ldx fl_x
+        ldy fl_y
+        rts
+
+; The record pointers at the start of their buffers.
+rec_start:
+        lda #<FREC
+        sta frp
+        lda #>FREC
+        sta frp + 1
+        lda #<FVAL
+        sta fvp
+        lda #>FVAL
+        sta fvp + 1
+        lda #<PREC
+        sta prp
+        lda #>PREC
+        sta prp + 1
+        lda #<PSTEP
+        sta psp
+        lda #>PSTEP
+        sta psp + 1
+        rts
 
 ; Scatter this frame's records into the lists and start the fill list.
 kick:
@@ -1115,22 +1209,11 @@ render:
         sta np
         sta np + 1
         sta stp
-        lda #<FREC
-        sta frp
-        lda #>FREC
-        sta frp + 1
-        lda #<FVAL
-        sta fvp
-        lda #>FVAL
-        sta fvp + 1
-        lda #<PREC
-        sta prp
-        lda #>PREC
-        sta prp + 1
-        lda #<PSTEP
-        sta psp
-        lda #>PSTEP
-        sta psp + 1
+        sta fl_nf
+        sta fl_nf + 1
+        sta fl_np
+        sta fl_np + 1
+        jsr rec_start
         lda lowd_next                   ; this frame's detail: pieces and fills 1 or 2 columns wide
         sta lowd
         clc
@@ -4036,13 +4119,13 @@ fill:   PCOUNT 3
         sta (t0),y
         inc st_merged
         rts
-@new:   lda nf + 1                      ; room?
+@new:   lda nf + 1                      ; room?  If not: what there is is drawn now
         cmp #>MAXF
         bcc :+
         lda nf
         cmp #<MAXF
         bcc :+
-        rts
+        jsr flush
 :       ldy fkind
         lda frp
         sta lastf_p,y
@@ -4122,13 +4205,13 @@ piece:  PCOUNT 4
 :       lda far
         beq :+
         jmp wall_fill
-:       lda np + 1                      ; room (the sprites' records come down from the top)
+:       lda np + 1                      ; room?  If not: what there is is drawn now
         cmp #>MAXW
         bcc :+
         lda np
         cmp #<MAXW
         bcc :+
-        rts
+        jsr flush
 :       stx pk
         dec py1                         ; actual rows
         dec py2
@@ -5875,6 +5958,10 @@ dsh:      .res 1
 bbidx:    .res 1
 fracmask: .res 1                ; $FF: the build takes start fractions
 pfrac:    .res 1
+fl_x:     .res 1                ; flush: X and Y kept, the records drawn early this frame
+fl_y:     .res 1
+fl_nf:    .res 2
+fl_np:    .res 2
 vc_i:     .res 1                ; the vertex cache's place in use
 pleg:     .res 1
 mvs:      .res 3
