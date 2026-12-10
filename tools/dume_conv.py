@@ -487,37 +487,6 @@ def things(m, spr):
     return out, fr
 
 
-# The sounds: (name in the game, lump, priority: a sound gives way to one of
-# its priority or above).  Each is 8000 samples a second, a value for the
-# SID's volume register a sample, and starts on an 8 KB page of XRAM, where
-# the player's window reads it.
-SOUNDS = [("PISTOL", "DSPISTOL", 3), ("SHOTGN", "DSSHOTGN", 3), ("PUNCH", "DSPUNCH", 3),
-          ("DOROPN", "DSDOROPN", 1), ("DORCLS", "DSDORCLS", 1), ("LIFT", "DSPSTART", 1),
-          ("SWITCH", "DSSWTCHN", 2), ("ITEM", "DSITEMUP", 2), ("WPNUP", "DSWPNUP", 2),
-          ("PLPAIN", "DSPLPAIN", 4), ("PLDETH", "DSPLDETH", 5), ("POPAIN", "DSPOPAIN", 2),
-          ("PODTH", "DSPODTH1", 2), ("BGDTH", "DSBGDTH1", 2), ("SGTDTH", "DSSGTDTH", 2),
-          ("POSIT", "DSPOSIT1", 1), ("BGSIT", "DSBGSIT1", 1), ("SGTSIT", "DSSGTSIT", 1),
-          ("FIRSHT", "DSFIRSHT", 2), ("CLAW", "DSCLAW", 2), ("SGTATK", "DSSGTATK", 2),
-          ("NOWAY", "DSNOWAY", 1)]
-SND_RATE = 8000
-SND_MAX = 2 * SND_RATE          # the longest kept, in samples
-
-
-def sound(w, lump):
-    """the lump as SND_RATE volume-register values (0-15)"""
-    d = w.lump(w.last(lump))
-    fmt, rate, n = struct.unpack_from("<HHI", d)
-    assert fmt == 3, lump
-    pcm = [v - 128 for v in d[8 + 16:8 + n - 16]]       # (16 bytes of padding at each end)
-    step = rate / SND_RATE
-    out = []
-    for k in range(min(SND_MAX, int(len(pcm) / step))):
-        a, e = int(k * step), max(int(k * step) + 1, int((k + 1) * step))
-        out.append(sum(pcm[a:e]) / (e - a))             # (the mean of what falls in the sample: a low pass)
-    peak = max(1, max(abs(v) for v in out))
-    return bytes(max(0, min(15, round(7.5 + v * 7.5 / peak))) for v in out)
-
-
 def convert(wadpath, mapname, budget):
     w = wadlib.Wad(wadpath)
     m = w.map(mapname)
@@ -874,13 +843,6 @@ def convert(wadpath, mapname, budget):
         xram[x:x + len(room[2])] = room[2]
     ram_parts = [(x, room[0], len(room[2])) for room, x in zip(rooms, room_x)]
     ram_parts.append((game_x, RAM_GAME, len(game)))
-    # the sounds, after everything else
-    snd = []
-    for name, lump, prio in SOUNDS:
-        data = sound(w, lump)
-        xram += bytes((-len(xram)) % 8192)
-        snd.append((name, len(xram) >> 13, len(data), prio))
-        xram += data
     consts = dict(SPRTAB_X=sprtab_x, MAP_NTHINGS=len(thinglist), MAP_MAXTH=nth,
                   M_WALK=M_WALK, M_ATTACK=M_ATTACK, M_PAIN=M_PAIN, M_DEATH=M_DEATH)
     consts.update({"TK_" + k: v for k, v in TK.items()})
@@ -901,7 +863,6 @@ def convert(wadpath, mapname, budget):
                 sprite_bytes=len(spr.data), nframes=len(spr.frames),
                 nnodes=len(m.nodes), nsegs=len(m.segs), nssec=len(m.subsectors),
                 tex_bytes_one_shade=one, xram_len=len(xram), viewz=VIEWZ,
-                sounds=snd,
                 textures={n: dict(id=tid[n], **tex_info[n]) for n in names})
     return bytes(xram), info
 
@@ -942,15 +903,6 @@ def write_inc(info, path):
     lines.append("")
     for k, v in info["consts"].items():
         lines.append(f"{k:<13} = {v}")
-    lines += ["", "; the sounds: page of XRAM, minus the length, priority"]
-    for i, (name, page, n, prio) in enumerate(info["sounds"]):
-        lines.append(f"SND_{name:<9} = {i}")
-    lines.append(".macro SND_TABLES")
-    for k, f in (("snd_pl", lambda s: s[1] & 255), ("snd_ph", lambda s: s[1] >> 8),
-                 ("snd_nl", lambda s: (-s[2]) & 255), ("snd_nh", lambda s: ((-s[2]) >> 8) & 255),
-                 ("snd_pr", lambda s: s[3])):
-        lines.append(f"{k}: .byte " + ", ".join(str(f(s)) for s in info["sounds"]))
-    lines.append(".endmacro")
     open(path, "w", newline="\n").write("\n".join(lines) + "\n")
 
 

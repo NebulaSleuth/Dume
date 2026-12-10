@@ -33,8 +33,7 @@
 ; three weapons and a status bar on the VIC-II's text screen under a
 ; 160x168 view.  The BSP nodes are fetched from XRAM like the subsectors,
 ; which leaves C64 RAM for all that.
-; The WAD's sound effects play through the SID's volume register, one at a
-; time (snd_play).
+; Sound effects are made on the SID's three voices (snd_play).
 ;
 ; Controls (joystick in port 2, and the keyboard):
 ;   up, down        walk
@@ -276,9 +275,9 @@ spsp    = $E3
 main:
         lda #$35                        ; RAM under BASIC and KERNAL, I/O on
         sta $01
-        lda #<snd_nmi
+        lda #<nmi
         sta $FFFA
-        lda #>snd_nmi
+        lda #>nmi
         sta $FFFB
         lda VICX_CAP_BLIT               ; scaled copy and lists in VRAM?
         and #VICX_BLIT_SCALED | VICX_BLIT_LIST
@@ -323,104 +322,155 @@ main:
 .endif
         jmp play
 
-; --- sounds ----------------------------------------------------------------------
-; The WAD's sound effects, one at a time: 8000 values a second for the SID's
-; volume register, straight from XRAM.  A CIA 2 timer NMI maps the sound's
-; 8 KB page at $4000 (window 0) for the one read, so the handler itself must
-; not be there; the program under the window is untouched.  A sound gives
-; way to one of its priority or above.  (A profiling or benchmark build has
-; no room, and no use for them.)
-.if .defined(DUME_PROF) .or .defined(DUME_BENCH)
-snd_nmi: rti
-snd_play: rts
-.else
-snd_nmi:
-        pha
-        lda $01                         ; (the I/O may be switched out: sprite records)
-        pha
-        lda #$35
-        sta $01
-        lda snd_on                      ; (the RESTORE key gets here too)
-        beq snd_done
-        lda #VICX_SLOT_4000 | VICX_SLOT_ON
-        sta VICX_W0_SLOT
-snd_rd: lda $4000                       ; (the address moves on)
-        sta $D418
-        lda #0
-        sta VICX_W0_SLOT
-        inc snd_rd + 1
-        bne snd_cnt
-        inc snd_rd + 2
-        lda snd_rd + 2
-        cmp #$60
-        bne snd_cnt
-        lda #$40                        ; the next page
-        sta snd_rd + 2
-        inc snd_pg
-        bne :+
-        inc snd_pg + 1
-:       lda snd_pg
-        sta VICX_W0_PAGEL
-        lda snd_pg + 1
-        sta VICX_W0_PAGEH
-snd_cnt:
-        inc snd_left
-        bne snd_done
-        inc snd_left + 1
-        bne snd_done
-        lda #$7F                        ; the end: no more NMIs
-        sta $DD0D
-        lda #0
-        sta snd_on
-snd_done:
-        lda $DD0D
-        pla
-        sta $01
-        pla
-        rti
-.assert * < $4000, error, "the sound NMI must be below its window"
+nmi:    rti
 
-; Start sound A, unless one of a higher priority is playing.  X and Y are kept.
+; --- sounds ----------------------------------------------------------------------
+; Sound effects on the SID's three voices: each a waveform and envelope at a
+; pitch that slides for so many frames, then released.  snd_tick runs in the
+; frame IRQ; a new sound takes the voice with the least left to play.
+; (Samples through the volume register were tried: static on the C64U's SID.
+; A profiling or benchmark build has no room, and no use for sounds.)
+.if .defined(DUME_PROF) .or .defined(DUME_BENCH)
+snd_tick: rts
+snd_play: rts
+SND_PISTOL = 0
+SND_SHOTGN = 0
+SND_PUNCH = 0
+SND_DOROPN = 0
+SND_LIFT = 0
+SND_SWITCH = 0
+SND_ITEM = 0
+SND_PLPAIN = 0
+SND_PLDETH = 0
+SND_POPAIN = 0
+SND_PODTH = 0
+SND_BGDTH = 0
+SND_SGTDTH = 0
+SND_POSIT = 0
+SND_BGSIT = 0
+SND_SGTSIT = 0
+SND_FIRSHT = 0
+SND_CLAW = 0
+SND_SGTATK = 0
+SND_NOWAY = 0
+.else
+.macro SOUND name, ctrl, ad, sr, pitch, slide, frames
+name = (* - snd_tab) / 7
+        .byte ctrl | 1, ad, sr, pitch, <(slide), >(slide), frames
+.endmacro
+SW_TRI   = $10
+SW_SAW   = $20
+SW_PULSE = $40
+SW_NOISE = $80
+; pitch: the frequency's high byte (16 is 240 Hz); slide: added to the 16-bit frequency a frame
+snd_tab:
+        SOUND SND_PISTOL, SW_NOISE, $06, $00, $58, -$0300, 10
+        SOUND SND_SHOTGN, SW_NOISE, $09, $00, $30, -$0100, 22
+        SOUND SND_PUNCH,  SW_NOISE, $03, $00, $10, 0, 4
+        SOUND SND_DOROPN, SW_SAW,   $24, $A6, $04, $0010, 40
+        SOUND SND_LIFT,   SW_PULSE, $24, $A6, $03, 0, 30
+        SOUND SND_SWITCH, SW_TRI,   $03, $00, $30, 0, 3
+        SOUND SND_ITEM,   SW_TRI,   $00, $F3, $38, $0400, 6
+        SOUND SND_PLPAIN, SW_SAW,   $00, $F4, $30, -$0200, 12
+        SOUND SND_PLDETH, SW_SAW,   $00, $F8, $40, -$0100, 50
+        SOUND SND_POPAIN, SW_PULSE, $00, $F3, $20, -$0100, 8
+        SOUND SND_PODTH,  SW_NOISE, $0B, $00, $30, -$00C0, 30
+        SOUND SND_BGDTH,  SW_SAW,   $00, $F8, $18, -$0040, 40
+        SOUND SND_SGTDTH, SW_NOISE, $0C, $00, $0C, -$0010, 40
+        SOUND SND_POSIT,  SW_PULSE, $22, $A5, $14, $0080, 20
+        SOUND SND_BGSIT,  SW_SAW,   $22, $A5, $0C, $0060, 20
+        SOUND SND_SGTSIT, SW_NOISE, $22, $C6, $06, $0010, 25
+        SOUND SND_FIRSHT, SW_NOISE, $0A, $00, $60, -$0180, 25
+        SOUND SND_CLAW,   SW_NOISE, $04, $00, $70, 0, 5
+        SOUND SND_SGTATK, SW_NOISE, $06, $00, $10, 0, 10
+        SOUND SND_NOWAY,  SW_PULSE, $00, $F3, $0A, -$0040, 8
+snd_voff: .byte 0, 7, 14
+
+; Start sound A.  X and Y are kept.
 snd_play:
         stx snd_x
-        tax
-        lda sndok
-        beq @out
-        lda snd_on
-        beq @go
-        lda snd_pr,x
-        cmp snd_cur
-        bcc @out
-@go:    lda #$7F
-        sta $DD0D
+        sty snd_y
+        sta snd_e                       ; * 7
+        asl a
+        asl a
+        asl a
+        sec
+        sbc snd_e
+        sta snd_e
+        php
+        sei
+        ldy #0                          ; the voice with the least left
+        lda sv_tm
+        cmp sv_tm + 1
+        bcc :+
+        beq :+
+        ldy #1
+        lda sv_tm + 1
+:       cmp sv_tm + 2
+        bcc :+
+        beq :+
+        ldy #2
+:       sty snd_v
+        ldx snd_voff,y
+        ldy snd_e
         lda #0
-        sta $DD0E
-        lda $DD0D
-        lda snd_pr,x
-        sta snd_cur
-        lda snd_pl,x
-        sta snd_pg
-        sta VICX_W0_PAGEL
-        lda snd_ph,x
-        sta snd_pg + 1
-        sta VICX_W0_PAGEH
+        sta $D404,x                     ; the gate off first: the envelope starts again
+        sta $D400,x
+        lda snd_tab + 1,y
+        sta $D405,x
+        lda snd_tab + 2,y
+        sta $D406,x
+        lda snd_tab + 3,y
+        sta $D401,x
+        lda snd_tab,y
+        sta $D404,x
+        ldx snd_v
+        sta sv_ct,x
         lda #0
-        sta snd_rd + 1
-        lda #$40
-        sta snd_rd + 2
-        lda snd_nl,x
-        sta snd_left
-        lda snd_nh,x
-        sta snd_left + 1
-        lda #1
-        sta snd_on
-        lda #$81                        ; timer A underflow: NMI
-        sta $DD0D
-        lda #$11                        ; start, continuous, load the latch
-        sta $DD0E
-@out:   ldx snd_x
+        sta sv_fl,x
+        lda snd_tab + 3,y
+        sta sv_fh,x
+        lda snd_tab + 4,y
+        sta sv_dl,x
+        lda snd_tab + 5,y
+        sta sv_dh,x
+        lda snd_tab + 6,y
+        sta sv_tm,x
+        plp
+        ldx snd_x
+        ldy snd_y
         rts
-        SND_TABLES
+
+; Once a frame (the IRQ): each voice's pitch slides on; at its end the gate goes off.
+snd_tick:
+        tya
+        pha
+        ldy #2
+@v:     lda sv_tm,y
+        beq @next
+        ldx snd_voff,y
+        clc
+        lda sv_fl,y
+        adc sv_dl,y
+        sta sv_fl,y
+        sta $D400,x
+        lda sv_fh,y
+        adc sv_dh,y
+        sta sv_fh,y
+        sta $D401,x
+        sec
+        lda sv_tm,y
+        sbc #1
+        sta sv_tm,y
+        bne @next
+        lda sv_ct,y
+        and #$FE
+        sta $D404,x
+@next:  dey
+        bpl @v
+        pla
+        tay
+        rts
 .endif
 
 ; --- profiling (a build with -D DUME_PROF) ---------------------------------------
@@ -523,41 +573,23 @@ prof_n: .byte 0
 .segment "ONCE"
 once:
 .if .not (.defined(DUME_PROF) .or .defined(DUME_BENCH))
-        lda #$7F                        ; the sounds: no NMIs yet; the timer at 8000 a second
-        sta $DD0D
-        lda #0
-        sta $DD0E
-        sta snd_on
-        sta $DD05
-        ldx #123                        ; (985248 / 8000)
-        lda $02A6                       ; the KERNAL's PAL flag
-        bne :+
-        ldx #128                        ; (1022727 / 8000)
-:       stx $DD04
-        lda VICX_CAP_FEAT               ; and only where VIC-X has the windows
-        and #VICX_FEAT_WINDOWS
-        sta sndok
-        ; the volume register alone is all but silent where the SID's output
-        ; has no level of its own (an 8580, most emulations): the three
-        ; voices held at their top, a pulse with the test bit set, give it one
-        ldx #14
-:       lda #$FF
-        sta $D402,x
-        sta $D403,x
-        lda #$00
-        sta $D405,x
-        lda #$F0
-        sta $D406,x
-        lda #$49                        ; pulse, test, gate
+        ldx #14                         ; the sounds: the voices quiet, pulses square, full volume
+:       lda #0
         sta $D404,x
+        sta $D402,x
+        lda #$08
+        sta $D403,x
         txa
         sec
         sbc #7
         tax
         bpl :-
         lda #0
-        sta $D417                       ; no filter
-        lda #8
+        sta sv_tm
+        sta sv_tm + 1
+        sta sv_tm + 2
+        sta $D417
+        lda #$0F
         sta $D418
 .endif
 .if .not(.defined(DUME_SLOW) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
@@ -902,6 +934,11 @@ irq:    pha
         and #VICX_IRQ_FRAME
         beq @out
         sta VICX_IRQ_STAT               ; (1 clears)
+        txa
+        pha
+        jsr snd_tick
+        pla
+        tax
         lda pendok
         beq @out
         txa
@@ -6101,12 +6138,16 @@ fl_x:     .res 1                ; flush: X and Y kept, the records drawn early t
 fl_y:     .res 1
 fl_nf:    .res 2
 fl_np:    .res 2
-sndok:    .res 1                ; not 0: sounds can play
-snd_on:   .res 1                ; one is playing
-snd_cur:  .res 1                ; its priority
-snd_pg:   .res 2                ; its page of XRAM
-snd_left: .res 2                ; minus the samples left
-snd_x:    .res 1
+snd_x:    .res 1                ; snd_play: X and Y kept, the sound * 7, the voice
+snd_y:    .res 1
+snd_e:    .res 1
+snd_v:    .res 1
+sv_tm:    .res 3                ; the voices: frames left, frequency, its slide, the control byte
+sv_fl:    .res 3
+sv_fh:    .res 3
+sv_dl:    .res 3
+sv_dh:    .res 3
+sv_ct:    .res 3
 vc_i:     .res 1                ; the vertex cache's place in use
 pleg:     .res 1
 mvs:      .res 3
