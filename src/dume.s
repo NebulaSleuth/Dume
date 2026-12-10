@@ -498,6 +498,11 @@ once:
         lda #0
         sta VICX_DMA_CMD
         DMA_WAIT
+        lda #0                          ; no list has an end yet (kick takes the last ends out
+        sta oldnf                       ; again; a new level goes on from the old one's)
+        sta oldnf + 1
+        sta oldnp
+        sta oldnp + 1
         ; CIA 1 timers A and B as one 32-bit down counter of microseconds
         lda #$FF
         sta $DC04
@@ -611,11 +616,6 @@ setup:
         lda #0
         sta VICX_DMA_CMD
         DMA_WAIT
-        lda #0
-        sta oldnf
-        sta oldnf + 1
-        sta oldnp
-        sta oldnp + 1
         ; the scatter: four chained descriptors, C64 RAM to the lists
         DMA_DESC 0, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, FREC, FLIST + 6, 7, 0, 7, 32, 0, 0, 1
         DMA_DESC 1, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM | VICX_DMA_2D, FVAL, FLIST + 18, 1, 0, 1, 32, 0, 0, 2
