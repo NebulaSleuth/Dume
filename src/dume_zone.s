@@ -769,6 +769,17 @@ zn_next:
         jsr uci_exec
         jsr @open
         bcc @load
+        ldx #<zn_c_cd                   ; nor there: the folder the build names (NEXT_DIR)
+        ldy #>zn_c_cd
+        lda #2
+        jsr uci_send
+        ldx #<next_dir
+        ldy #>next_dir
+        lda #NEXT_DIR_LEN
+        jsr uci_send
+        jsr uci_exec
+        jsr @open
+        bcc @load
         jmp @no
 @load:  ldx #<uci_c_loadreu
         ldy #>uci_c_loadreu
@@ -815,6 +826,7 @@ zn_next:
         sta CARRY
 .endif
         rts
+zn_c_cd: .byte $01, $11                  ; DOS1, CHANGE_DIR
 
 .code
 .bss
