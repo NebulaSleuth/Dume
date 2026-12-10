@@ -843,7 +843,9 @@ def convert(wadpath, mapname, budget):
     fixed = 1024 + nz * ZREC + 2 * lvlen + 1024 + 2048
     for zd in zdata:
         fixed += ram_len + GAME_ROOM + 512 + 2 * lvn + len(zd["block"]) + len(zd["grid"]) + 1024
-    nshades = max(2, min(8, (budget - fixed) // (one + SPRITE_SHADE)))
+    zbytes = sum(ram_len + GAME_ROOM + 512 + 2 * lvn + len(zd["block"]) for zd in zdata)
+    fixed += (zbytes // 0x80000 + 1) * max(ram_len + GAME_ROOM + 512 + 2 * lvn, max(len(zd["block"]) for zd in zdata))
+    nshades = max(2, min(8, (budget - fixed) // (one + SPRITE_SHADE)))   # (and room for keeping blocks in one bank)
     levels = shade_levels(nshades)
     allused = set()
     for lev in levels:
@@ -873,7 +875,14 @@ def convert(wadpath, mapname, budget):
     def align(n):
         while len(xram) % n:
             xram.append(0)
+
+    def one_bank(n):
+        """the next n bytes in one 512 KB bank: an REU transfer wraps
+        round within its bank (the 1750's address counter is 19 bits)"""
+        if len(xram) >> 19 != (len(xram) + n - 1) >> 19:
+            xram.extend(bytes(-len(xram) & 0x7FFFF))
     align(256)
+    one_bank(3 * 256 + 2 * lvlen + 512)
     lv_x = len(xram)                                # the level's state, as play changes it
     xram += bytes(lvlen)
     align(256)
@@ -902,6 +911,7 @@ def convert(wadpath, mapname, budget):
     thinglist, frames = things(m, spr)
     assert len(thinglist) == len(spots)
     align(8)
+    one_bank(8 * 256)
     sprtab_x = len(xram)
     assert len(spr.frames) <= 256, f"{len(spr.frames)} sprite frames"
     xram += bytes(8 * len(spr.frames))
@@ -1035,6 +1045,7 @@ def convert(wadpath, mapname, budget):
     zt = bytearray()
     for zi, (zd, zx) in enumerate(zip(zdata, zinfo)):
         align(256)
+        one_bank(sum(rlen) + len(zx["game"]) + len(zx["ids"]) + len(zx["ths"]))
         r0 = len(xram)
         xram += zx["rooms"][0]
         r1 = len(xram)
@@ -1046,6 +1057,7 @@ def convert(wadpath, mapname, budget):
         thx = len(xram)
         xram += zx["ths"]
         align(256)
+        one_bank(len(zd["block"]))                  # (subsectors and nodes are fetched by the REU)
         nb = len(xram)
         xram += zd["block"]
         align(256)
