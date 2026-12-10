@@ -45,7 +45,7 @@
 ;   F3              window: narrow (128 columns of the 160; it starts so), full
 ;   F5              far walls: flat, in their texture's average colour (it starts so), or textured
 ;   + and -         test: far walls textured out to further, or less far (4 rows of a 128-unit wall a press)
-;   X               test: monsters in full detail when the walls are in low, or as the walls
+;   X               test: monsters in full detail when the walls are in low (it starts so), or as the walls
 ;   F7 at start     the benchmark first (or always, built with DUME_BENCH)
 ;
 ; Dume stops with instructions and goes back to BASIC where it cannot run:
@@ -302,12 +302,11 @@ main:
         lda #1                          ; the narrow window to begin with (F3 changes it)
         sta narrow
         sta farflat
+        sta sprfull                     ; monsters in full detail (X changes it)
         lda #<FAR_S
         sta fars
         lda #>FAR_S
         sta fars + 1
-        lda #0
-        sta sprfull
         jsr game_init
 .ifndef DUME_BENCH
         lda #$FE                        ; the benchmark only with F7 held
