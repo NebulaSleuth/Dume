@@ -44,7 +44,8 @@
 ;   F1              detail: automatic, high, low
 ;   F3              window: narrow (128 columns of the 160; it starts so), full
 ;   F5              far walls: textured (it starts so), or flat, in their texture's average colour
-;   + and -         test: far walls textured out to further, or less far (4 rows of a 128-unit wall a press)
+;   + and -         test: how far out walls are textured: - brings the flat walls nearer, + sends them
+;                   further, out of sight in the end (4 rows of a 128-unit wall a press)
 ;   X               test: monsters in full detail when the walls are in low (it starts so), or as the walls
 ;   F7 at start     the benchmark first (or always, built with DUME_BENCH)
 ;
@@ -93,8 +94,11 @@ FLIST   = $17E00                ; fill descriptors (list in VRAM)
 PLIST   = $1A800                ; scaled-copy descriptors
 .assert PLIST + (MAXP + 1) * 32 <= $20000, error, "the lists run past VRAM"
 MAXF    = 320                   ; fill records a frame
-.ifndef FAR_S
-FAR_S   = 768                   ; a wall at a scale under this is drawn flat (F5), to begin with
+.ifdef FAR_S                            ; (a test build's: far walls flat from the start)
+FAR_START = FAR_S
+.else
+FAR_START = 0                   ; every wall textured to begin with
+FAR_S   = 768                   ; a wall at a scale under this is drawn flat, when F5 switches that on
 .endif
 MAXW    = 448                   ; piece records a frame: the walls',
 MAXS    = 255                   ; the sprites'
@@ -302,12 +306,11 @@ main:
         lda #1                          ; the narrow window to begin with (F3 changes it)
         sta narrow
         sta sprfull                     ; monsters in full detail (X changes it)
-        lda #<FAR_S
-        sta fars
-        lda #>FAR_S
-        sta fars + 1
-        lda #0                          ; far walls textured (F5 makes them flat)
         sta farflat
+        lda #<FAR_START                 ; every wall textured: no wall is far (- and F5 change that)
+        sta fars
+        lda #>FAR_START
+        sta fars + 1
         jsr game_init
 .ifndef DUME_BENCH
         lda #$FE                        ; the benchmark only with F7 held

@@ -370,6 +370,8 @@ detail_tick:
 :       lda ktedge                      ; + and -: where far walls go flat
         and #$09
         beq @nofar
+        ldx #1                          ; (and far walls are on)
+        stx farflat
         and #1
         beq @fminus
         sec                             ; +: textured further out
@@ -431,6 +433,15 @@ detail_tick:
         eor #1
         sta farflat
         tax
+        beq @f5m
+        lda fars                        ; on with no distance set: the usual one
+        ora fars + 1
+        bne @f5m
+        lda #<FAR_S
+        sta fars
+        lda #>FAR_S
+        sta fars + 1
+@f5m:
         lda fmsg_lo,x
         ldy fmsg_hi,x
         jsr message
