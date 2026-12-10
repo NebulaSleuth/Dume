@@ -835,13 +835,14 @@ def convert(wadpath, mapname, budget):
         for v in thing_secs:
             weight[v] += 1
         tcap = TCAP
+        tproom = 6 * max(1, len(dests))             # the teleporters' places, in every zone's tables
         while True:                                 # the things a zone may hold, then fewer
             zones, primary, too_big = dz.cut(m, split.sees, s0, limit, split.adj, way, weight, tcap)
             st = zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex)
             nmv = max(1, max(len(z["movers"]) for z in st))
             nln = max(1, max(len(z["lines"]) for z in st))
             nth = max(z["things"] for z in st)
-            if nmv * 7 + nln * 10 + (nth + SPARE_THINGS) * 13 <= GAME_ROOM or tcap <= 64:
+            if nmv * 7 + nln * 10 + (nth + SPARE_THINGS) * 13 + tproom <= GAME_ROOM or tcap <= 64:
                 break
             tcap -= 16
         nsect = max(len(z["loaded"]) for z in st) + 1           # and a sector for movers not loaded
@@ -849,7 +850,7 @@ def convert(wadpath, mapname, budget):
         nmv = max(1, max(len(z["movers"]) for z in st))
         nln = max(1, max(len(z["lines"]) for z in st))
         nth = max(z["things"] for z in st)
-        game = nmv * 7 + nln * 10 + (nth + SPARE_THINGS) * 13
+        game = nmv * 7 + nln * 10 + (nth + SPARE_THINGS) * 13 + tproom
         if len(zones) > NZMAX:
             why = f"{len(zones)} zones (at most {NZMAX})"
         elif nth + SPARE_THINGS > 255:
