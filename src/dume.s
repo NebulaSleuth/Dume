@@ -44,8 +44,8 @@
 ;   F1              detail: automatic, high, low
 ;   F3              window: narrow (128 columns of the 160; it starts so), full
 ;   F5              far walls: textured (it starts so), or flat, in their texture's average colour
-;   + and -         test: how far out walls are textured: - brings the flat walls nearer, + sends them
-;                   further, out of sight in the end (4 rows of a 128-unit wall a press)
+;   + and -         test: the frame rate at which automatic detail goes low (walls two columns wide):
+;                   + keeps high detail down to a lower rate, - goes low sooner
 ;   X               test: monsters in full detail when the walls are in low (it starts so), or as the walls
 ;   F7 at start     the benchmark first (or always, built with DUME_BENCH)
 ;
@@ -95,7 +95,7 @@ PLIST   = $1A800                ; scaled-copy descriptors
 .assert PLIST + (MAXP + 1) * 32 <= $20000, error, "the lists run past VRAM"
 MAXF    = 320                   ; fill records a frame
 .ifdef FAR_S                            ; (a test build's: far walls flat from the start)
-FAR_START = FAR_S
+FAR_START = 1
 .else
 FAR_START = 0                   ; every wall textured to begin with
 FAR_S   = 768                   ; a wall at a scale under this is drawn flat, when F5 switches that on
@@ -306,11 +306,14 @@ main:
         lda #1                          ; the narrow window to begin with (F3 changes it)
         sta narrow
         sta sprfull                     ; monsters in full detail (X changes it)
-        sta farflat
-        lda #<FAR_START                 ; every wall textured: no wall is far (- and F5 change that)
+        lda #7                          ; automatic detail: low at 8.5 frames a second (+ and - change it)
+        sta dlow
+        lda #<FAR_S
         sta fars
-        lda #>FAR_START
+        lda #>FAR_S
         sta fars + 1
+        lda #FAR_START                  ; far walls textured (F5 makes them flat)
+        sta farflat
         jsr game_init
 .ifndef DUME_BENCH
         lda #$FE                        ; the benchmark only with F7 held
@@ -5945,7 +5948,7 @@ vsec:     .res 1
 cellv:    .res 1
 narrow:   .res 1                ; 1: the narrow window
 farflat:  .res 1                ; 1: far walls are drawn flat
-fars:     .res 2                ; under this scale (+ and - change it)
+fars:     .res 2                ; under this scale
 sprfull:  .res 1                ; 1: monsters in every column in low detail too (X)
 far:      .res 1                ; this column is a far wall's
 wx0:      .res 1                ; the window's first column and its width

@@ -357,6 +357,7 @@ game_tick:
 ; eight in a row of 15 and more (four and fewer): high detail then runs at
 ; 12 or so, which does not send it back.  (At 12 a second it switched in the
 ; first room, which looked worse and was fast enough.)
+; The + and - keys move the seven (dlow), and the four with it.
 detail_tick:
         lda ktedge                      ; X: monsters in full detail always, or as the walls
         bpl :+
@@ -367,42 +368,30 @@ detail_tick:
         lda smsg_lo,x
         ldy smsg_hi,x
         jsr message
-:       lda ktedge                      ; + and -: where far walls go flat
+:       lda ktedge                      ; + and -: the frame rate automatic detail goes low at
         and #$09
-        beq @nofar
-        ldx #1                          ; (and far walls are on)
-        stx farflat
+        beq @nodl
+        ldx dlow
         and #1
-        beq @fminus
-        sec                             ; +: textured further out
-        lda fars
-        sbc #128
-        sta fars
-        lda fars + 1
-        sbc #0
-        bcs :+
-        lda #0
-        sta fars
-:       sta fars + 1
-        jmp @fshow
-@fminus:
-        lda fars + 1
-        cmp #>3072
-        bcs @fshow
-        clc
-        lda fars
-        adc #128
-        sta fars
-        bcc @fshow
-        inc fars + 1
-@fshow: lda fars + 1                    ; in rows of a 128-unit wall: the scale / 32
-        sta t1
-        lda fars
-        ldx #5
-:       lsr t1
-        ror a
+        beq @dminus
+        cpx #20                         ; +: high detail down to a lower rate
+        bcs @dshow
+        inx
+        bne @dshow
+@dminus:
+        cpx #4
+        bcc @dshow
         dex
+@dshow: stx dlow
+        stx t0                          ; in frames a second: 60 / dlow
+        lda #60
+        ldx #0
+:       cmp t0
+        bcc :+
+        sbc t0
+        inx
         bne :-
+:       txa
         ldx #$30
 :       cmp #10
         bcc :+
@@ -415,7 +404,7 @@ detail_tick:
         lda #<rmsg
         ldy #>rmsg
         jsr message
-@nofar:
+@nodl:
         lda kf3                         ; F3: the window, narrow or full
         and #2
         beq :+
@@ -433,15 +422,6 @@ detail_tick:
         eor #1
         sta farflat
         tax
-        beq @f5m
-        lda fars                        ; on with no distance set: the usual one
-        ora fars + 1
-        bne @f5m
-        lda #<FAR_S
-        sta fars
-        lda #>FAR_S
-        sta fars + 1
-@f5m:
         lda fmsg_lo,x
         ldy fmsg_hi,x
         jsr message
@@ -467,7 +447,7 @@ detail_tick:
 :       lda lowd_next
         bne @low
         lda dt
-        cmp #7
+        cmp dlow
         bcc @reset
         inc dcnt
         lda dcnt
@@ -475,8 +455,10 @@ detail_tick:
         bcc @out
         lda #1
         bne @set
-@low:   lda dt
-        cmp #5
+@low:   clc                             ; back to high two VIC-X frames under that
+        lda dt
+        adc #2
+        cmp dlow
         bcs @reset
         inc dcnt
         lda dcnt
@@ -510,8 +492,8 @@ smsg_lo: .byte <smsg_wall, <smsg_full
 smsg_hi: .byte >smsg_wall, >smsg_full
 smsg_wall: .byte "MONSTERS: DETAIL AS THE WALLS", 0
 smsg_full: .byte "MONSTERS: FULL DETAIL", 0
-rmsg:    .byte "WALLS FLAT WHEN UNDER "
-rmsg_n:  .byte "00 ROWS HIGH", 0
+rmsg:    .byte "LOW DETAIL UNDER "
+rmsg_n:  .byte "00 FRAMES A SECOND", 0
 dmsg_lo: .byte <dmsg_auto, <dmsg_high, <dmsg_low
 dmsg_hi: .byte >dmsg_auto, >dmsg_high, >dmsg_low
 .ifndef DUME_PROF
@@ -1215,6 +1197,7 @@ msgt:     .res 1
 detail:   .res 1                ; 0 automatic, 1 high, 2 low
 kf3:      .res 1                ; F3: bit 0 held, bit 1 newly pressed
 kf5:      .res 1                ; F5 the same
+dlow:     .res 1                ; automatic detail: low at this many VIC-X frames a frame (+ and -)
 ktest:    .res 1                ; the test keys held: 1 +, 8 -, $80 X
 ktedge:   .res 1                ; and newly pressed
 dcnt:     .res 1                ; frames in a row that say "change"
