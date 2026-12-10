@@ -306,7 +306,7 @@ main:
         lda #1                          ; the narrow window to begin with (F3 changes it)
         sta narrow
         sta sprfull                     ; monsters in full detail (X changes it)
-        lda #7                          ; automatic detail: low at 8.5 frames a second (+ and - change it)
+        lda #10                         ; automatic detail: low at 6 frames a second (+ and - change it)
         sta dlow
         lda #<FAR_S
         sta fars

@@ -357,7 +357,9 @@ game_tick:
 ; eight in a row of 15 and more (four and fewer): high detail then runs at
 ; 12 or so, which does not send it back.  (At 12 a second it switched in the
 ; first room, which looked worse and was fast enough.)
-; The + and - keys move the seven (dlow), and the four with it.
+; The + and - keys move the seven (dlow), and the four with it; it starts at
+; ten now, low at 6 a second and under and high again at 8.5: the engine has
+; got faster since, and low detail is for the heaviest views only.
 detail_tick:
         lda ktedge                      ; X: monsters in full detail always, or as the walls
         bpl :+
