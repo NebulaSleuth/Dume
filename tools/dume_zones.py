@@ -60,24 +60,216 @@ def touching(m):
     return adj
 
 
-def cut(m, sees, start=0, limit=LIMIT):
+def ways(m, adj, parts=None):
+    """where the viewer can go from each sector: its neighbours, and from a
+    teleporter's sector the sectors it leads to (parts: a split sector's
+    parts, by the sector)"""
+    parts = parts or {}
+    way = [set(a) for a in adj]
+    for ld in m.lines:
+        if ld.special in TELEPORT and ld.right != 0xFFFF:
+            dest = set()
+            for k, sec in enumerate(m.sectors):
+                if sec.tag == ld.tag:
+                    dest |= set(parts.get(k, [k]))
+            for a in parts.get(m.sides[ld.right].sector, [m.sides[ld.right].sector]):
+                way[a] |= dest
+    return way
+
+
+class Split:
+    """A sector that sees more than a zone holds is cut by position into
+    parts, each a few of its subsectors, with what each part can see worked
+    out by casting rays over a raster of the map (8 units a cell; one-sided
+    walls stop a ray, heights are not looked at, so a part sees too much
+    rather than too little), kept to what the REJECT table lets the sector
+    see, with every sector next to a seen one added (rays can miss a narrow
+    opening).  The parts are numbered after the map's sectors.
+
+    vss[k]: subsector k's sector or part; vbase[v]: the map's sector of v;
+    sees, adj: as reject() and touching(), over sectors and parts;
+    parts: {sector: [its parts]}; failed: sectors no split brought under
+    the limit."""
+
+    CELL = 8
+
+    def __init__(self, m, sees, limit=LIMIT, log=None, prev=None):
+        ns = len(m.sectors)
+        adj = touching(m)
+        self.m = m
+        ss_sec = []
+        for ss in m.subsectors:
+            sg = m.segs[ss.first]
+            ld = m.lines[sg.line]
+            ss_sec.append(m.sides[ld.right if sg.side == 0 else ld.left].sector)
+        self.vss = list(ss_sec)
+        self.vbase = list(range(ns))
+        self.parts = {}
+        self.failed = []
+        big = [s for s in range(ns) if len(sees[s] | adj[s]) > limit]
+        vsees = [set(x) for x in sees]
+        vadj = [set(x) for x in adj]
+        self.vcache = {}
+        if big:
+            try:
+                import numpy
+            except ImportError:
+                raise SystemExit(f"{m.name}: sectors {big} see more than {limit}; cutting them needs numpy")
+            self.np = numpy
+        if prev is not None and hasattr(prev, "wall"):      # (the rasters and rays of an earlier cut)
+            self.vcache = prev.vcache
+            for k in ("ox", "oy", "W", "H", "ssr", "secr", "wall"):
+                setattr(self, k, getattr(prev, k))
+        elif big:
+            self.raster()
+        for s in big:
+            groups = self.cut_sector(s, [k for k in range(len(ss_sec)) if ss_sec[k] == s], sees, adj, limit)
+            ids = [s] + list(range(len(self.vbase), len(self.vbase) + len(groups) - 1))
+            self.parts[s] = ids
+            self.vbase += [s] * (len(groups) - 1)
+            vsees += [set() for _ in groups[1:]]
+            vadj += [set() for _ in groups[1:]]
+            for v, (g, vis) in zip(ids, groups):
+                for k in g:
+                    self.vss[k] = v
+                vsees[v] = set(vis)
+                vadj[v] = set(adj[s])
+            worst = max(len(vis) for g, vis in groups) + len(groups) - 1
+            if worst > limit:
+                self.failed.append(s)
+            if log:
+                log(f"sector {s} (sees {len(sees[s] | adj[s])}): {len(groups)} parts, each seeing at most {worst}")
+        # a part in the sets of others: every part of its sector, both ways
+        for s, ids in self.parts.items():
+            for v in range(len(vsees)):
+                for x in (vsees[v], vadj[v]):
+                    if s in x:
+                        x |= set(ids)
+            for v in ids:
+                vsees[v] |= set(ids)
+                vadj[v] |= set(ids) - {v}
+                for t in vadj[v]:
+                    vadj[t].add(v)
+        self.sees, self.adj = vsees, vadj
+
+    def raster(self):
+        np, m, C = self.np, self.m, self.CELL
+        xs = [v.x for v in m.vertices]
+        ys = [v.y for v in m.vertices]
+        self.ox, self.oy = min(xs) - 2 * C, min(ys) - 2 * C
+        self.W = (max(xs) - self.ox) // C + 3
+        self.H = (max(ys) - self.oy) // C + 3
+        gx, gy = np.meshgrid(np.arange(self.W), np.arange(self.H))
+        px = (self.ox + gx * C + C // 2).ravel()
+        py = (self.oy + gy * C + C // 2).ravel()
+        nd = m.nodes
+        NX = np.array([n.x for n in nd]); NY = np.array([n.y for n in nd])
+        DX = np.array([n.dx for n in nd]); DY = np.array([n.dy for n in nd])
+        RC = np.array([n.right for n in nd]); LC = np.array([n.left for n in nd])
+        cur = np.full(px.shape, len(nd) - 1)
+        out = np.full(px.shape, -1)
+        live = np.ones(px.shape, bool)
+        while live.any():
+            i = np.nonzero(live)[0]
+            n = cur[i]
+            left = (py[i] - NY[n]) * DX[n] >= DY[n] * (px[i] - NX[n])   # the side as locate() has it
+            c = np.where(left, LC[n], RC[n])
+            leaf = (c & 0x8000) != 0
+            out[i[leaf]] = c[leaf] & 0x7FFF
+            live[i[leaf]] = False
+            cur[i[~leaf]] = c[~leaf]
+        self.ssr = out.reshape(self.H, self.W)
+        sec = np.array([0] * len(m.subsectors))
+        for k, ss in enumerate(m.subsectors):
+            sg = m.segs[ss.first]
+            ld = m.lines[sg.line]
+            sec[k] = m.sides[ld.right if sg.side == 0 else ld.left].sector
+        self.secr = sec[self.ssr]
+        wall = np.zeros((self.H, self.W), bool)
+        for ld in m.lines:
+            if ld.left != 0xFFFF and ld.right != 0xFFFF:
+                continue
+            a, b = m.vertices[ld.v1], m.vertices[ld.v2]
+            n = int(max(abs(b.x - a.x), abs(b.y - a.y)) // 2) + 2
+            t = np.linspace(0, 1, n)
+            wall[((a.y + (b.y - a.y) * t - self.oy) // C).astype(int),
+                 ((a.x + (b.x - a.x) * t - self.ox) // C).astype(int)] = True
+        self.wall = wall
+
+    def visible(self, group):
+        """the map's sectors rays from the subsectors of the group reach"""
+        seen = set()
+        for k in group:
+            if k not in self.vcache:
+                self.vcache[k] = self.visible_ss(k)
+            seen |= self.vcache[k]
+        return seen
+
+    def visible_ss(self, k):
+        np = self.np
+        cells = np.argwhere(self.ssr == k)
+        src = cells[(cells[:, 0] % 6 == 0) & (cells[:, 1] % 6 == 0)]
+        if len(src) == 0 and len(cells):
+            src = cells[len(cells) // 2:len(cells) // 2 + 1]
+        ang = np.linspace(0, 2 * np.pi, 1024, endpoint=False)
+        dx, dy = np.cos(ang), np.sin(ang)
+        steps = np.arange(1, int(np.hypot(self.W, self.H)))                 # a cell a step
+        seen = set()
+        for cy, cx in src:
+            fx = cx + 0.5 + dx[:, None] * steps[None, :]
+            fy = cy + 0.5 + dy[:, None] * steps[None, :]
+            ix = np.clip(fx.astype(int), 0, self.W - 1)
+            iy = np.clip(fy.astype(int), 0, self.H - 1)
+            out = (fx < 0) | (fy < 0) | (fx >= self.W) | (fy >= self.H)
+            stop = self.wall[iy, ix] | out
+            first = np.where(stop.any(axis=1), stop.argmax(axis=1), stop.shape[1])
+            ok = np.arange(stop.shape[1])[None, :] < first[:, None]
+            seen |= set(np.unique(self.secr[iy[ok], ix[ok]]).tolist())
+        return seen
+
+    def cut_sector(self, s, sss, sees, adj, limit):
+        """sector s's subsectors in groups, each with what it needs loaded"""
+        m = self.m
+        mid = {}
+        for k in sss:
+            ss = m.subsectors[k]
+            vs = [m.vertices[m.segs[i].v1] for i in range(ss.first, ss.first + ss.count)]
+            mid[k] = (sum(v.x for v in vs) / len(vs), sum(v.y for v in vs) / len(vs))
+        out, todo = [], [sss]
+        while todo:
+            g = todo.pop()
+            seen = self.visible(g) & sees[s]
+            near = set()
+            for t in seen:
+                near |= adj[t]
+            vis = seen | (near & sees[s]) | adj[s] | {s}
+            if len(vis) + 8 <= limit or len(g) == 1:   # (8: room for the other parts)
+                out.append((g, vis))
+                continue
+            xs = [mid[k][0] for k in g]
+            ys = [mid[k][1] for k in g]
+            axis = 0 if max(xs) - min(xs) >= max(ys) - min(ys) else 1
+            g = sorted(g, key=lambda k: mid[k][axis])
+            todo += [g[:len(g) // 2], g[len(g) // 2:]]
+        return out
+
+
+def cut(m, sees, start=0, limit=LIMIT, adj=None, way=None):
     """-> zones [dict(home=set, loaded=set)], primary [zone of each sector], too_big [sectors that cannot be home]
 
     A zone grows from a seed by the neighbour that adds the fewest loaded
     sectors, until none fits; the next seed is a sector next to a zone
     already made.  Then each zone takes as home the sectors of its
     neighbours that touch it, while they fit."""
-    ns = len(m.sectors)
-    adj = touching(m)
+    ns = len(sees)                                      # (with a split, more than the map's sectors)
+    if adj is None:
+        adj = touching(m)
     need = [sees[s] | adj[s] for s in range(ns)]        # what must be loaded with s as home
     # only sectors the viewer can walk to from the start are ever home; the
     # others (seen only, or reached by a teleporter the engine does not
     # have) are loaded where they are seen and need no zone of their own
-    way = [set(a) for a in adj]                         # (a teleporter leads to its tagged sectors)
-    for ld in m.lines:
-        if ld.special in TELEPORT and ld.right != 0xFFFF:
-            a = m.sides[ld.right].sector
-            way[a] |= {k for k, sec in enumerate(m.sectors) if sec.tag == ld.tag}
+    if way is None:
+        way = ways(m, adj)
     reach, todo = {start}, [start]
     while todo:
         for t in way[todo.pop()]:

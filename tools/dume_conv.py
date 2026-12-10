@@ -669,29 +669,38 @@ def convert(wadpath, mapname, budget):
         return plain[i]
 
     # --- zones ----------------------------------------------------------------
-    ss_sec = []
-    for ss in m.subsectors:
-        first = m.segs[ss.first]
-        ld = m.lines[first.line]
-        ss_sec.append(m.sides[ld.right if first.side == 0 else ld.left].sector)
     sees = dz.reject(w, mapname, ns)
     start = next(t for t in m.things if t.type == 1)
-    s0 = locate(m, start.x, start.y)
-    line_secs = [{m.sides[s].sector for s in (ld.right, ld.left) if s != 0xFFFF} for ld in m.lines]
-    sect_tex = [set() for _ in range(ns)]
+    sect_tex0 = [set() for _ in range(ns)]
     for s in m.sides:
-        sect_tex[s.sector] |= {t for t in (s.upper, s.lower, s.middle) if t != "-"}
+        sect_tex0[s.sector] |= {t for t in (s.upper, s.lower, s.middle) if t != "-"}
+    split = None
+
+    def virtual(limit):
+        """sectors that see too much cut into parts (dume_zones.Split): the
+        zones are made of sectors and parts, `virtual' sectors"""
+        nonlocal split
+        split = dz.Split(m, sees, limit, prev=split)
+        vb = split.vbase
+        ls = [{v for s in (ld.right, ld.left) if s != 0xFFFF for v in split.parts.get(m.sides[s].sector,
+                                                                                     [m.sides[s].sector])}
+              for ld in m.lines]
+        return (split.vss, vb, ls, [sect_tex0[b] for b in vb], dz.ways(m, split.adj, split.parts))
     spr_lumps = w.between(["S_START", "SS_START"], ["S_END", "SS_END"])
     spots = [t for t in m.things if t.flags & 2 and not t.flags & 16
              and (t.type in MONSTERS or (t.type in ITEMS and ITEMS[t.type][1] in spr_lumps))]
-    thing_secs = [ss_sec[locate_ss(m, t.x, t.y)] for t in spots]
+    spot_ss = [locate_ss(m, t.x, t.y) for t in spots]
     left_out = sorted({t.type for t in m.things if t.flags & 2 and not t.flags & 16
                        and t.type not in MONSTERS and t.type not in ITEMS and t.type not in (1, 2, 3, 4, 11)})
     tabs = tables()
     tabs.append(("lighttab", bytes(1024)))         # (its size; filled in below)
     why = None
     for limit in LIMITS:
-        zones, primary, too_big = dz.cut(m, sees, s0, limit)
+        ss_sec, vbase, line_secs, sect_tex, way = virtual(limit)
+        s0 = ss_sec[locate_ss(m, start.x, start.y)]
+        thing_secs = [ss_sec[k] for k in spot_ss]
+        assert not any(mv["sector"] in split.parts for mv in movers), "a moving sector is split"
+        zones, primary, too_big = dz.cut(m, split.sees, s0, limit, split.adj, way)
         st = zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex)
         nsect = max(len(z["loaded"]) for z in st) + 1           # and a sector for movers not loaded
         ntex = max(len(z["tex"]) for z in st)
@@ -714,8 +723,24 @@ def convert(wadpath, mapname, budget):
             break
     if why:
         raise SystemExit(f"{mapname}: {why}, even in zones of {LIMITS[-1]} sectors")
+    for sp, ids in split.parts.items():
+        report.append(f"sector {sp} sees too much: cut by position into {len(ids)} parts")
     if too_big:
-        report.append(f"sectors that see more than {limit} and are home nowhere: {too_big}")
+        report.append(f"sectors that see more than {limit} and are home nowhere: "
+                      f"{sorted({vbase[v] for v in too_big})}")
+    # a seg's sectors as the zones have them: a split sector's part across it
+    seg_front, seg_back = [None] * len(segs), [None] * len(segs)
+    for k, ss in enumerate(m.subsectors):
+        for i in range(ss.first, ss.first + ss.count):
+            seg_front[i] = ss_sec[k]
+            b = segs[i]["back"]
+            if b is not None and b in split.parts:
+                x1, y1, x2, y2 = segs[i]["v"]
+                ln = math.hypot(x2 - x1, y2 - y1) or 1
+                seg_back[i] = ss_sec[locate_ss(m, (x1 + x2) / 2 - 2 * (y2 - y1) / ln,
+                                               (y1 + y2) / 2 + 2 * (x2 - x1) / ln)]
+            else:
+                seg_back[i] = b
     zstart = primary[s0]
     assert zstart >= 0, f"{mapname}: the start's sector {s0} has no zone"
     nz = len(zones)
@@ -735,6 +760,10 @@ def convert(wadpath, mapname, budget):
         gsh += 1
     gw, gh = 256, ((max(ys) - goy) >> gsh) + 1
     lgrid = grid(m, gox, goy, gsh, gw, gh)
+    for i, v in enumerate(lgrid):                   # a split sector's cells: their part
+        if v in split.parts:
+            lgrid[i] = ss_sec[locate_ss(m, gox + (i & 255) * (1 << gsh) + (1 << gsh) // 2,
+                                        goy + (i >> 8) * (1 << gsh) + (1 << gsh) // 2)]
     zdata = []
     for zi, z in enumerate(st):
         local = {s: i for i, s in enumerate(z["loaded"])}
@@ -745,11 +774,11 @@ def convert(wadpath, mapname, budget):
             ss = m.subsectors[k]
             for i in range(ss.first, ss.first + ss.count):
                 sg = segs[i]
-                if sg["back"] is not None and sg["back"] not in local:
+                if seg_back[i] is not None and seg_back[i] not in local:
                     tex, t0 = plain_wall(i)
                     recs[i] = dict(back=0xFF, tex=[tex, "-", "-"], tt=[t0, 0, 0], flags=sg["flags"] & ~4)
                 else:
-                    recs[i] = dict(back=0xFF if sg["back"] is None else local[sg["back"]], tex=sg["tex"],
+                    recs[i] = dict(back=0xFF if seg_back[i] is None else local[seg_back[i]], tex=sg["tex"],
                                    tt=sg["tt"], flags=sg["flags"])
                 ztex |= {t for t in recs[i]["tex"] if t != "-"}
         tid = {n: k + 1 for k, n in enumerate(sorted(ztex))}
@@ -764,7 +793,7 @@ def convert(wadpath, mapname, budget):
             for i in range(ss.first, ss.first + ss.count):
                 sg, r = segs[i], recs[i]
                 block += struct.pack("<hhhhhHBBBBBBBBBBH", *sg["v"], sg["u"], sg["length"],
-                                     local[sg["front"]], r["back"], tid.get(r["tex"][0], 0),
+                                     local[seg_front[i]], r["back"], tid.get(r["tex"][0], 0),
                                      tid.get(r["tex"][1], 0), tid.get(r["tex"][2], 0), r["flags"],
                                      r["tt"][0], r["tt"][1], r["tt"][2], sg["yoff"] & 255, sg["line"])
         # the BSP without the subtrees that hold no subsector of the zone
@@ -974,7 +1003,7 @@ def convert(wadpath, mapname, budget):
             put(name, b)
         local = zd["local"]
         for k in SECT_NAMES:
-            row = [sect_rows[k][s] for s in z["loaded"]]
+            row = [sect_rows[k][vbase[s]] for s in z["loaded"]]
             if k == "sec_flags":                    # bits 1-7: the zone to go to from here, + 1 (0: home)
                 row = [f | (0 if s in z["home"] or primary[s] < 0 else (primary[s] + 1) << 1)
                        for f, s in zip(row, z["loaded"])]

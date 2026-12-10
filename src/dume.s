@@ -5772,6 +5772,8 @@ jtab:
         .byte 2, $FF, 0, 6, $FE, 0, 3, $FF, 0, 6, $FD, 0, 0
 .elseif DUME_JOYTEST = 10               ; the same, further
         .byte 2, $FF, 0, 9, $FE, 0, 3, $FF, 0, 9, $FD, 0, 0
+.elseif DUME_JOYTEST = 11               ; a long walk
+        .byte 2, $FF, 0, 40, $FE, 0, 0
 .endif
 jsi:    .byte 0
 jsc:    .byte 0
