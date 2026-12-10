@@ -93,7 +93,7 @@ class Split:
 
     CELL = 8
 
-    def __init__(self, m, sees, limit=LIMIT, log=None, prev=None):
+    def __init__(self, m, sees, limit=LIMIT, log=None, prev=None, keep=()):
         ns = len(m.sectors)
         adj = touching(m)
         self.m = m
@@ -106,7 +106,7 @@ class Split:
         self.vbase = list(range(ns))
         self.parts = {}
         self.failed = []
-        big = [s for s in range(ns) if len(sees[s] | adj[s]) > limit]
+        big = [s for s in range(ns) if len(sees[s] | adj[s]) > limit and s not in keep]
         vsees = [set(x) for x in sees]
         vadj = [set(x) for x in adj]
         self.vcache = {}
@@ -254,17 +254,22 @@ class Split:
         return out
 
 
-def cut(m, sees, start=0, limit=LIMIT, adj=None, way=None):
+def cut(m, sees, start=0, limit=LIMIT, adj=None, way=None, weight=None, wlimit=None):
     """-> zones [dict(home=set, loaded=set)], primary [zone of each sector], too_big [sectors that cannot be home]
 
     A zone grows from a seed by the neighbour that adds the fewest loaded
     sectors, until none fits; the next seed is a sector next to a zone
     already made.  Then each zone takes as home the sectors of its
-    neighbours that touch it, while they fit."""
+    neighbours that touch it, while they fit.  Fitting is limit sectors
+    loaded at most, and (weight: a number for each sector, the things in
+    it) a total weight of wlimit at most."""
     ns = len(sees)                                      # (with a split, more than the map's sectors)
     if adj is None:
         adj = touching(m)
     need = [sees[s] | adj[s] for s in range(ns)]        # what must be loaded with s as home
+
+    def fits(secs):
+        return len(secs) <= limit and (weight is None or sum(weight[k] for k in secs) <= wlimit)
     # only sectors the viewer can walk to from the start are ever home; the
     # others (seen only, or reached by a teleporter the engine does not
     # have) are loaded where they are seen and need no zone of their own
@@ -276,15 +281,16 @@ def cut(m, sees, start=0, limit=LIMIT, adj=None, way=None):
             if t not in reach:
                 reach.add(t)
                 todo.append(t)
-    too_big = [s for s in range(ns) if len(need[s]) > limit and s in reach]
+    small = [fits(need[s]) for s in range(ns)]
+    too_big = [s for s in range(ns) if not small[s] and s in reach]
     primary = [-1] * ns
     zones = []
     order = [start] + [s for s in range(ns) if s != start and s in reach]
     frontier = []
     while True:
-        seed = next((s for s in frontier if primary[s] < 0 and len(need[s]) <= limit), None)
+        seed = next((s for s in frontier if primary[s] < 0 and small[s]), None)
         if seed is None:
-            seed = next((s for s in order if primary[s] < 0 and len(need[s]) <= limit), None)
+            seed = next((s for s in order if primary[s] < 0 and small[s]), None)
         if seed is None:
             break
         home, loaded = {seed}, set(need[seed])
@@ -293,10 +299,10 @@ def cut(m, sees, start=0, limit=LIMIT, adj=None, way=None):
             best, cost = None, None
             for h in home:
                 for t in way[h]:
-                    if primary[t] >= 0 or len(need[t]) > limit or t not in reach:
+                    if primary[t] >= 0 or not small[t] or t not in reach:
                         continue
                     c = len(need[t] - loaded)
-                    if len(loaded) + c <= limit and (cost is None or c < cost):
+                    if (cost is None or c < cost) and fits(loaded | need[t]):
                         best, cost = t, c
             if best is None:
                 break
@@ -311,9 +317,9 @@ def cut(m, sees, start=0, limit=LIMIT, adj=None, way=None):
             grown = False
             for h in list(z["home"]):
                 for t in adj[h]:
-                    if t in z["home"] or len(need[t]) > limit or t not in reach:
+                    if t in z["home"] or not small[t] or t not in reach:
                         continue
-                    if t in z["own"] or len(z["loaded"] | need[t]) > limit:
+                    if t in z["own"] or not fits(z["loaded"] | need[t]):
                         continue
                     if not any(t in adj[o] for o in z["own"]):   # one sector deep only
                         continue

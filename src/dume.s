@@ -34,6 +34,9 @@
 ; 160x168 view.  The BSP nodes are fetched from XRAM like the subsectors,
 ; which leaves C64 RAM for all that.
 ; Sound effects are made on the SID's three voices (snd_play).
+; A map with more sectors than a byte numbers is played in zones, each with
+; data of its own, loaded as the viewer walks into a sector of another;
+; the exit loads the next map's REU image and program (dume_zone.s).
 ;
 ; Controls (joystick in port 2, and the keyboard):
 ;   up, down        walk
@@ -5774,6 +5777,10 @@ jtab:
         .byte 2, $FF, 0, 9, $FE, 0, 3, $FF, 0, 9, $FD, 0, 0
 .elseif DUME_JOYTEST = 11               ; a long walk
         .byte 2, $FF, 0, 40, $FE, 0, 0
+.elseif DUME_JOYTEST = 12               ; use, walk back, stand, walk on again, stand
+        .byte 2, $FF, 0, 1, $FF, K_USE, 1, $FF, 0, 5, $FD, 0, 2, $FF, 0, 5, $FE, 0, 3, $FF, 0, 0
+.elseif DUME_JOYTEST = 13               ; use, stand as long
+        .byte 2, $FF, 0, 1, $FF, K_USE, 1, $FF, 0, 15, $FF, 0, 0
 .endif
 jsi:    .byte 0
 jsc:    .byte 0

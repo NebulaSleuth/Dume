@@ -12,33 +12,51 @@ and OUTDIR/dume_map.json (the same, for tools/dume_model.py).
 
 XRAM layout (all addresses from 0):
   palette      1024 bytes, the WAD's PLAYPAL as VIC-X entries (R G B 0)
-  RAM image    copied to C64 RAM at RAM_C64 at start: maths tables, then
-               the map's sectors, textures and BSP nodes (see below)
-  subsectors   one record per subsector, 8-byte aligned: sector, 0, then
-               24 bytes per seg: v1 x, y, v2 x, y (s16), texture x at v1
-               (s16), length, front and back sector ($FF none), middle,
-               upper and lower texture (0 none), flags (bit 0 lower
-               unpegged, 1 upper unpegged, 2 two-sided, 3 next to a
-               moving sector, 6 darker, 7 lighter), the texel at the top
-               of the middle, upper and lower wall (0-255, full res), the
-               side's y offset (low byte), linedef (u16)
-  game tables  copied to C64 RAM at RAM_GAME: the moving sectors (sector,
-               kind, speed, the height at rest and at the other end) and
-               the lines that start them (ends, kind, mover), see specials()
-  nodes        the BSP, 24 bytes a node, 8-byte aligned: see node_record()
-  grid         collision grid, page aligned: 256 cells a row, 16 map
-               units a cell (GRID_SHIFT), the sector at the cell's centre
-               or $FF where a wall is closer than RADIUS
+  zone table   32 bytes a zone: where its parts below are, its root node,
+               how many movers and game lines it has (dume_zone.s)
+  level state  what play changes, for the whole level: 16 bytes a thing
+               (x, y, kind, frame, angle, health, state, timer, moved),
+               then 4 a mover (state, timer, height), 1 a game line (done
+               for good); a copy as the level starts, and the loaded
+               zone's things' level numbers
   textures     each wall texture column by column (COLLEN texels a column:
                the texture's height, made longer where a wall needs it to
                wrap), in SHADES pre-shaded copies made with the WAD's
-               COLORMAP
+               COLORMAP; shared by all zones
   sprites      8-byte frame records, then the frames' pixels (Sprites)
+  zones        for each zone (dume_zones.py cuts the map: at most 254
+               sectors loaded, numbered from 0 in the zone):
+    RAM image  copied to C64 RAM when the zone loads, in two rooms: the
+               maths tables, then the zone's sectors and textures (below)
+    game       copied to RAM_GAME: the zone's movers (sector, kind,
+               speed, the height at rest and at the other end), the game
+               lines that start them (ends, kind, mover), room for things
+    numbers    the level numbers of its movers and lines (256 + 256), and
+               of each level thing the subsector it starts in, if here
+    subsectors from the zone's base (node and subsector numbers count from
+               it), 8-byte aligned: sector, 0, then 24 bytes per seg: v1 x,
+               y, v2 x, y (s16), texture x at v1 (s16), length, front and
+               back sector ($FF none: a back sector the zone does not hold
+               makes a one-sided wall), middle, upper and lower texture (0
+               none), flags (bit 0 lower unpegged, 1 upper unpegged, 2
+               two-sided, 3 next to a moving sector, 6 darker, 7
+               lighter), the texel at the top of the middle, upper and
+               lower wall (0-255, full res), the side's y offset (low
+               byte), linedef (u16)
+    nodes      the BSP without the subtrees that hold none of the zone's
+               subsectors, 24 bytes a node: see node_record()
+    grid       collision grid, page aligned: 256 cells a row, 16 map
+               units a cell (GRID_SHIFT), the zone's sector at the cell's
+               centre, or $FF where a wall is closer than RADIUS or the
+               zone does not hold the sector
+  Anything the engine fetches with the REU stays inside one 512 KB bank.
 
 The RAM image (C64 RAM, from RAM_C64):
   tables       page-aligned, see tables() below
   sectors      structure of arrays, NSECT each: floor lo/hi, ceil lo/hi,
-               light (0-15), floor colour, ceiling colour, flags (bit 0 sky)
+               light (0-15), floor colour, ceiling colour, flags (bit 0
+               sky; bits 1-7 the zone the sector is home in + 1, 0 if it
+               is home in this one)
   textures     structure of arrays, NTEX + 1 each (0 = none): XRAM address
                of shade 0 (3 bytes), shade stride (3), column length (2),
                width mask (1), height in texels (2), height in map units (2)
@@ -515,6 +533,7 @@ TEX_NAMES = ("tx_a0", "tx_a1", "tx_a2", "tx_s0", "tx_s1", "tx_s2", "tx_l0", "tx_
 ROOMS = ((RAM_C64, RAM_END), (RAM_HI, RAM_HI_END))
 GAME_ROOM = RAM_GAME_END - RAM_GAME
 LIMITS = (254, 240, 224, 208, 192, 176, 160, 144, 128, 112, 96, 80, 64)
+TCAP = 255 - 16                  # things a zone may hold (SPARE_THINGS more for fireballs and drops)
 DROPS = 32                       # level things for what dead monsters drop
 THREC = 16                       # a level thing: x, y, kind, frame, angle, health, state, timer, moved
 ZREC = 32                        # a zone's entry in the zone table
@@ -680,7 +699,7 @@ def convert(wadpath, mapname, budget):
         """sectors that see too much cut into parts (dume_zones.Split): the
         zones are made of sectors and parts, `virtual' sectors"""
         nonlocal split
-        split = dz.Split(m, sees, limit, prev=split)
+        split = dz.Split(m, sees, limit, prev=split, keep={mv["sector"] for mv in movers})
         vb = split.vbase
         ls = [{v for s in (ld.right, ld.left) if s != 0xFFFF for v in split.parts.get(m.sides[s].sector,
                                                                                      [m.sides[s].sector])}
@@ -699,9 +718,19 @@ def convert(wadpath, mapname, budget):
         ss_sec, vbase, line_secs, sect_tex, way = virtual(limit)
         s0 = ss_sec[locate_ss(m, start.x, start.y)]
         thing_secs = [ss_sec[k] for k in spot_ss]
-        assert not any(mv["sector"] in split.parts for mv in movers), "a moving sector is split"
-        zones, primary, too_big = dz.cut(m, split.sees, s0, limit, split.adj, way)
-        st = zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex)
+        weight = [0] * len(vbase)
+        for v in thing_secs:
+            weight[v] += 1
+        tcap = TCAP
+        while True:                                 # the things a zone may hold, then fewer
+            zones, primary, too_big = dz.cut(m, split.sees, s0, limit, split.adj, way, weight, tcap)
+            st = zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex)
+            nmv = max(1, max(len(z["movers"]) for z in st))
+            nln = max(1, max(len(z["lines"]) for z in st))
+            nth = max(z["things"] for z in st)
+            if nmv * 7 + nln * 10 + (nth + SPARE_THINGS) * 13 <= GAME_ROOM or tcap <= 64:
+                break
+            tcap -= 16
         nsect = max(len(z["loaded"]) for z in st) + 1           # and a sector for movers not loaded
         ntex = max(len(z["tex"]) for z in st)
         nmv = max(1, max(len(z["movers"]) for z in st))
@@ -726,7 +755,7 @@ def convert(wadpath, mapname, budget):
     for sp, ids in split.parts.items():
         report.append(f"sector {sp} sees too much: cut by position into {len(ids)} parts")
     if too_big:
-        report.append(f"sectors that see more than {limit} and are home nowhere: "
+        report.append(f"sectors that see more than {limit}, or too many things, and are home nowhere: "
                       f"{sorted({vbase[v] for v in too_big})}")
     # a seg's sectors as the zones have them: a split sector's part across it
     seg_front, seg_back = [None] * len(segs), [None] * len(segs)
@@ -1129,7 +1158,8 @@ def convert(wadpath, mapname, budget):
                 sprite_bytes=len(spr.data), nframes=len(spr.frames),
                 nnodes=len(m.nodes), nsegs=len(m.segs), nssec=len(m.subsectors),
                 tex_bytes_one_shade=one, xram_len=len(xram), viewz=VIEWZ,
-                zones=zones_out, nzones=nz, zstart=zstart, zt_x=zt_x, zone_limit=limit,
+                zones=zones_out, nzones=nz, primary=primary, vbase=vbase,
+                homes=[sorted(z["home"]) for z in st], loaded=[z["loaded"] for z in st], zstart=zstart, zt_x=zt_x, zone_limit=limit,
                 lv_x=lv_x, lv0_x=lv0_x, lv_len=lvlen, lv_mv=lv_mv, lv_ln=lv_ln, lv_n=lvn, lids_x=lids_x,
                 level_things=len(thinglist), level_movers=len(movers), level_lines=len(glines),
                 next=nxt, next_reu=reu_name(nxt) if nxt else "", left_out=left_out, specials_not_done=unknown,
