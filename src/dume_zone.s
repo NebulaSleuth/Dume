@@ -781,19 +781,41 @@ zn_next:
         jsr @open
         bcc @load
         jmp @no
-@load:  ldx #<uci_c_loadreu
-        ldy #>uci_c_loadreu
+@load:  lda #<zn_loading                ; the image a megabyte at a time (the file reads on from
+        ldy #>zn_loading                ; where the last one ended), a block of the bar for each
+        jsr message
+        lda #0
+        sta zn_c_mb + 4
+@mb:    ldx #<zn_c_mb
+        ldy #>zn_c_mb
         lda #10
         jsr uci_send
         jsr uci_exec
-        php
+        bcs @bad
+        lda zn_c_mb + 4                 ; megabyte k: REU address k << 20
+        lsr
+        lsr
+        lsr
+        lsr
+        tax
+        lda #$A0
+        sta HUD_MSG + 16,x
+        clc
+        lda zn_c_mb + 4
+        adc #$10
+        sta zn_c_mb + 4
+        bcc @mb
         ldx #<uci_c_close
         ldy #>uci_c_close
         lda #2
         jsr uci_send
         jsr uci_exec
-        plp
-        bcs @no
+        jmp @got
+@bad:   lda #<zn_failed                 ; part of another level is in XRAM now: nothing to go on with
+        ldy #>zn_failed
+        jsr message
+:       jmp :-
+@got:
         RXX PRG_X                       ; the program's length, then the program from $0801
         RXSET recb, 2
         lda #$91
@@ -827,6 +849,10 @@ zn_next:
 .endif
         rts
 zn_c_cd: .byte $01, $11                  ; DOS1, CHANGE_DIR
+zn_c_mb: .byte $01, $21                  ; DOS1, LOAD_REU: to this REU address,
+        .dword 0, $100000               ;   a megabyte
+zn_loading: .byte "LOADING LEVEL", 0
+zn_failed:  .byte "THE NEXT LEVEL DID NOT LOAD", 0
 
 .code
 .bss
