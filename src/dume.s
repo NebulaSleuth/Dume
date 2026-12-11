@@ -54,9 +54,11 @@
 ;   (the benchmark is a build of its own: DUME_BENCH)
 ;
 ; Dume stops with instructions and goes back to BASIC where it cannot run:
-; no REU of 16 MB, its data not in the REU, or a 6502 at 1 MHz (it counts
-; a loop against VIC-X's frames after switching the turbo on).  A build with DUME_SLOW, DUME_BENCH or
-; DUME_JOYTEST runs at any speed (VICE has no turbo).
+; no REU of 16 MB, its data not in the REU, a 6502 at 1 MHz (it counts
+; a loop against VIC-X's frames after switching the turbo on), or, where
+; there is a next level to load, the Ultimate's command interface off.  A
+; build with DUME_SLOW, DUME_BENCH or DUME_JOYTEST runs at any speed and
+; without the command interface (VICE has neither).
 ;
 ; Play starts at the map's start, with the Ultimate's turbo switched on if
 ; the Turbo Control setting gives programs its registers (turbo_on).
@@ -636,6 +638,17 @@ once:
         jmp demo_fail
 :
 .endif
+.if NEXT_LEN > 0 .and .not(.defined(DUME_SLOW) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
+        lda UCI_CMD                     ; the next level comes through the command interface: is it there?
+        cmp #UCI_ID
+        beq :+
+        lda #$37
+        sta $01
+        ldx #<msg_nouci
+        ldy #>msg_nouci
+        jmp demo_fail
+:
+.endif
         XRAM_TO_VRAM DUME_DATA, VICX_PALETTE, 1024
         lda #>sqr_lo
         sta sqp1 + 1
@@ -728,6 +741,15 @@ msg_slow:
         .byte "(DUME THEN SWITCHES THE TURBO ON), OR", 13, 13
         .byte "  TURBO CONTROL: MANUAL", 13
         .byte "  CPU SPEED: THE HIGHEST", 13, 13
+        .byte "THEN RUN DUME AGAIN.", 13, 0
+.endif
+.if NEXT_LEN > 0 .and .not(.defined(DUME_SLOW) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
+msg_nouci:
+        .byte "DUME LOADS ITS LEVELS THROUGH THE", 13
+        .byte "ULTIMATE'S COMMAND INTERFACE, WHICH IS", 13
+        .byte "OFF. IN THE MENU UNDER C64 AND", 13
+        .byte "CARTRIDGE SETTINGS, SET", 13, 13
+        .byte "  COMMAND INTERFACE: ENABLED", 13, 13
         .byte "THEN RUN DUME AGAIN.", 13, 0
 .endif
 msg_noblit:
