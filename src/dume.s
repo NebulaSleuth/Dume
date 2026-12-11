@@ -66,6 +66,7 @@
 ; notes/dume-issues.md); play then starts with $D031 left at $8F.
 
 NEED_XRAM_MB = 16
+UCI_PATIENCE = 255                  ; a level's 16 MB image takes seconds, and in turbo the wait counts fast
 FAIL_EXITS   = 1                    ; after a "this is missing" message: back to BASIC
 DATA_NO_DISK = 1                    ; no disk holds the data (build.py, NO_DISK): say how to load the REU
 NEED_FEAT    = VICX_FEAT_BITMAP | VICX_FEAT_BLITTER
