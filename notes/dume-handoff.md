@@ -7,20 +7,22 @@ proven and what is not, and what to do next.
 
 Other notes: `notes/dume-levels.md` (every level: zones, limits, what is
 left out), `notes/dume-issues.md` and `notes/dume-game-plan.md` (older),
-`demos/README.md` (controls, build), the header of `demos/dume.s`.
+`README.md` (controls, build), the header of `src/dume.s`.
 
 ## Where it is
 
-- Branch `claude/dume-game-27d910`, worktree
-  `D:\Repos\VIC-X\.claude\worktrees\dume-game-27d910`, tip `f98e006`.
-  54 commits ahead of `main`. **Nothing is pushed.** VIC-X `main` only takes
-  changes through a PR; push or open one only when the user asks.
-- The levels session's branch `claude/dume-levels-40b642` is merged in
-  (fast-forward). `claude/vicx-dume-features-8d03a0` is **not** merged: it
-  holds only `notes/dume-vicx-features.md`, the study of what VIC-X hardware
-  could add for Dume.
-- Untracked and meant to stay so: `dume.reu`, `slow3.png`, the PNG maps in
-  `notes/` and `notes/zones/`.
+- Its own repository, https://github.com/NebulaSleuth/Dume (`D:\Repos\Dume`,
+  branch `main`), taken with its history from VIC-X branch
+  `claude/dume-game-27d910` at `f98e006` (`demos/` there is `src/` here).
+  It builds with the vicx-kit (https://github.com/NebulaSleuth/vicx-kit),
+  the submodule at `kit/`: VIC-X's v1 headers (`kit/hw/v1`), the start-up
+  and loader (`kit.inc`) and the Python build steps. Clone with
+  `--recursive`. Push only when the user asks.
+- The levels session's branch `claude/dume-levels-40b642` was merged in
+  (fast-forward) before the move. `notes/dume-vicx-features.md`, the study
+  of what VIC-X hardware could add for Dume, is in `notes/` here.
+- The PNG maps in `notes/` and `notes/zones/` are committed here. Build
+  output (`src/build/`) and the WAD are git-ignored.
 
 ## Rules the user set
 
@@ -28,22 +30,22 @@ left out), `notes/dume-issues.md` and `notes/dume-game-plan.md` (older),
   WADs or its content.
 - Do not push, open a PR, or change the cores or the user's turbo setting
   unless asked.
-- Line endings: `demos/README.md` and `demos/lib/demo.inc` are CRLF, the
-  rest LF. `sed -i` strips CR and Python text mode adds CR: edit bytes, and
+- Line endings: every file here is LF (the kit's files mix LF and CRLF).
+  `sed -i` strips CR and Python text mode adds CR: edit bytes, and
   check `git diff | grep -c $'\r'` is 0 before committing.
 - Commit trailer: `Co-Authored-By: <your model> <noreply@anthropic.com>`.
 - The board (C64 Ultimate, 192.168.1.141) is shared. See "The board" below.
 
 ## Build
 
-From `demos/`:
+From the repository's top:
 
-    DUME_MAP=E1M1 VICX_DEMO_DEFS="" python build.py dume --skip-art
+    DUME_MAP=E1M1 VICX_DEMO_DEFS="" python src/build.py
 
 - `DUME_MAP` picks the level (default E1M1). The WAD is git-ignored:
-  `demos/freedoom/freedoom1.wad`, or set `DUME_WAD`.
-- Output: `build/dume.prg`, `build/dume.reu` (16 MB), and for any level but
-  E1M1 a copy `build/dume-eXmY.reu`. `build/dume.lbl` has the labels.
+  `src/freedoom/freedoom1.wad`, or set `DUME_WAD`.
+- Output: `src/build/dume.prg`, `src/build/dume.reu` (16 MB), and for any level but
+  E1M1 a copy `src/build/dume-eXmY.reu`. `src/build/dume.lbl` has the labels.
 - `VICX_DEMO_DEFS` switches: `DUME_SLOW` (runs at 1 MHz and without the
   command interface: for VICE), `DUME_BENCH` (the benchmark; a build of its
   own), `DUME_PROF` (profiling), `DUME_BENCHFIX`, `DUME_JOYTEST`,
@@ -72,12 +74,12 @@ From `demos/`:
   must not be needed then (missing this once left stale list end markers
   and gave missing walls after a restart).
 - New code that is not needed every frame belongs in the overlay
-  (`demos/dume_zone.s`), which has the room.
+  (`src/dume_zone.s`), which has the room.
 
 ## Test in VICE
 
 VICE has no turbo and no command interface, so use `DUME_SLOW` builds.
-Run from `demos/build` with `/c/msys64/ucrt64/bin` on PATH:
+Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
 
     D:/Repos/vice-vicx-frac/vice/build-headless/src/x64sc.exe -default -warp \
       -sounddev dummy -autostartprgmode 1 \
@@ -127,7 +129,7 @@ Run from `demos/build` with `/c/msys64/ucrt64/bin` on PATH:
   `{"name": ...}` (saves the REU to `/SD/<name>.reu`: how the level-load
   failures were diagnosed), `PUT /v1/runners:run_prg`.
 - The player's position is zero page `$29-$2E` (x, y, angle, 16 bits
-  each); other variables by their address in `build/dume.lbl`.
+  each); other variables by their address in `src/build/dume.lbl`.
 - **Do not upload to the card while the user is about to reach an exit.**
   A level load that coincided with an upload of the same file did not
   happen (unconfirmed as the cause, but avoid it).
@@ -218,7 +220,7 @@ keys. The F7 benchmark at start is gone.
    a message when a level is the last one.
 7. If card space or load time matters: trim each image to its used length
    and load only that.
-8. Hardware: `notes/dume-vicx-features.md` (on its own branch) ranks what
+8. Hardware: `notes/dume-vicx-features.md` ranks what
    VIC-X could add. A wall primitive in the DMA engine is worth about half
    the frame time; a register-based maths unit is worth nothing in turbo,
    where one register access costs about 50 cycles of ordinary code.
