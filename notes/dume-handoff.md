@@ -1,0 +1,238 @@
+# Dume: handoff (2026-12-12)
+
+Dume is an original first-person engine for Doom-format maps on VIC-X v1,
+playing the free Freedoom Phase 1 data. This note is for whoever picks the
+work up next: where it stands, how to build, test and run it, what is
+proven and what is not, and what to do next.
+
+Other notes: `notes/dume-levels.md` (every level: zones, limits, what is
+left out), `notes/dume-issues.md` and `notes/dume-game-plan.md` (older),
+`demos/README.md` (controls, build), the header of `demos/dume.s`.
+
+## Where it is
+
+- Branch `claude/dume-game-27d910`, worktree
+  `D:\Repos\VIC-X\.claude\worktrees\dume-game-27d910`, tip `f98e006`.
+  54 commits ahead of `main`. **Nothing is pushed.** VIC-X `main` only takes
+  changes through a PR; push or open one only when the user asks.
+- The levels session's branch `claude/dume-levels-40b642` is merged in
+  (fast-forward). `claude/vicx-dume-features-8d03a0` is **not** merged: it
+  holds only `notes/dume-vicx-features.md`, the study of what VIC-X hardware
+  could add for Dume.
+- Untracked and meant to stay so: `dume.reu`, `slow3.png`, the PNG maps in
+  `notes/` and `notes/zones/`.
+
+## Rules the user set
+
+- Freedoom is the only data Dume may target. Never use Doom's name, its
+  WADs or its content.
+- Do not push, open a PR, or change the cores or the user's turbo setting
+  unless asked.
+- Line endings: `demos/README.md` and `demos/lib/demo.inc` are CRLF, the
+  rest LF. `sed -i` strips CR and Python text mode adds CR: edit bytes, and
+  check `git diff | grep -c $'\r'` is 0 before committing.
+- Commit trailer: `Co-Authored-By: <your model> <noreply@anthropic.com>`.
+- The board (C64 Ultimate, 192.168.1.141) is shared. See "The board" below.
+
+## Build
+
+From `demos/`:
+
+    DUME_MAP=E1M1 VICX_DEMO_DEFS="" python build.py dume --skip-art
+
+- `DUME_MAP` picks the level (default E1M1). The WAD is git-ignored:
+  `demos/freedoom/freedoom1.wad`, or set `DUME_WAD`.
+- Output: `build/dume.prg`, `build/dume.reu` (16 MB), and for any level but
+  E1M1 a copy `build/dume-eXmY.reu`. `build/dume.lbl` has the labels.
+- `VICX_DEMO_DEFS` switches: `DUME_SLOW` (runs at 1 MHz and without the
+  command interface: for VICE), `DUME_BENCH` (the benchmark; a build of its
+  own), `DUME_PROF` (profiling), `DUME_BENCHFIX`, `DUME_JOYTEST`,
+  `TEST_X=` `TEST_Y=` `TEST_A=` (start position; angle is 65536 a turn),
+  `TEST_Z=` (start zone), `FAR_S=n` (flat far walls from the start).
+- `DUME_DIR` (default `/SD/vicx-demos`): the folder on the Ultimate the game
+  falls back to when looking for the next level's image.
+- **Each level's image holds its own copy of the program** (at `PRG_X`,
+  `$FE0000`), because the map's addresses and counts are assemble-time
+  constants. A change to the game code therefore means rebuilding every
+  level you want to chain through: 36 builds take about 40 minutes.
+- After any engine change run all three builds and see each still links:
+  `""`, `DUME_BENCH`, `DUME_BENCH DUME_PROF`.
+
+### Memory is the constant constraint
+
+| Area | Use | Free now |
+|---|---|---|
+| `$0801-$62FF` MAIN | program | about 410 bytes (normal build); 40 in `DUME_BENCH DUME_PROF` |
+| `$6300-$687F` ONCE | once-only start-up code and texts, then the node cache | about 120 bytes |
+| `$7600` overlay (`OVL`, $B00 room) | zone switch and level load, fetched from XRAM when needed | about 960 bytes |
+| `$C000-$CEFF` BSS | variables | 13 bytes below `PROF` (`$CE40`) in profiling builds, 200 otherwise |
+
+- Profiling and benchmark builds leave out texts and the sounds to fit.
+- `setup` runs again at every level restart. Anything moved into `ONCE`
+  must not be needed then (missing this once left stale list end markers
+  and gave missing walls after a restart).
+- New code that is not needed every frame belongs in the overlay
+  (`demos/dume_zone.s`), which has the room.
+
+## Test in VICE
+
+VICE has no turbo and no command interface, so use `DUME_SLOW` builds.
+Run from `demos/build` with `/c/msys64/ucrt64/bin` on PATH:
+
+    D:/Repos/vice-vicx-frac/vice/build-headless/src/x64sc.exe -default -warp \
+      -sounddev dummy -autostartprgmode 1 \
+      -directory D:/Repos/vice-vicx-frac/vice/data -vicx -reu -reusize 16384 \
+      -reuimage dume.reu -limitcycles 150000000 -exitscreenshot shot.png \
+      -autostart dume.prg
+
+- A frame takes 2 to 9 s of emulated time at 1 MHz: allow 150 to 400
+  million cycles for a screenshot.
+- Benchmark: a `DUME_BENCH` build, a monitor breakpoint at `play` that
+  saves `$CF00-$CFFF`, then `python tools/dume_results.py res.bin --hz 50`.
+  The heavy test view is `TEST_X=996 TEST_Y=919 TEST_A=3472` with
+  `DUME_BENCHFIX` (needs about 6e9 cycles).
+- Audio: `-sounddev wav -soundarg out.wav` records nothing at `-warp`; run
+  in real time.
+- Monitor `ignore` counts are hex.
+- Another VICE, `D:\Repos\vice-vicx` branch `vicx-v2`, has the Ultimate's
+  turbo (`-u64turbo 1 -u64speed 64`) and now the scaled copy's start
+  fractions (merged locally, not pushed). Its `vice/build-headless` binary
+  in the main checkout is from before the merge; the merged build is in
+  `.claude/worktrees/vicx-v2-fraction-9d9c7c`. One v2 test (`t04_id_caps`
+  check 22) expects the fraction bit clear and needs updating.
+- `tools/dume_model.py` is the renderer in Python; keep it in step with
+  changes to the drawing.
+
+## The board
+
+- Tools: `D:\Repos\TRX64-Ultimate-vicx\tools`, with `C64U_HOST=192.168.1.141`.
+  `python tools/run_demo.py dume-hd` loads `/SD/vicx-demos/dume-hd.reu`,
+  runs `dume-hd.prg` and prints the screen's text.
+- Upload by FTP to `/SD/vicx-demos/` under your own file names. This
+  session's are `dume-hd.prg`, `dume-hd.reu` (E1M1) and `dume-e1m2.reu` ...
+  `dume-e4m9.reu`. `dume.prg` / `dume.reu` there belong to an older session.
+- **Sharing protocol** (the user insists on it): before anything that
+  resets the machine, loads the REU or changes a setting, create
+  `D:\Repos\TRX64-Ultimate-vicx\dist\c64u-in-use.txt` exclusively
+  (`set -o noclobber`), three lines: owner, since, until and what runs.
+  Never overwrite it. Delete it when done and tell the other session by
+  message what you left. The board changes hands by message, not by
+  watching the marker. A "restart it" from the user does not replace the
+  marker: check it first. Reading memory over REST and uploading your own
+  files need no marker.
+- The racer session ("Racer: traffic and nitro") and the arena session use
+  the board too. The marker was free when this note was written.
+- Useful REST calls (the `c64u` module): `GET /v1/machine:readmem`
+  (decimal address, 256 bytes at most), `POST /v1/ops/machine.save_reu`
+  `{"name": ...}` (saves the REU to `/SD/<name>.reu`: how the level-load
+  failures were diagnosed), `PUT /v1/runners:run_prg`.
+- The player's position is zero page `$29-$2E` (x, y, angle, 16 bits
+  each); other variables by their address in `build/dume.lbl`.
+- **Do not upload to the card while the user is about to reach an exit.**
+  A level load that coincided with an upload of the same file did not
+  happen (unconfirmed as the cause, but avoid it).
+- The board's "Command Interface (UCI)" setting has been found switched
+  off after other sessions used the board. Dume now says so at start.
+
+## What works
+
+Verified on the board by the user unless marked.
+
+- E1M1 plays start to exit: doors, lifts, switches, monsters, fist, pistol,
+  shotgun, pick-ups, status bar.
+- Speed work (VICE, 1 MHz, draw time a frame, from `3660b54`): the path
+  2675 -> 2306 ms, the heavy view 9345 -> 8327 ms. A 64-place vertex cache,
+  hidden segs left before set-up, an axis-aligned facing test, unrolled
+  helpers, three-byte row stepping.
+- No dropped walls: when the piece or fill records fill up mid-frame they
+  are drawn then and start again (`flush`). The heavy view draws 845 pieces
+  and 432 fills where the limits were 448 and 320.
+- Sound: 20 effects made on the SID's three voices, fitted by measurement
+  to Freedoom's samples, through the low pass. The user: "much better".
+- Zones: every Phase 1 level builds, cut into zones of 254 sectors at most
+  and switched as the player moves. Tested in VICE on E1M2, E1M7, E2M9 by
+  the levels session.
+- Level chain: at E1M1's exit the game loaded E1M2 through the command
+  interface (once, on the board).
+- Start-up checks with instructions: VIC-X features, a 16 MB REU, the data
+  in the REU, a 6502 faster than 1 MHz, the command interface on.
+
+### Controls added in this stretch
+
+F1 detail (automatic, high, low); F3 window (narrow at start, or full);
+F5 far walls textured (at start) or flat; `+` `-` the frame rate at which
+automatic detail goes low (6 a second at start); `X` monsters in full
+detail when the walls are in low (on at start). `+`, `-` and `X` are test
+keys. The F7 benchmark at start is gone.
+
+## Not verified
+
+- Whether the loading bar showed, and whether health, armour, ammunition
+  and weapons carried into E1M2. The user reported only "level loaded".
+- Zone switches on the board (E1M2 is the first zoned level there).
+- Yellow and red keys and their doors, teleporters, walk-over exits and
+  the 100 or so line specials added in `5133e82`: they build and E1M2
+  starts in VICE, but none has been exercised.
+- The chain beyond E1M2.
+- Whether removing bit 7 of `$D031` stopped an old corruption of `narrow`
+  on the board (no symptom reported since).
+
+## Known problems and gaps
+
+- `notes/dume-levels.md`'s table is out of date: `5133e82` added movers
+  and lines, so zone counts and shades changed (for example E4M8 went from
+  7 zones to 29, E1M2 from 5 shades to 4). Regenerate it.
+- Many levels cannot be finished yet. Left out: lost soul, cacodemon,
+  baron, cyberdemon, spider mastermind; chaingun, rocket launcher, plasma
+  gun, BFG, chainsaw; crushers, perpetual platforms, the stop specials, the
+  donut, and specials whose sector already has a mover with another end
+  (reported per level as "not done"). Boss levels have no boss, and the
+  walls a boss's death lowers stay up.
+- A sector has one mover. A door that one line opens and another shuts
+  gets only the first.
+- The collision grid gives a cell the sector at its centre, so the player
+  can step into a sliver behind a pit's wall (seen on E1M7 at -760, 1808).
+- The end screen shows kills and monsters in two digits.
+- A monster outside the loaded zone waits; fireballs in flight are dropped
+  at a zone switch.
+- Samples through `$D418` are static on this board's SID (measured before,
+  found again here). Do not go back to them.
+- Level images are padded to 16 MB each (576 MB for the set); the used
+  part is 7 to 15 MB.
+
+## What to do next, in the order I would take it
+
+1. With the user on the board: play from E1M1 into E1M2 and on. Confirm
+   the bar and the carry-over, then the keys, a key door, a teleporter and
+   a zone boundary. Read `uci_st` and the carry area (`$02A7`) if a load
+   fails; save the REU to see what is in it.
+2. Regenerate `notes/dume-levels.md` and list, per level, what still stops
+   it being finished.
+3. The missing monsters, starting with the ones that gate exits (the
+   barons of E1M8), then the lost soul and cacodemon, which most of
+   episodes 2 to 4 use.
+4. A second mover per sector, or a mover with more than one end, for doors
+   that are opened and shut by different lines.
+5. Crushers and perpetual platforms.
+6. Smaller: three digits on the end screen; the collision grid's slivers;
+   a message when a level is the last one.
+7. If card space or load time matters: trim each image to its used length
+   and load only that.
+8. Hardware: `notes/dume-vicx-features.md` (on its own branch) ranks what
+   VIC-X could add. A wall primitive in the DMA engine is worth about half
+   the frame time; a register-based maths unit is worth nothing in turbo,
+   where one register access costs about 50 cycles of ordinary code.
+
+## Things that cost time, so they need not again
+
+- A level load that "fails" can still have filled the REU: in turbo the
+  command wait ran out in 1.4 s (`UCI_PATIENCE`, now 255 for Dume).
+- The program started over the network has neither the file browser's
+  folder nor a home folder with the images: hence `DUME_DIR`.
+- `ca65` cheap local labels (`@name`) end at the next plain label; a
+  plain label in the middle of a routine cuts its `@` labels off.
+- A bash heredoc passed through this tool turns `\\n` into a newline:
+  build such strings with `chr(92)`.
+- The 2D DMA with height 0 does nothing, in VICE and in the HDL, so empty
+  lists are safe.
+- `run_demo.py --help` is not a help flag: it runs a demo named `--help`.
