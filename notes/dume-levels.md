@@ -1,7 +1,7 @@
 # Dume: the levels of Freedoom Phase 1
 
 Every map of `freedoom1.wad` (E1M1-E4M9) converts and assembles:
-`DUME_MAP=E2M4 python build.py dume` builds `build/dume.reu` and a copy
+`DUME_MAP=E2M4 python src/build.py` builds `src/build/dume.reu` and a copy
 named for the map (`dume-e2m4.reu`; E1M1's is `dume.reu`). Each image
 holds its own program (at `PRG_X`, `$FE0000`), which the level before
 starts at its exit on an Ultimate; copy all of them to the USB stick
@@ -20,7 +20,7 @@ is in it) is in both. Sectors the viewer cannot reach from the start
 as a way through when zones grow, so E3M6 is one zone.
 
 The converter writes each zone its own data set (`tools/dume_conv.py`'s
-docstring has the layout); `demos/dume_zone.s` switches them, keeps the
+docstring has the layout); `src/dume_zone.s` switches them, keeps the
 level's state in XRAM, and chains the levels. Zones are cut to fit: 254
 sectors loaded, the RAM image's room ($9800-$BFFF and $E000-$F6FF: maths
 tables, the zone's sectors and textures), the game's tables ($6880-$75FF:
@@ -69,90 +69,118 @@ Known limits:
 
 ## The levels
 
+Regenerated 2026-12-12 from a build of every level at `6403e9f` (all 36
+assemble and link) by `tools/dume_levels.py`: build each map, keep its
+`build/dume_map.json` and the build's output as `<MAP>.json` and
+`<MAP>.log` in a folder, then `python tools/dume_levels.py WAD folder`.
+
 (Zones (sectors at most): the zones and the sector limit they were cut
-to. Textures, movers, lines: the most in one zone / the level's. Things:
-the slots a zone has / the level's things. RAM image parts: the two rooms
-and the game's tables. Every level has no sector without a home.)
+to. Textures, movers, lines, things: the most in one zone / the level's.
+RAM image parts: the two rooms and the game's tables.)
 
-| Map | Built | Zones (sectors at most) | Most loaded | Textures zone/level | Shades | Movers zone/level | Lines zone/level | Things slots/level | RAM image parts (bytes) | XRAM MB |
+| Map | Built | Zones (sectors at most) | Most loaded | Textures zone/level | Shades | Movers zone/level | Lines zone/level | Things zone/level | RAM image parts (bytes) | XRAM MB |
 |---|---|---|---|---|---|---|---|---|---|---|
-| E1M1 | built | 1 (254) | 182 | 105/114 | 7 | 20/20 | 44/44 | 203/203 | 10240 + 5446 + 3427 | 14.6 |
-| E1M2 | built | 4 (208) | 208 | 95/126 | 5 | 11/15 | 17/24 | 151/264 | 10209 + 5032 + 2418 | 14.7 |
-| E1M3 | built | 3 (254) | 216 | 81/100 | 7 | 27/38 | 54/79 | 189/295 | 10240 + 5454 + 3394 | 13.8 |
-| E1M4 | built | 2 (254) | 208 | 74/93 | 7 | 10/13 | 23/30 | 207/289 | 10240 + 5313 + 3199 | 12.9 |
-| E1M5 | built | 1 (254) | 214 | 65/66 | 8 | 5/5 | 13/13 | 233/233 | 10240 + 5262 + 3402 | 10.7 |
-| E1M6 | built | 3 (254) | 249 | 68/85 | 6 | 5/8 | 13/21 | 232/334 | 10212 + 4994 + 3389 | 12.9 |
-| E1M7 | built | 8 (254) | 254 | 70/106 | 6 | 19/33 | 28/60 | 203/500 | 10226 + 5054 + 3260 | 14.4 |
-| E1M8 | built | 1 (254) | 97 | 49/50 | 8 | 1/0 | 1/0 | 23/23 | 10227 + 3540 + 524 | 8.8 |
-| E1M9 | built | 2 (224) | 207 | 94/124 | 6 | 9/11 | 35/40 | 202/264 | 10240 + 5525 + 3247 | 13.4 |
-| E2M1 | built | 2 (208) | 199 | 82/109 | 5 | 11/12 | 20/23 | 195/216 | 10227 + 4734 + 3020 | 13.9 |
-| E2M2 | built | 1 (254) | 133 | 61/61 | 8 | 1/1 | 1/1 | 59/59 | 10225 + 4058 + 992 | 8.6 |
-| E2M3 | built | 4 (208) | 205 | 109/137 | 5 | 14/17 | 19/27 | 112/153 | 10240 + 5674 + 1952 | 13.0 |
-| E2M4 | built | 10 (254) | 254 | 77/113 | 6 | 8/11 | 13/19 | 125/255 | 10197 + 5202 + 2019 | 13.9 |
-| E2M5 | built | 3 (254) | 253 | 55/70 | 8 | 8/10 | 13/17 | 188/266 | 10233 + 4896 + 2838 | 10.8 |
-| E2M6 | built | 3 (254) | 253 | 71/85 | 7 | 10/13 | 17/21 | 230/291 | 10233 + 5128 + 3438 | 13.1 |
-| E2M7 | built | 8 (254) | 254 | 51/93 | 7 | 10/22 | 20/40 | 160/364 | 10197 + 4812 + 2558 | 13.4 |
-| E2M8 | built | 1 (254) | 54 | 32/34 | 8 | 3/3 | 4/4 | 27/27 | 10213 + 2887 + 620 | 6.9 |
-| E2M9 | built | 23 (254) | 254 | 90/134 | 3 | 18/28 | 37/58 | 154/354 | 10184 + 5163 + 2706 | 13.2 |
-| E3M1 | built | 1 (254) | 111 | 25/25 | 8 | 1/1 | 2/2 | 96/96 | 10240 + 3438 + 1483 | 6.9 |
-| E3M2 | built | 1 (254) | 139 | 33/37 | 8 | 7/7 | 14/14 | 138/138 | 10209 + 3590 + 2191 | 8.5 |
-| E3M3 | built | 4 (254) | 254 | 79/118 | 6 | 7/16 | 24/43 | 154/390 | 10209 + 5224 + 2499 | 14.1 |
-| E3M4 | built | 2 (254) | 254 | 43/60 | 8 | 8/10 | 14/20 | 184/269 | 10213 + 4696 + 2796 | 11.8 |
-| E3M5 | built | 3 (254) | 247 | 82/113 | 5 | 6/10 | 12/20 | 157/260 | 10227 + 5118 + 2411 | 12.6 |
-| E3M6 | built | 1 (254) | 183 | 57/61 | 8 | 10/10 | 16/16 | 108/108 | 10193 + 4414 + 1842 | 12.2 |
-| E3M7 | built | 3 (254) | 234 | 49/57 | 5 | 39/39 | 47/48 | 186/209 | 10240 + 4728 + 3369 | 12.6 |
-| E3M8 | built | 1 (254) | 33 | 27/28 | 8 | 2/2 | 2/2 | 48/48 | 10240 + 2852 + 866 | 7.5 |
-| E3M9 | built | 5 (254) | 252 | 82/103 | 6 | 11/16 | 21/31 | 189/353 | 10227 + 5241 + 2952 | 14.1 |
-| E4M1 | built | 3 (254) | 222 | 69/84 | 8 | 9/13 | 16/28 | 180/249 | 10240 + 5370 + 2771 | 14.1 |
-| E4M2 | built | 9 (254) | 254 | 71/115 | 5 | 19/40 | 55/134 | 175/606 | 10233 + 4992 + 3166 | 13.6 |
-| E4M3 | built | 4 (254) | 253 | 55/69 | 8 | 13/18 | 30/41 | 208/357 | 10233 + 4896 + 3303 | 11.9 |
-| E4M4 | built | 6 (254) | 248 | 59/77 | 8 | 5/8 | 10/17 | 235/400 | 10209 + 4956 + 3398 | 14.2 |
-| E4M5 | built | 4 (254) | 248 | 67/75 | 8 | 13/16 | 18/24 | 223/364 | 10240 + 5556 + 3378 | 13.2 |
-| E4M6 | built | 6 (254) | 235 | 65/94 | 7 | 7/10 | 12/18 | 222/498 | 10191 + 4918 + 3263 | 14.5 |
-| E4M7 | built | 15 (254) | 254 | 63/111 | 4 | 31/55 | 41/84 | 191/851 | 10240 + 5048 + 3318 | 12.4 |
-| E4M8 | built | 7 (254) | 227 | 57/81 | 8 | 27/29 | 11/34 | 207/257 | 10193 + 4766 + 3198 | 13.9 |
-| E4M9 | built | 11 (254) | 196 | 83/122 | 5 | 14/27 | 23/46 | 223/676 | 10233 + 4720 + 3435 | 14.1 |
+| E1M1 | built | 1 (254) | 182 | 105/114 | 7 | 20/20 | 44/44 | 203/203 | 10240 + 5446 + 3433 | 14.6 |
+| E1M2 | built | 4 (208) | 208 | 97/126 | 4 | 23/40 | 46/74 | 152/266 | 10219 + 4956 + 2817 | 12.4 |
+| E1M3 | built | 5 (254) | 210 | 81/100 | 7 | 33/50 | 46/93 | 174/295 | 10240 + 5406 + 3167 | 14.4 |
+| E1M4 | built | 2 (254) | 202 | 71/93 | 7 | 16/22 | 39/66 | 205/290 | 10233 + 4720 + 3387 | 13.0 |
+| E1M5 | built | 2 (254) | 169 | 60/66 | 8 | 7/8 | 21/23 | 216/234 | 10217 + 4335 + 3281 | 11.6 |
+| E1M6 | built | 5 (254) | 222 | 67/85 | 6 | 15/21 | 36/51 | 205/336 | 10205 + 4768 + 3350 | 14.3 |
+| E1M7 | built | 10 (254) | 254 | 69/106 | 5 | 33/65 | 42/99 | 187/502 | 10219 + 4974 + 3308 | 13.1 |
+| E1M8 | built | 1 (254) | 97 | 49/50 | 8 | 10/10 | 42/42 | 23/23 | 10227 + 3540 + 1003 | 9.4 |
+| E1M9 | built | 3 (254) | 195 | 87/124 | 6 | 21/29 | 50/66 | 191/266 | 10240 + 5352 + 3344 | 13.9 |
+| E2M1 | built | 2 (254) | 194 | 81/109 | 5 | 33/34 | 44/48 | 191/217 | 10221 + 4684 + 3368 | 14.7 |
+| E2M2 | built | 1 (254) | 133 | 61/61 | 8 | 9/9 | 29/29 | 60/60 | 10225 + 4058 + 1353 | 9.4 |
+| E2M3 | built | 4 (208) | 205 | 109/137 | 5 | 23/27 | 35/51 | 113/155 | 10240 + 5674 + 2206 | 13.2 |
+| E2M4 | built | 10 (254) | 254 | 77/113 | 5 | 25/40 | 31/64 | 125/256 | 10197 + 5124 + 2330 | 12.4 |
+| E2M5 | built | 3 (254) | 244 | 50/70 | 8 | 37/46 | 58/86 | 175/268 | 10239 + 4723 + 3334 | 11.2 |
+| E2M6 | built | 5 (254) | 218 | 65/85 | 7 | 34/56 | 51/98 | 175/293 | 10191 + 4782 + 3273 | 14.1 |
+| E2M7 | built | 8 (254) | 254 | 51/93 | 7 | 26/64 | 39/99 | 160/366 | 10197 + 4812 + 2866 | 14.2 |
+| E2M8 | built | 1 (254) | 54 | 32/34 | 8 | 7/7 | 14/14 | 27/27 | 10213 + 2887 + 754 | 6.9 |
+| E2M9 | built | 23 (254) | 254 | 90/134 | 3 | 36/63 | 58/115 | 154/355 | 10184 + 5163 + 3048 | 13.5 |
+| E3M1 | built | 1 (254) | 111 | 25/25 | 8 | 3/3 | 8/8 | 96/96 | 10240 + 3438 + 1563 | 7.1 |
+| E3M2 | built | 1 (254) | 139 | 33/37 | 8 | 22/22 | 39/39 | 141/141 | 10209 + 3590 + 2591 | 9.5 |
+| E3M3 | built | 4 (254) | 254 | 79/118 | 5 | 29/74 | 90/204 | 154/393 | 10209 + 5144 + 3343 | 12.5 |
+| E3M4 | built | 4 (254) | 191 | 34/60 | 8 | 28/42 | 80/135 | 153/271 | 10236 + 3998 + 3223 | 12.8 |
+| E3M5 | built | 3 (254) | 247 | 84/113 | 5 | 17/27 | 34/61 | 158/263 | 10239 + 5138 + 2745 | 13.6 |
+| E3M6 | built | 1 (254) | 183 | 57/61 | 8 | 20/20 | 54/54 | 110/110 | 10193 + 4414 + 2348 | 12.5 |
+| E3M7 | built | 7 (254) | 237 | 44/57 | 5 | 64/68 | 134/145 | 94/212 | 10240 + 4672 + 3308 | 13.3 |
+| E3M8 | built | 1 (254) | 33 | 27/28 | 8 | 9/9 | 11/11 | 48/48 | 10240 + 2852 + 1011 | 7.8 |
+| E3M9 | built | 5 (254) | 252 | 82/103 | 5 | 15/26 | 32/58 | 189/356 | 10227 + 5158 + 3120 | 12.7 |
+| E4M1 | built | 3 (254) | 222 | 69/84 | 8 | 36/46 | 59/99 | 181/251 | 10240 + 5370 + 3409 | 14.6 |
+| E4M2 | built | 11 (254) | 248 | 71/115 | 4 | 33/85 | 69/218 | 159/608 | 10233 + 4872 + 3214 | 12.4 |
+| E4M3 | built | 5 (254) | 251 | 55/69 | 8 | 27/44 | 71/101 | 174/359 | 10233 + 4880 + 3375 | 12.8 |
+| E4M4 | built | 11 (254) | 237 | 59/77 | 7 | 17/29 | 45/77 | 203/401 | 10209 + 4808 + 3428 | 14.2 |
+| E4M5 | built | 6 (254) | 220 | 61/75 | 7 | 27/35 | 45/61 | 191/366 | 10225 + 4692 + 3336 | 13.1 |
+| E4M6 | built | 7 (254) | 216 | 62/94 | 6 | 16/37 | 33/72 | 207/500 | 10233 + 4607 + 3365 | 14.0 |
+| E4M7 | built | 20 (254) | 248 | 63/111 | 4 | 41/110 | 53/192 | 175/853 | 10240 + 5000 + 3330 | 13.6 |
+| E4M8 | built | 29 (254) | 218 | 53/81 | 7 | 44/60 | 58/112 | 179/257 | 10215 + 4542 + 3435 | 14.2 |
+| E4M9 | built | 24 (254) | 172 | 71/122 | 4 | 22/71 | 63/157 | 175/678 | 10190 + 4307 + 3327 | 12.9 |
 
-- E1M1: weapons left out: chainsaw.
-- E1M2: keys not in the engine: yellow card, red card; teleporters (not done); doors for other keys (not done); other line specials not done: 19, 31, 38, 48, 58, 63, 71, 102, 103, 109, 120, 123.
-- E1M3: weapons left out: chaingun, rocket launcher, chainsaw; doors for other keys (not done); other line specials not done: 7, 20, 31, 51, 103, 138.
-- E1M4: keys not in the engine: yellow card; weapons left out: chaingun, rocket launcher; teleporters (not done); doors for other keys (not done); other line specials not done: 19, 31, 36, 103.
-- E1M5: keys not in the engine: red card; weapons left out: chaingun, rocket launcher, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 31, 123.
-- E1M6: keys not in the engine: yellow card, red card; monsters left out: lost soul; weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 20, 22, 38, 48, 61, 103, 105, 107, 114, 120, 123.
-- E1M7: keys not in the engine: yellow card, red card; monsters left out: lost soul; weapons left out: chaingun, rocket launcher, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 36, 38, 53, 61, 63, 71, 75, 103, 123.
-- E1M8: monsters left out: baron; weapons left out: chaingun, rocket launcher; other line specials not done: 19, 31, 52.
-- E1M9: keys not in the engine: yellow card, red card; weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; doors for other keys (not done); other line specials not done: 31, 46, 71, 103, 112, 123.
-- E2M1: keys not in the engine: yellow card; monsters left out: cacodemon, lost soul; weapons left out: chaingun; teleporters (not done); doors for other keys (not done); other line specials not done: 8, 18, 52, 101, 120, 123.
-- E2M2: keys not in the engine: red card; monsters left out: cacodemon; weapons left out: chaingun, rocket launcher; teleporters (not done); doors for other keys (not done); other line specials not done: 13, 18, 31, 36, 48, 52, 63, 103, 105, 109, 112, 114.
-- E2M3: keys not in the engine: red card, yellow skull; monsters left out: cacodemon, lost soul; weapons left out: chaingun, rocket launcher, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 12, 13, 35, 38, 48, 52, 77, 123, 127.
-- E2M4: keys not in the engine: red skull; monsters left out: baron, cacodemon, lost soul; weapons left out: chaingun, rocket launcher, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 19, 31, 36, 37, 38, 52, 71, 100, 103, 109, 112, 123, 127, 130, 131.
-- E2M5: keys not in the engine: red card, yellow skull; monsters left out: baron, cacodemon, lost soul; weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 5, 7, 19, 22, 36, 38, 52, 53, 102, 103, 112, 120, 123, 124, 127, 141.
-- E2M6: keys not in the engine: yellow card, red card; monsters left out: baron, cacodemon, lost soul; weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 7, 19, 31, 36, 38, 48, 52, 61, 71, 103, 106, 120, 123.
-- E2M7: keys not in the engine: yellow card, red card; monsters left out: baron, cacodemon; weapons left out: chaingun, rocket launcher, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 5, 19, 31, 36, 38, 40, 46, 48, 52, 71, 102, 103, 110, 112, 120, 123.
-- E2M8: monsters left out: cyberdemon; weapons left out: chaingun, rocket launcher, plasma gun; other line specials not done: 40, 46, 48.
-- E2M9: sector 712 sees too much: cut by position into 7 parts; keys not in the engine: red card; monsters left out: cacodemon, lost soul; weapons left out: chaingun, plasma gun, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 6, 18, 31, 38, 103, 109, 118.
-- E3M1: monsters left out: cacodemon; weapons left out: rocket launcher; teleporters (not done); other line specials not done: 5, 48, 52.
-- E3M2: keys not in the engine: red skull, yellow skull, blue skull; monsters left out: baron, cacodemon, lost soul; weapons left out: rocket launcher; teleporters (not done); doors for other keys (not done); other line specials not done: 19, 31, 37, 71, 103, 110, 118, 120, 123.
-- E3M3: keys not in the engine: red card, yellow skull, blue skull; monsters left out: baron, cacodemon, lost soul; weapons left out: chaingun, rocket launcher, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 18, 19, 20, 25, 36, 38, 48, 53, 71, 103, 109, 110, 123.
-- E3M4: keys not in the engine: red skull, yellow skull; monsters left out: cyberdemon, baron, cacodemon, lost soul; weapons left out: chaingun, rocket launcher, plasma gun, BFG; teleporters (not done); doors for other keys (not done); other line specials not done: 18, 36, 37, 38, 46, 47, 48, 52, 71, 103, 109, 112, 119, 123.
-- E3M5: keys not in the engine: red skull, yellow skull, blue skull; monsters left out: cyberdemon, baron, cacodemon, lost soul; weapons left out: chaingun, rocket launcher, plasma gun, chainsaw, BFG; teleporters (not done); doors for other keys (not done); other line specials not done: 31, 37, 48, 103, 120, 123, 127.
-- E3M6: keys not in the engine: red skull, yellow skull; monsters left out: baron, cacodemon, lost soul; weapons left out: chaingun, rocket launcher, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 6, 18, 22, 37, 40, 48, 52, 103, 119, 124, 127.
-- E3M7: keys not in the engine: red skull, yellow skull, blue skull; monsters left out: cyberdemon, baron, cacodemon, lost soul; weapons left out: chaingun, rocket launcher, plasma gun, chainsaw, BFG; teleporters (not done); doors for other keys (not done); other line specials not done: 31, 37, 38, 48, 105, 109, 110, 114, 123, 130.
-- E3M8: monsters left out: spider mastermind, baron, cacodemon; weapons left out: chaingun, rocket launcher, plasma gun; teleporters (not done); other line specials not done: 31, 40, 48, 103.
-- E3M9: keys not in the engine: red skull, yellow skull, blue skull; monsters left out: baron, cacodemon, lost soul; weapons left out: chaingun, rocket launcher; teleporters (not done); doors for other keys (not done); other line specials not done: 38, 48, 52, 82.
-- E4M1: keys not in the engine: yellow card, red card; weapons left out: chaingun, chainsaw; doors for other keys (not done); other line specials not done: 8, 31, 36, 38, 48, 63, 71, 103.
-- E4M2: keys not in the engine: yellow card, red card; monsters left out: cacodemon, lost soul; weapons left out: chaingun, rocket launcher, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 5, 12, 13, 18, 19, 20, 31, 37, 38, 48, 51, 56, 60, 61, 63, 68, 69, 82, 102, 103, 130; 255 monsters or more: the kill count shows wrong.
-- E4M3: keys not in the engine: yellow card, red card; weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; doors for other keys (not done); other line specials not done: 3, 19, 31, 38, 61, 63, 71, 103, 109.
-- E4M4: keys not in the engine: yellow card; monsters left out: cacodemon, lost soul; weapons left out: chaingun, rocket launcher; teleporters (not done); doors for other keys (not done); other line specials not done: 22, 31, 63, 102, 103, 109, 112, 123.
-- E4M5: keys not in the engine: yellow card, red card; monsters left out: cacodemon, lost soul; weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 6, 16, 19, 20, 31, 63, 102, 103, 109, 120.
-- E4M6: keys not in the engine: yellow card, red card; monsters left out: baron, cacodemon, lost soul; weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 20, 31, 38, 45, 56, 63, 103, 109, 123.
-- E4M7: keys not in the engine: yellow card, red card; monsters left out: baron, cacodemon, lost soul; weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 7, 18, 19, 20, 31, 35, 37, 38, 48, 56, 60, 61, 63, 103, 119, 120; 255 monsters or more: the kill count shows wrong.
-- E4M8: monsters left out: spider mastermind, cyberdemon, cacodemon, lost soul; weapons left out: chaingun, rocket launcher, plasma gun, BFG; teleporters (not done); other line specials not done: 6, 14, 24, 31, 37, 48, 103, 123.
-- E4M9: keys not in the engine: yellow card, red card; monsters left out: cacodemon, lost soul; weapons left out: chaingun, rocket launcher, chainsaw; teleporters (not done); doors for other keys (not done); other line specials not done: 3, 25, 31, 37, 38, 48, 52, 56, 61, 63, 71, 102, 103, 109, 123; 255 monsters or more: the kill count shows wrong.
+- E1M1: weapons left out: chainsaw; their ammunition left out: rocket, cell; power-ups left out: berserk.
+- E1M2: power-ups left out: backpack, computer map.
+- E1M3: weapons left out: chaingun, rocket launcher, chainsaw; their ammunition left out: box of rockets; power-ups left out: backpack, invisibility; the secret exit leads to the next level, not the secret one.
+- E1M4: weapons left out: chaingun, rocket launcher; their ammunition left out: box of rockets; power-ups left out: backpack, radiation suit; 124 monsters: the end screen's two digits show the count wrong.
+- E1M5: weapons left out: chaingun, rocket launcher, chainsaw; their ammunition left out: rocket, box of rockets; power-ups left out: backpack; 119 monsters: the end screen's two digits show the count wrong.
+- E1M6: monsters left out: lost soul (2); weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, berserk, invisibility, radiation suit; specials skipped, their sector has a mover with another end: 107 (WR fast door close); 194 monsters: the end screen's two digits show the count wrong.
+- E1M7: monsters left out: lost soul (6); weapons left out: chaingun, rocket launcher, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, invisibility, radiation suit; line specials not done: 53 (W1 perpetual platform); specials skipped, their sector has a mover with another end: 61 (SR door open, stays); 209 monsters: the end screen's two digits show the count wrong.
+- E1M8: monsters left out: baron (3); a boss's death lowers the sectors tagged 666: not done, they stay up; weapons left out: chaingun, rocket launcher; their ammunition left out: box of rockets, cell pack; power-ups left out: backpack.
+- E1M9: weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; their ammunition left out: rocket; power-ups left out: backpack, invisibility, radiation suit; 106 monsters: the end screen's two digits show the count wrong.
+- E2M1: monsters left out: lost soul (2), cacodemon (1); weapons left out: chaingun; power-ups left out: radiation suit.
+- E2M2: monsters left out: cacodemon (2); weapons left out: chaingun, rocket launcher; power-ups left out: backpack.
+- E2M3: monsters left out: lost soul (7), cacodemon (1); weapons left out: chaingun, rocket launcher, chainsaw; their ammunition left out: rocket, box of rockets, cell, cell pack; power-ups left out: backpack, berserk, radiation suit; line specials not done: 77 (WR fast crusher).
+- E2M4: monsters left out: lost soul (3), cacodemon (9), baron (3); weapons left out: chaingun, rocket launcher, chainsaw; their ammunition left out: rocket, box of rockets; power-ups left out: backpack, invulnerability, berserk, invisibility, computer map; 122 monsters: the end screen's two digits show the count wrong.
+- E2M5: monsters left out: lost soul (19), cacodemon (11), baron (3); weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, light amplification; line specials not done: 53 (W1 perpetual platform), 141 (W1 silent crusher); specials skipped, their sector has a mover with another end: 123 (SR fast lift); 142 monsters: the end screen's two digits show the count wrong; the secret exit leads to the next level, not the secret one.
+- E2M6: monsters left out: lost soul (10), cacodemon (7), baron (4); weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; their ammunition left out: rocket, box of rockets, cell, cell pack; power-ups left out: backpack, berserk, computer map; 124 monsters: the end screen's two digits show the count wrong.
+- E2M7: monsters left out: cacodemon (13), baron (2); weapons left out: chaingun, rocket launcher, chainsaw; their ammunition left out: rocket, box of rockets; power-ups left out: backpack, berserk, radiation suit, computer map; specials skipped, their sector has a mover with another end: 36 (W1 floor down to highest + 8, fast); 192 monsters: the end screen's two digits show the count wrong.
+- E2M8: monsters left out: cyberdemon (2); no exit line: the level ends when its boss dies (not done); weapons left out: chaingun, rocket launcher, plasma gun; their ammunition left out: box of rockets, cell; power-ups left out: backpack.
+- E2M9: sector 712 sees too much: cut by position into 7 parts; monsters left out: lost soul (19), cacodemon (2); weapons left out: chaingun, plasma gun, chainsaw; their ammunition left out: rocket, box of rockets, cell, cell pack; power-ups left out: backpack, berserk, radiation suit; line specials not done: 6 (W1 fast crusher); specials skipped, their sector has a mover with another end: 18 (S1 floor up to next); 151 monsters: the end screen's two digits show the count wrong.
+- E3M1: monsters left out: cacodemon (4); weapons left out: rocket launcher; their ammunition left out: rocket; power-ups left out: berserk.
+- E3M2: monsters left out: lost soul (6), cacodemon (2), baron (1); weapons left out: rocket launcher; power-ups left out: backpack, computer map.
+- E3M3: monsters left out: lost soul (14), cacodemon (8), baron (2); weapons left out: chaingun, rocket launcher, chainsaw; their ammunition left out: rocket, box of rockets, cell pack; power-ups left out: backpack, berserk, invisibility; line specials not done: 25 (W1 crusher), 53 (W1 perpetual platform); specials skipped, their sector has a mover with another end: 18 (S1 floor up to next), 33 (D1 red door, stays open); 142 monsters: the end screen's two digits show the count wrong.
+- E3M4: monsters left out: lost soul (10), cacodemon (18), baron (7), cyberdemon (1); weapons left out: chaingun, rocket launcher, plasma gun, BFG; their ammunition left out: rocket, box of rockets, cell, cell pack; power-ups left out: backpack, berserk, radiation suit, computer map; 131 monsters: the end screen's two digits show the count wrong.
+- E3M5: monsters left out: lost soul (19), cacodemon (3), baron (4), cyberdemon (1); weapons left out: chaingun, rocket launcher, plasma gun, BFG, chainsaw; their ammunition left out: rocket, box of rockets, cell, cell pack; power-ups left out: backpack, berserk, radiation suit; 137 monsters: the end screen's two digits show the count wrong.
+- E3M6: monsters left out: lost soul (17), cacodemon (5), baron (11); weapons left out: chaingun, rocket launcher, chainsaw; their ammunition left out: rocket, box of rockets; power-ups left out: berserk; line specials not done: 6 (W1 fast crusher); specials skipped, their sector has a mover with another end: 18 (S1 floor up to next), 22 (W1 floor up to next, change texture), 127 (S1 fast stairs 16); the secret exit leads to the next level, not the secret one.
+- E3M7: sectors that see more than 254, or too many things, and are home nowhere: [163]; monsters left out: lost soul (2), cacodemon (9), baron (10), cyberdemon (1); weapons left out: chaingun, rocket launcher, plasma gun, BFG, chainsaw; their ammunition left out: rocket, box of rockets, cell, cell pack; power-ups left out: backpack, berserk, invisibility, computer map; specials skipped, their sector has a mover with another end: 123 (SR fast lift), 130 (W1 floor up to next, fast); 107 monsters: the end screen's two digits show the count wrong.
+- E3M8: monsters left out: cacodemon (3), baron (3), spider mastermind (1); no exit line: the level ends when its boss dies (not done); weapons left out: chaingun, rocket launcher, plasma gun; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack.
+- E3M9: monsters left out: lost soul (8), cacodemon (17), baron (4); weapons left out: chaingun, rocket launcher; their ammunition left out: rocket, box of rockets; power-ups left out: backpack; 154 monsters: the end screen's two digits show the count wrong.
+- E4M1: weapons left out: chaingun, chainsaw; power-ups left out: backpack, berserk; 112 monsters: the end screen's two digits show the count wrong.
+- E4M2: monsters left out: lost soul (19), cacodemon (7); weapons left out: chaingun, rocket launcher, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, berserk, invisibility, radiation suit; line specials not done: 56 (W1 floor up to ceiling - 8, crushing); specials skipped, their sector has a mover with another end: 5 (W1 floor up to lowest ceiling), 18 (S1 floor up to next), 20 (S1 floor up to next, change texture), 62 (SR lift), 68 (SR floor up to next, change texture), 69 (SR floor up to next), 130 (W1 floor up to next, fast); 324 monsters: the end screen's two digits show the count wrong; the secret exit leads to the next level, not the secret one.
+- E4M3: weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; their ammunition left out: rocket, box of rockets; power-ups left out: backpack, invisibility, light amplification; specials skipped, their sector has a mover with another end: 3 (W1 door close); 203 monsters: the end screen's two digits show the count wrong.
+- E4M4: monsters left out: lost soul (14), cacodemon (5); weapons left out: chaingun, rocket launcher; their ammunition left out: rocket, box of rockets; power-ups left out: backpack, radiation suit, computer map; 166 monsters: the end screen's two digits show the count wrong.
+- E4M5: monsters left out: lost soul (5), cacodemon (4); weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, berserk; line specials not done: 6 (W1 fast crusher), 16 (W1 door close, opens after 30 s); specials skipped, their sector has a mover with another end: 20 (S1 floor up to next, change texture); 188 monsters: the end screen's two digits show the count wrong.
+- E4M6: monsters left out: lost soul (12), cacodemon (3), baron (2); weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, berserk, invisibility, radiation suit; line specials not done: 56 (W1 floor up to ceiling - 8, crushing); specials skipped, their sector has a mover with another end: 62 (SR lift); 247 monsters: the end screen's two digits show the count wrong.
+- E4M7: sectors that see more than 254, or too many things, and are home nowhere: [936]; monsters left out: lost soul (17), cacodemon (13), baron (9); weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, berserk, invisibility; line specials not done: 56 (W1 floor up to ceiling - 8, crushing); specials skipped, their sector has a mover with another end: 38 (W1 floor down to lowest), 119 (W1 floor up to next); 448 monsters: the end screen's two digits show the count wrong.
+- E4M8: sectors that see more than 254, or too many things, and are home nowhere: [154]; monsters left out: lost soul (9), cacodemon (7), cyberdemon (4), spider mastermind (1); weapons left out: chaingun, rocket launcher, plasma gun, BFG; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, invulnerability, berserk, radiation suit, computer map; line specials not done: 6 (W1 fast crusher); 111 monsters: the end screen's two digits show the count wrong.
+- E4M9: sectors that see more than 254, or too many things, and are home nowhere: [90]; monsters left out: lost soul (20), cacodemon (11); weapons left out: chaingun, rocket launcher, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, invulnerability, berserk, invisibility, radiation suit; line specials not done: 25 (W1 crusher), 56 (W1 floor up to ceiling - 8, crushing); specials skipped, their sector has a mover with another end: 3 (W1 door close); 359 monsters: the end screen's two digits show the count wrong.
 
-"Not done" line specials are left as they are (the line does nothing);
-keys the engine does not have leave their doors shut, so many levels
-cannot be finished yet. A found problem that was there before: the
-collision grid gives a cell the sector the BSP gives its centre, also in
-the void just behind a wall, so the viewer can step into a sliver behind
-a pit's wall (seen on E1M7 at -760, 1808).
+Since the table before (`c580430`): keys of every colour, key doors,
+teleporters, walk-over exits and most line specials are in (`5133e82`),
+so zones, movers and lines grew (E4M8 from 7 zones to 29, E4M7 from 15
+to 20, E4M9 from 11 to 24) and some levels lost a shade.
+
+What stops a level being played to its end, over all of them:
+
+- **Monsters**: lost souls and cacodemons are in 24 of the 27 levels
+  after episode 1; barons gate E1M8's exit (the walls tagged 666 that
+  their death lowers stay up). E2M8 and E3M8 have no exit line: they end
+  when the boss dies, and there is no boss.
+- **Sectors home in no zone** (new since `5133e82`): E3M7 (163), E4M7
+  (936), E4M8 (154), E4M9 (90). The viewer standing in one has no zone
+  that holds it; find what pushed it over (more things or movers a zone)
+  and cut it by position as E2M9's courtyard is.
+- **Line specials not done** (the line does nothing): 6, 25, 77, 141
+  (crushers), 56 (floor up to crush), 53 (perpetual platform), 16 (door
+  that opens again after 30 s). In 12 levels.
+- **Skipped specials**: a sector has one mover, and a second special that
+  wants another end for it is left out. In 14 levels; E4M2 has seven.
+- Weapons, their ammunition and power-ups left out make levels harder,
+  not impossible.
+- The end screen shows kills and monsters in two digits; 24 levels have
+  100 monsters or more (counted at the middle skill, left-out ones too).
+- A secret exit leads to the next level, not the secret level.
+
+A found problem that was there before: the collision grid gives a cell
+the sector the BSP gives its centre, also in the void just behind a wall,
+so the viewer can step into a sliver behind a pit's wall (seen on E1M7
+at -760, 1808).
