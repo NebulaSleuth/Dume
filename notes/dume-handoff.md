@@ -113,6 +113,14 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
 - Tools: `D:\Repos\TRX64-Ultimate-vicx\tools`, with `C64U_HOST=192.168.1.141`.
   `python tools/run_demo.py dume-hd` loads `/SD/vicx-demos/dume-hd.reu`,
   runs `dume-hd.prg` and prints the screen's text.
+- **Starting at any level:** run `dume-go.prg` (built with every level, from
+  `src/dume_go.s`) from the Ultimate's menu, type the episode and the map:
+  it loads that level's image through the command interface (`dume-hd.reu`
+  for E1M1, else `dume-eXmY.reu`, from the folder on show, home or
+  `DUME_DIR`) and starts its program with a full kit (200 health and
+  armour, 200 bullets, 50 shells, every weapon), kept through restarts.
+  Without the command interface (VICE) it starts the level the REU holds.
+  The load is the exit's own path, untested from here on the board.
 - Upload by FTP to `/SD/vicx-demos/` under your own file names. This
   session's are `dume-hd.prg`, `dume-hd.reu` (E1M1) and `dume-e1m2.reu` ...
   `dume-e4m9.reu`. `dume.prg` / `dume.reu` there belong to an older session.

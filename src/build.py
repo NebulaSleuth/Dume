@@ -84,6 +84,19 @@ def dume_program(prg):
         (BUILD / reu_file()).write_bytes(image)
 
 
+def go_program():
+    """build/dume-go.prg: starts any level on an Ultimate (dume_go.s), with
+    the images' names as on the board: E1M1's GO_E1M1, the others
+    dume-eXmY.reu, looked for in DUME_DIR when not in the folder on show."""
+    inc = BUILD / "dume"
+    inc.mkdir(exist_ok=True)
+    e1m1 = os.environ.get("DUME_GO_E1M1", "dume-hd.reu")
+    (inc / "dume_go.inc").write_bytes(
+        (f'GO_DIR:     .byte "{dume_conv.NEXT_DIR}"\nGO_DIR_LEN = {len(dume_conv.NEXT_DIR)}\n'
+         f'GO_E1M1:    .byte "{e1m1}"\nGO_E1M1_LEN = {len(e1m1)}\n').encode())
+    return K.assemble(HERE / "dume_go.s", BUILD / "dume-go.prg", None, include=(inc,), defs=[])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("demo", nargs="?", choices=["dume"], help="dume (the only one; accepted as VIC-X's build.py took it)")
@@ -97,9 +110,11 @@ def main():
     prg = K.assemble(HERE / "dume.s", BUILD / "dume.prg", HW, include=(HERE / "lib", BUILD / "dume"),
                      cfg=HERE / "lib" / "dume.cfg")
     dume_program(prg)
+    go = go_program()
     K.mgl("dume", BUILD)
     print(f"dume: {prg.name}, {prg.stat().st_size} bytes; dume.reu uses {used} bytes; "
           "no disk image: the data is more than a disk holds")
+    print(f"dume: {go.name}, {go.stat().st_size} bytes: starts any level on an Ultimate")
     if args.check:
         print(f"  screenshot: {K.check('dume', prg, BUILD, args.cycles, args.ntsc, reu_size=K.REU_16MB)}")
 
