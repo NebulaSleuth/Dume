@@ -446,14 +446,29 @@ def specials(m):
                 skipped.add(ld.special)
             else:
                 lines.append(dict(rec, mover=t))
-    return movers, lines, dests, sorted(skipped)
+    # a level with barons and sectors tagged 666: the floors go down to the lowest around when
+    # the last baron dies (dume_ai.s boss_go): S1 lines first in every zone's list, at no place
+    boss = []
+    if any(t.type == 3003 for t in m.things if t.flags & 2 and not t.flags & 16):
+        for si, sec in enumerate(m.sectors):
+            if sec.tag != 666:
+                continue
+            t = mover(si, True, 1, end(si, "lowest"))
+            line = next(i for i, ld in enumerate(m.lines)
+                        if si in (m.sides[s].sector for s in (ld.right, ld.left) if s != 0xFFFF))
+            if t is None:
+                skipped.add(666)
+            else:
+                boss.append(dict(line=line, x1=-32768, y1=-32768, x2=-32768, y2=-32768, kind=S1 | LN_STAY,
+                                 mover=t, dest=None, boss=True))
+    return movers, boss + lines, dests, sorted(skipped)
 
 
 # --- things and their sprites ---------------------------------------------------
 # thing kinds (th_kind); the engine's TK_* constants come from here
 TK = dict(NONE=0, BONUS_H=1, BONUS_A=2, STIM=3, MEDI=4, CLIP=5, AMMO=6, SHELLS=7, SBOX=8, SHOTGUN=9,
           ARMOUR1=10, ARMOUR2=11, BLUEKEY=12, SOUL=13, YELKEY=14, REDKEY=15, DECOR=20, CORPSE=21, BALL=24, PUFF=25,
-          TROOPER=32, SERGEANT=33, IMP=34, DEMON=35, SPECTRE=36)
+          TROOPER=32, SERGEANT=33, IMP=34, BARON=35, DEMON=36, SPECTRE=37)
 # map thing type -> (kind, sprite lump)
 ITEMS = {2014: ("BONUS_H", "BON1A0"), 2015: ("BONUS_A", "BON2A0"), 2011: ("STIM", "STIMA0"),
          2012: ("MEDI", "MEDIA0"), 2007: ("CLIP", "CLIPA0"), 2048: ("AMMO", "AMMOA0"),
@@ -467,9 +482,11 @@ ITEMS = {2014: ("BONUS_H", "BON1A0"), 2015: ("BONUS_A", "BON2A0"), 2011: ("STIM"
          18: ("DECOR", "POSSL0"), 19: ("DECOR", "SPOSL0"), 20: ("DECOR", "TROOM0"), 21: ("DECOR", "SARGN0")}
 # map thing type -> (kind, sprite, health); frames: walk, attack, pain, death
 MONSTERS = {3004: ("TROOPER", "POSS", 20), 9: ("SERGEANT", "SPOS", 30), 3001: ("IMP", "TROO", 60),
-            3002: ("DEMON", "SARG", 150), 58: ("SPECTRE", "SARG", 150)}
+            3002: ("DEMON", "SARG", 150), 58: ("SPECTRE", "SARG", 150),
+            3003: ("BARON", "BOSS", 125)}  # (a baron's 1000 in eighths: what it takes is divided by 8)
 MFRAMES = {"POSS": ("ABCD", "EFE", "G", "HIJKL"), "SPOS": ("ABCD", "EFE", "G", "HIJKL"),
-           "TROO": ("ABCD", "EFG", "H", "IJKLM"), "SARG": ("ABCD", "EFG", "H", "IJKMN")}
+           "TROO": ("ABCD", "EFG", "H", "IJKLM"), "SARG": ("ABCD", "EFG", "H", "IJKMN"),
+           "BOSS": ("ABCD", "EFG", "H", "IJKMO")}
 M_WALK, M_ATTACK, M_PAIN, M_DEATH, M_FRAMES = 0, 32, 35, 36, 41    # a monster's frames, from its first
 # other sprites the game draws: (symbol, lump, shaded)
 EXTRA = [("BALL", "BAL1A0", 0), ("BALL2", "BAL1B0", 0), ("BALLX", "BAL1C0", 0), ("BALLX2", "BAL1D0", 0),
@@ -582,8 +599,12 @@ def things(m, spr):
     fr = {}
     for sym, lump, shaded in EXTRA:
         fr[sym] = spr.frame(lump, bool(shaded))
+    here = {MONSTERS[t.type][1] for t in m.things if t.type in MONSTERS and t.flags & 2 and not t.flags & 16}
     for kind, name, hp in MONSTERS.values():
         if name in fr:
+            continue
+        if name == "BOSS" and name not in here:     # (frames the map has no use for)
+            fr[name] = fr["SARG"]
             continue
         walk, attack, pain, death = MFRAMES[name]
         ids = []
@@ -674,7 +695,7 @@ def zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex
     out = []
     for z in zones:
         ld = z["loaded"]
-        lines = [i for i, g in enumerate(glines) if line_secs[g["line"]] & ld]
+        lines = [i for i, g in enumerate(glines) if g.get("boss") or line_secs[g["line"]] & ld]
         mvs = sorted({k for k, mv in enumerate(movers) if mv["sector"] in ld}
                      | {glines[i]["mover"] for i in lines if glines[i]["mover"] != 0xFF})
         tex = set()
@@ -1327,7 +1348,9 @@ def convert(wadpath, mapname, budget):
     ram_parts = [(z0["r0"], ROOMS[0][0], rlen[0]), (z0["r1"], ROOMS[1][0], rlen[1]),
                  (z0["gx"], RAM_GAME, len(zinfo[zstart]["game"]))]
     nmons = sum(1 for t in thinglist if t["kind"] >= TK["TROOPER"])
+    nboss = sum(1 for g in glines if g.get("boss"))
     consts = dict(SPRTAB_X=sprtab_x, MAP_NTHINGS=nth, MAP_MAXTH=nth + SPARE_THINGS, MAP_NMONS=min(255, nmons),
+                  BOSS_LINES=nboss, BOSS_N=sum(1 for t in thinglist if t["kind"] == TK["BARON"]) if nboss else 0,
                   M_WALK=M_WALK, M_ATTACK=M_ATTACK, M_PAIN=M_PAIN, M_DEATH=M_DEATH)
     consts.update({"TK_" + k: v for k, v in TK.items()})
     consts.update({"FR_" + k: (v[0] if isinstance(v, list) else v) for k, v in frames.items()})

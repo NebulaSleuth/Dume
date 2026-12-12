@@ -182,6 +182,14 @@ game_init:
         sta $D020
         lda #MAP_NMONS                  ; how many monsters there are
         sta nmons
+.ifndef DUME_PROF
+.ifdef TEST_BOSS
+        lda #0                          ; (a test: the boss lines at once)
+.else
+        lda #BOSS_N
+.endif
+        sta bossn
+.endif
         lda #50
         sta bullets
         lda #3                          ; fist and pistol
@@ -337,7 +345,15 @@ game_tick:
 :       stx sgdy + 1
         lda #0
         jsr lines_hit
-@mv:    jsr movers
+@mv:
+.ifndef DUME_PROF
+        lda bossn                       ; the last baron is dead: once, the boss lines
+        bne :+
+        dec bossn
+        jsr boss_go
+:
+.endif
+        jsr movers
         ; the message runs out
         lda msgt
         beq :+
@@ -548,6 +564,26 @@ lines_hit:
         dex
         bpl @l
         rts
+
+; The boss lines (the first BOSS_LINES of every zone, at no place) do what
+; they do: the floors tagged 666 go down.
+.ifndef DUME_PROF
+boss_go:
+        ldx #BOSS_LINES
+@l:     dex
+        bmi @out
+        stx lnx
+        lda ln_kind,x
+        cmp #$FF                        ; (done before)
+        beq @l
+        ldy ln_mv,x
+        lda #0
+        sta mv_hit,y
+        jsr activate
+        ldx lnx
+        jmp @l
+@out:   rts
+.endif
 
 ; Game line X does what it does.
 activate:

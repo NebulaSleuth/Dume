@@ -287,6 +287,16 @@ rnd:    lda seed
 ; --- damage -------------------------------------------------------------------------------
 ; Monster Y takes A.
 mon_hurt:
+.ifndef DUME_PROF
+        ldx th_kind,y                   ; a baron's health is in eighths: 1-3 from the fist, 8-12 a shotgun
+        cpx #TK_BARON
+        bne :+
+        lsr
+        lsr
+        lsr
+        adc #1
+:
+.endif
         sta t0
         lda th_st,y
         and #$7F
@@ -298,6 +308,14 @@ mon_hurt:
         beq @die
         bcc @die
         sta th_hp,y
+.ifndef DUME_PROF
+        cpx #TK_BARON                   ; a baron flinches one time in five
+        bne :+
+        jsr rnd
+        cmp #50
+        bcs @out
+:
+.endif
         lda #MO_PAIN                    ; awake now, and hurting for a moment
         sta th_st,y
         lda #M_PAIN
@@ -317,6 +335,12 @@ mon_hurt:
         lda #7
         sta th_tm,y
         inc kills
+.ifndef DUME_PROF
+        cpx #TK_BARON                   ; the bosses that are left
+        bne :+
+        dec bossn
+:
+.endif
         rts
 
 ; The viewer takes A; armour takes a quarter of it while it lasts.
@@ -516,10 +540,10 @@ mon_tick:
 @walk:  jmp mon_walk
 
 ; Monster thi strikes: by its kind.
-; the monsters' sounds (trooper, sergeant, imp, demon) and the weapons' (pistol, shotgun)
-ssnd:   .byte SND_POSIT, SND_POSIT, SND_BGSIT, SND_SGTSIT
-dsnd:   .byte SND_PODTH, SND_PODTH, SND_BGDTH, SND_SGTDTH
-asnd:   .byte SND_PISTOL, SND_SHOTGN, SND_CLAW, SND_SGTATK
+; the monsters' sounds (trooper, sergeant, imp, baron, demon, spectre) and the weapons' (pistol, shotgun)
+ssnd:   .byte SND_POSIT, SND_POSIT, SND_BGSIT, SND_BGSIT, SND_SGTSIT, SND_SGTSIT
+dsnd:   .byte SND_PODTH, SND_PODTH, SND_BGDTH, SND_BGDTH, SND_SGTDTH, SND_SGTDTH
+asnd:   .byte SND_PISTOL, SND_SHOTGN, SND_CLAW, SND_CLAW, SND_SGTATK, SND_SGTATK
 wsnd:   .byte SND_PISTOL, SND_SHOTGN
 mon_strike:
         ldx th_kind,y
@@ -536,17 +560,26 @@ mon_strike:
         ldx th_kind,y
         lda asnd - TK_TROOPER,x
         jsr snd_play
-        jsr rnd                         ; claws 3-10, a demon's bite 4-18
+        jsr rnd                         ; claws 3-10, a baron's 10-66, a demon's bite 4-18
         and #7
         cpx #TK_IMP
-        beq :+
+        beq @cl
         asl
+.ifndef DUME_PROF                       ; (a profiling build is short of room: barons as imps, no boss lines)
+        cpx #TK_DEMON
+        bcs @bite                       ; (carry set: +1)
+        asl
+        asl
+        adc #7
+@bite:  adc #0
+.else
         adc #1
-:       clc
+.endif
+@cl:    clc
         adc #3
         jmp player_hurt
-@far:   cpx #TK_IMP
-        bne @out
+@far:   cpx #TK_DEMON                   ; imp or baron: a fireball
+        bcs @out
         bit mvis                        ; a fireball: only at what it sees
         bpl @out
         lda #SND_FIRSHT
@@ -684,7 +717,7 @@ mon_face2:                              ; ... or the way (msx, msy) points
 ; by (y sign + 1) * 3 + (x sign + 1): angle / 256
 face8:  .byte 160, 192, 224, 128, 1, 0, 96, 64, 32
 
-mon_speed: .byte 1, 1, 1, 3, 3  ; map units a frame: trooper, sergeant, imp, demon, spectre
+mon_speed: .byte 1, 1, 1, 1, 3, 3      ; map units a frame: trooper, sergeant, imp, baron, demon, spectre
 
 ; Monster thi walks at the viewer: both ways, else along x, else along y.
 mon_walk:
@@ -877,7 +910,12 @@ ball_new:
         jsr spare_new
         bcc :+
         rts                             ; all in use
-:       lda #TK_BALL
+:
+.ifndef DUME_PROF
+        lda th_kind,y                   ; who threw it (Y: thi), for what it does
+        sta th_hp,x
+.endif
+        lda #TK_BALL
         sta th_kind,x
         lda #FR_BALL
         sta th_frame,x
@@ -961,8 +999,9 @@ ball_tick:
         adc #FR_BALL
         sta th_frame,y
         jsr tm_dec
-        beq @gone
-        lda dt                          ; a frame's step at a time: a long step would cross a door
+        bne :+
+        jmp @gone
+:       lda dt                          ; a frame's step at a time: a long step would cross a door
         sta bstep
 @sub:   ldy thi
         ldx #0
@@ -1001,8 +1040,19 @@ ball_tick:
         lda mdist
         cmp #24
         bcs :+
-        jsr rnd                         ; a fireball: 3-10
+        jsr rnd                         ; a fireball: 3-10, a baron's 8-64
         and #7
+.ifndef DUME_PROF
+        ldy thi
+        ldx th_hp,y
+        cpx #TK_BARON
+        bne @bd
+        asl
+        asl
+        asl
+        adc #5
+@bd:
+.endif
         adc #3
         jsr player_hurt
         jmp @gone
@@ -1097,6 +1147,7 @@ aim_th:   .res 1                ; the monster under the middle of the view, $FF 
 aim_S:    .res 2                ; and its scale
 seed:     .res 1
 kills:    .res 1
+bossn:    .res 1                ; barons left before the boss lines (0: now, then 255)
 nmons:    .res 1
 flasht:   .res 1                ; frames until the border is black again
 gclk:     .res 1                ; frames, for animations

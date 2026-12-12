@@ -50,7 +50,8 @@ From the repository's top:
   command interface: for VICE), `DUME_BENCH` (the benchmark; a build of its
   own), `DUME_PROF` (profiling), `DUME_BENCHFIX`, `DUME_JOYTEST`,
   `TEST_X=` `TEST_Y=` `TEST_A=` (start position; angle is 65536 a turn),
-  `TEST_Z=` (start zone), `FAR_S=n` (flat far walls from the start).
+  `TEST_Z=` (start zone), `FAR_S=n` (flat far walls from the start),
+  `TEST_BOSS` (the boss lines at once: E1M8's 666 block lowers at start).
 - `DUME_DIR` (default `/SD/vicx-demos`): the folder on the Ultimate the game
   falls back to when looking for the next level's image.
 - **Each level's image holds its own copy of the program** (at `PRG_X`,
@@ -69,7 +70,9 @@ From the repository's top:
 | `$7600` overlay (`OVL`, $B00 room) | zone switch and level load, fetched from XRAM when needed | about 960 bytes |
 | `$C000-$CEFF` BSS | variables | 13 bytes below `PROF` (`$CE40`) in profiling builds, 200 otherwise |
 
-- Profiling and benchmark builds leave out texts and the sounds to fit.
+- Profiling and benchmark builds leave out texts and the sounds to fit;
+  profiling builds also the baron's own damage, flinching and the boss
+  lines (a baron there acts as an imp with 125 health).
 - `setup` runs again at every level restart. Anything moved into `ONCE`
   must not be needed then (missing this once left stale list end markers
   and gave missing walls after a restart).
@@ -154,8 +157,18 @@ Verified on the board by the user unless marked.
 - Zones: every Phase 1 level builds, cut into zones of 254 sectors at most
   and switched as the player moves. Tested in VICE on E1M2, E1M7, E2M9 by
   the levels session.
-- Level chain: at E1M1's exit the game loaded E1M2 through the command
-  interface (once, on the board).
+- Level chain: E1M1 into E1M2 played on the board (2026-12-12), after a
+  first load through the command interface.
+- Barons (2026-12-12, VICE only): kind `TK_BARON` after the imp, frames
+  `BOSS` (loaded only on levels that have barons), 1000 health kept in
+  eighths (what it takes is divided by 8: 8-12 a shotgun blast), flinches
+  one hit in five, claws for 10-66, throws the imp's fireball for 8-64
+  (Freedoom's is green: the red one is drawn). On a level with barons
+  and sectors tagged 666 the converter puts S1 "boss lines" first in
+  every zone's lines; the last baron's death runs them (`boss_go`) and
+  the floors go to the lowest around. Seen in VICE: a baron drawn and
+  clawing on E1M8; with `TEST_BOSS`, the 666 block down. Not yet seen:
+  a baron killed, its fireball, the boss lines after three real kills.
 - Start-up checks with instructions: VIC-X features, a 16 MB REU, the data
   in the REU, a 6502 faster than 1 MHz, the command interface on.
 
@@ -181,15 +194,12 @@ keys. The F7 benchmark at start is gone.
 
 ## Known problems and gaps
 
-- `notes/dume-levels.md`'s table is out of date: `5133e82` added movers
-  and lines, so zone counts and shades changed (for example E4M8 went from
-  7 zones to 29, E1M2 from 5 shades to 4). Regenerate it.
 - Many levels cannot be finished yet. Left out: lost soul, cacodemon,
-  baron, cyberdemon, spider mastermind; chaingun, rocket launcher, plasma
+  cyberdemon, spider mastermind; chaingun, rocket launcher, plasma
   gun, BFG, chainsaw; crushers, perpetual platforms, the stop specials, the
   donut, and specials whose sector already has a mover with another end
-  (reported per level as "not done"). Boss levels have no boss, and the
-  walls a boss's death lowers stay up.
+  (reported per level as "not done"). E2M8 and E3M8 have no boss, and
+  they end only at a boss's death.
 - A sector has one mover. A door that one line opens and another shuts
   gets only the first.
 - The collision grid gives a cell the sector at its centre, so the player
@@ -211,11 +221,10 @@ keys. The F7 benchmark at start is gone.
    the bar and the carry-over, then the keys, a key door, a teleporter and
    a zone boundary. Read `uci_st` and the carry area (`$02A7`) if a load
    fails; save the REU to see what is in it.
-2. Regenerate `notes/dume-levels.md` and list, per level, what still stops
-   it being finished.
-3. The missing monsters, starting with the ones that gate exits (the
-   barons of E1M8), then the lost soul and cacodemon, which most of
-   episodes 2 to 4 use.
+2. (Done 2026-12-12: `notes/dume-levels.md` regenerated, with what still
+   stops each level; `tools/dume_levels.py` remakes its table.)
+3. The missing monsters: the lost soul and cacodemon, which most of
+   episodes 2 to 4 use (the barons are in: play E1M8 on the board).
 4. A second mover per sector, or a mover with more than one end, for doors
    that are opened and shut by different lines.
 5. Crushers and perpetual platforms.

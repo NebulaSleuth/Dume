@@ -243,7 +243,7 @@ spr_thing:
         sty aim_th
 @out:   rts
 
-mon_fr: .byte FR_POSS, FR_SPOS, FR_TROO, FR_SARG, FR_SARG
+mon_fr: .byte FR_POSS, FR_SPOS, FR_TROO, FR_BOSS, FR_SARG, FR_SARG
 
 ; Frame A's record into sfr.
 spr_fetch:

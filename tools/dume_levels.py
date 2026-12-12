@@ -67,10 +67,10 @@ def level(w, mp, stats):
                       and ld.special not in C.SPECIALS_NONE})
     exits = sorted({ld.special for ld in m.lines if ld.special in EXITS})
     out = []
-    mons = [f"{MONSTERS[t]} ({kinds[t]})" for t in MONSTERS if kinds[t]]
+    mons = [f"{MONSTERS[t]} ({kinds[t]})" for t in MONSTERS if kinds[t] and t not in C.MONSTERS]
     if mons:
         out.append("monsters left out: " + ", ".join(mons))
-    if any(s.tag == 666 for s in m.sectors):
+    if any(s.tag == 666 for s in m.sectors) and not kinds[3003]:
         out.append("a boss's death lowers the sectors tagged 666: not done, they stay up")
     if not exits:
         out.append("no exit line: the level ends when its boss dies (not done)")
@@ -84,7 +84,7 @@ def level(w, mp, stats):
         out.append("specials skipped, their sector has a mover with another end: "
                    + ", ".join(f"{s} ({SPECIAL_NAMES.get(s, '?')})" for s in skipped))
     nmon = sum(n for t, n in kinds.items() if t in C.MONSTERS)
-    allmon = nmon + sum(kinds[t] for t in MONSTERS)
+    allmon = nmon + sum(kinds[t] for t in MONSTERS if t not in C.MONSTERS)
     if allmon >= 100:
         out.append(f"{allmon} monsters: the end screen's two digits show the count wrong")
     if 51 in exits or 124 in exits:
