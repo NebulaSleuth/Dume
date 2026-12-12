@@ -70,7 +70,7 @@ Known limits:
 ## The levels
 
 Regenerated 2026-12-12 from a build of every level at `6403e9f` (all 36
-assemble and link) by `tools/dume_levels.py`: build each map, keep its
+assemble and link; E3M7 and E4M7-E4M9 again with the zone fix below) by `tools/dume_levels.py`: build each map, keep its
 `build/dume_map.json` and the build's output as `<MAP>.json` and
 `<MAP>.log` in a folder, then `python tools/dume_levels.py WAD folder`.
 
@@ -104,7 +104,7 @@ RAM image parts: the two rooms and the game's tables.)
 | E3M4 | built | 4 (254) | 191 | 34/60 | 8 | 28/42 | 80/135 | 153/271 | 10236 + 3998 + 3223 | 12.8 |
 | E3M5 | built | 3 (254) | 247 | 84/113 | 5 | 17/27 | 34/61 | 158/263 | 10239 + 5138 + 2745 | 13.6 |
 | E3M6 | built | 1 (254) | 183 | 57/61 | 8 | 20/20 | 54/54 | 110/110 | 10193 + 4414 + 2348 | 12.5 |
-| E3M7 | built | 7 (254) | 237 | 44/57 | 5 | 64/68 | 134/145 | 94/212 | 10240 + 4672 + 3308 | 13.3 |
+| E3M7 | built | 3 (254) | 188 | 44/57 | 5 | 52/68 | 84/145 | 117/212 | 10240 + 4280 + 3023 | 12.9 |
 | E3M8 | built | 1 (254) | 33 | 27/28 | 8 | 9/9 | 11/11 | 48/48 | 10240 + 2852 + 1011 | 7.8 |
 | E3M9 | built | 5 (254) | 252 | 82/103 | 5 | 15/26 | 32/58 | 189/356 | 10227 + 5158 + 3120 | 12.7 |
 | E4M1 | built | 3 (254) | 222 | 69/84 | 8 | 36/46 | 59/99 | 181/251 | 10240 + 5370 + 3409 | 14.6 |
@@ -113,9 +113,9 @@ RAM image parts: the two rooms and the game's tables.)
 | E4M4 | built | 11 (254) | 237 | 59/77 | 7 | 17/29 | 45/77 | 203/401 | 10209 + 4808 + 3428 | 14.2 |
 | E4M5 | built | 6 (254) | 220 | 61/75 | 7 | 27/35 | 45/61 | 191/366 | 10225 + 4692 + 3336 | 13.1 |
 | E4M6 | built | 7 (254) | 216 | 62/94 | 6 | 16/37 | 33/72 | 207/500 | 10233 + 4607 + 3365 | 14.0 |
-| E4M7 | built | 20 (254) | 248 | 63/111 | 4 | 41/110 | 53/192 | 175/853 | 10240 + 5000 + 3330 | 13.6 |
-| E4M8 | built | 29 (254) | 218 | 53/81 | 7 | 44/60 | 58/112 | 179/257 | 10215 + 4542 + 3435 | 14.2 |
-| E4M9 | built | 24 (254) | 172 | 71/122 | 4 | 22/71 | 63/157 | 175/678 | 10190 + 4307 + 3327 | 12.9 |
+| E4M7 | built | 20 (254) | 248 | 63/111 | 4 | 43/110 | 51/192 | 184/853 | 10240 + 5000 + 3441 | 13.4 |
+| E4M8 | built | 30 (254) | 218 | 53/81 | 7 | 46/60 | 58/112 | 201/257 | 10215 + 4542 + 3449 | 14.3 |
+| E4M9 | built | 25 (254) | 172 | 71/122 | 4 | 22/71 | 63/157 | 188/678 | 10190 + 4307 + 3444 | 13.0 |
 
 - E1M1: weapons left out: chainsaw; their ammunition left out: rocket, cell; power-ups left out: berserk.
 - E1M2: power-ups left out: backpack, computer map.
@@ -141,7 +141,7 @@ RAM image parts: the two rooms and the game's tables.)
 - E3M4: monsters left out: lost soul (10), cacodemon (18), baron (7), cyberdemon (1); weapons left out: chaingun, rocket launcher, plasma gun, BFG; their ammunition left out: rocket, box of rockets, cell, cell pack; power-ups left out: backpack, berserk, radiation suit, computer map; 131 monsters: the end screen's two digits show the count wrong.
 - E3M5: monsters left out: lost soul (19), cacodemon (3), baron (4), cyberdemon (1); weapons left out: chaingun, rocket launcher, plasma gun, BFG, chainsaw; their ammunition left out: rocket, box of rockets, cell, cell pack; power-ups left out: backpack, berserk, radiation suit; 137 monsters: the end screen's two digits show the count wrong.
 - E3M6: monsters left out: lost soul (17), cacodemon (5), baron (11); weapons left out: chaingun, rocket launcher, chainsaw; their ammunition left out: rocket, box of rockets; power-ups left out: berserk; line specials not done: 6 (W1 fast crusher); specials skipped, their sector has a mover with another end: 18 (S1 floor up to next), 22 (W1 floor up to next, change texture), 127 (S1 fast stairs 16); the secret exit leads to the next level, not the secret one.
-- E3M7: sectors that see more than 254, or too many things, and are home nowhere: [163]; monsters left out: lost soul (2), cacodemon (9), baron (10), cyberdemon (1); weapons left out: chaingun, rocket launcher, plasma gun, BFG, chainsaw; their ammunition left out: rocket, box of rockets, cell, cell pack; power-ups left out: backpack, berserk, invisibility, computer map; specials skipped, their sector has a mover with another end: 123 (SR fast lift), 130 (W1 floor up to next, fast); 107 monsters: the end screen's two digits show the count wrong.
+- E3M7: monsters left out: lost soul (2), cacodemon (9), baron (10), cyberdemon (1); weapons left out: chaingun, rocket launcher, plasma gun, BFG, chainsaw; their ammunition left out: rocket, box of rockets, cell, cell pack; power-ups left out: backpack, berserk, invisibility, computer map; specials skipped, their sector has a mover with another end: 123 (SR fast lift), 130 (W1 floor up to next, fast); 107 monsters: the end screen's two digits show the count wrong.
 - E3M8: monsters left out: cacodemon (3), baron (3), spider mastermind (1); no exit line: the level ends when its boss dies (not done); weapons left out: chaingun, rocket launcher, plasma gun; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack.
 - E3M9: monsters left out: lost soul (8), cacodemon (17), baron (4); weapons left out: chaingun, rocket launcher; their ammunition left out: rocket, box of rockets; power-ups left out: backpack; 154 monsters: the end screen's two digits show the count wrong.
 - E4M1: weapons left out: chaingun, chainsaw; power-ups left out: backpack, berserk; 112 monsters: the end screen's two digits show the count wrong.
@@ -150,9 +150,9 @@ RAM image parts: the two rooms and the game's tables.)
 - E4M4: monsters left out: lost soul (14), cacodemon (5); weapons left out: chaingun, rocket launcher; their ammunition left out: rocket, box of rockets; power-ups left out: backpack, radiation suit, computer map; 166 monsters: the end screen's two digits show the count wrong.
 - E4M5: monsters left out: lost soul (5), cacodemon (4); weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, berserk; line specials not done: 6 (W1 fast crusher), 16 (W1 door close, opens after 30 s); specials skipped, their sector has a mover with another end: 20 (S1 floor up to next, change texture); 188 monsters: the end screen's two digits show the count wrong.
 - E4M6: monsters left out: lost soul (12), cacodemon (3), baron (2); weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, berserk, invisibility, radiation suit; line specials not done: 56 (W1 floor up to ceiling - 8, crushing); specials skipped, their sector has a mover with another end: 62 (SR lift); 247 monsters: the end screen's two digits show the count wrong.
-- E4M7: sectors that see more than 254, or too many things, and are home nowhere: [936]; monsters left out: lost soul (17), cacodemon (13), baron (9); weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, berserk, invisibility; line specials not done: 56 (W1 floor up to ceiling - 8, crushing); specials skipped, their sector has a mover with another end: 38 (W1 floor down to lowest), 119 (W1 floor up to next); 448 monsters: the end screen's two digits show the count wrong.
-- E4M8: sectors that see more than 254, or too many things, and are home nowhere: [154]; monsters left out: lost soul (9), cacodemon (7), cyberdemon (4), spider mastermind (1); weapons left out: chaingun, rocket launcher, plasma gun, BFG; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, invulnerability, berserk, radiation suit, computer map; line specials not done: 6 (W1 fast crusher); 111 monsters: the end screen's two digits show the count wrong.
-- E4M9: sectors that see more than 254, or too many things, and are home nowhere: [90]; monsters left out: lost soul (20), cacodemon (11); weapons left out: chaingun, rocket launcher, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, invulnerability, berserk, invisibility, radiation suit; line specials not done: 25 (W1 crusher), 56 (W1 floor up to ceiling - 8, crushing); specials skipped, their sector has a mover with another end: 3 (W1 door close); 359 monsters: the end screen's two digits show the count wrong.
+- E4M7: monsters left out: lost soul (17), cacodemon (13), baron (9); weapons left out: chaingun, rocket launcher, plasma gun, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, berserk, invisibility; line specials not done: 56 (W1 floor up to ceiling - 8, crushing); specials skipped, their sector has a mover with another end: 38 (W1 floor down to lowest), 119 (W1 floor up to next); 448 monsters: the end screen's two digits show the count wrong.
+- E4M8: sector 154 sees too many things: a zone of its own, with room for 179 of its 201 (the rest wait); monsters left out: lost soul (9), cacodemon (7), cyberdemon (4), spider mastermind (1); weapons left out: chaingun, rocket launcher, plasma gun, BFG; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, invulnerability, berserk, radiation suit, computer map; line specials not done: 6 (W1 fast crusher); 111 monsters: the end screen's two digits show the count wrong.
+- E4M9: sector 90 sees too many things: a zone of its own, with room for 184 of its 188 (the rest wait); monsters left out: lost soul (20), cacodemon (11); weapons left out: chaingun, rocket launcher, chainsaw; their ammunition left out: rocket, box of rockets, cell; power-ups left out: backpack, invulnerability, berserk, invisibility, radiation suit; line specials not done: 25 (W1 crusher), 56 (W1 floor up to ceiling - 8, crushing); specials skipped, their sector has a mover with another end: 3 (W1 door close); 359 monsters: the end screen's two digits show the count wrong.
 
 Since the table before (`c580430`): keys of every colour, key doors,
 teleporters, walk-over exits and most line specials are in (`5133e82`),
@@ -165,10 +165,18 @@ What stops a level being played to its end, over all of them:
   after episode 1; barons gate E1M8's exit (the walls tagged 666 that
   their death lowers stay up). E2M8 and E3M8 have no exit line: they end
   when the boss dies, and there is no boss.
-- **Sectors home in no zone** (new since `5133e82`): E3M7 (163), E4M7
-  (936), E4M8 (154), E4M9 (90). The viewer standing in one has no zone
-  that holds it; find what pushed it over (more things or movers a zone)
-  and cut it by position as E2M9's courtyard is.
+- **Sectors home in no zone**: none. E3M7, E4M7, E4M8 and E4M9 each had
+  one after `5133e82`: not for the sectors it sees but for its things.
+  The game's tables (`$6880-$75FF`) are as long as the most movers, lines
+  and things in any zone, and one zone busy with lines left the others
+  too little room for things. Now such a map is cut again with three
+  limits (things, lines, movers) and each zone held to all of them
+  (`capped_cut`): E3M7 (3 zones now, not 7) and E4M7 fit. Where no limits
+  fit (E4M8's sector 154, E4M9's 90), the sector is a zone of its own
+  and the things beyond the tables' room wait in the level's state, as
+  monsters outside a zone do: 22 of 201 on E4M8, 4 of 188 on E4M9 (the
+  level's last ones in that zone, whatever they are). Tested in VICE:
+  E4M8 from inside sector 154 draws and plays.
 - **Line specials not done** (the line does nothing): 6, 25, 77, 141
   (crushers), 56 (floor up to crush), 53 (perpetual platform), 16 (door
   that opens again after 30 s). In 12 levels.

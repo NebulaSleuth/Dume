@@ -818,6 +818,54 @@ def convert(wadpath, mapname, budget):
                                                                                      [m.sides[s].sector])}
               for ld in m.lines]
         return (split.vss, vb, ls, [sect_tex0[b] for b in vb], dz.ways(m, split.adj, split.parts))
+    def capped_cut(limit, s0, ss_sec, line_secs, thing_secs, sect_tex, way, primary, too_big, tproom):
+        """Zones cut to three limits, for maps where one limit on things leaves
+        sectors home nowhere: the game's tables are as big as the most movers,
+        the most lines and the most things in any zone, so one zone busy with
+        lines leaves the others less room for things.  The things a sector
+        needs set the things' limit; the room left is shared by the lines and
+        movers, in the proportion the sectors need them, and every zone is
+        held to all three (counted as zone_stats counts them).
+        -> (zones, primary, too_big, stats), or None if no limits make every
+        sector a home."""
+        nv = len(split.vbase)
+        tw = [0] * nv
+        for v in thing_secs:
+            tw[v] += 1
+        lines_of = [set() for _ in range(nv)]           # the game lines a loaded sector brings
+        movers_of = [set() for _ in range(nv)]          # and the movers: its own, its lines'
+        for i, g in enumerate(glines):
+            for v in line_secs[g["line"]]:
+                lines_of[v].add(i)
+                if g["mover"] != 0xFF:
+                    movers_of[v].add(g["mover"])
+        for k, mv in enumerate(movers):                 # (a mover's sector is never split)
+            movers_of[mv["sector"]].add(k)
+
+        def count(secs):
+            ln, mvs = set(), set()
+            for v in secs:
+                ln |= lines_of[v]
+                mvs |= movers_of[v]
+            return sum(tw[v] for v in secs), len(ln), len(mvs)
+        homes = [v for v in range(nv) if primary[v] >= 0] + list(too_big)
+        needs = [count(split.sees[v] | split.adj[v]) for v in homes]
+        t_most, l_most, m_most = (max(n[i] for n in needs) for i in range(3))
+        room = GAME_ROOM - tproom - (t_most + SPARE_THINGS) * 13
+        if t_most > TCAP or room < l_most * 10 + m_most * 7:
+            return None
+        f = room / (l_most * 10 + m_most * 7 or 1)
+        lcap, mcap = min(255, int(l_most * f)), min(255, int(m_most * f))
+        while lcap * 10 + mcap * 7 > room:
+            lcap, mcap = max(l_most, lcap - 1), max(m_most, mcap - 1)
+
+        def fit(secs):
+            t, ln, mvs = count(secs)
+            return t <= t_most and ln <= lcap and mvs <= mcap
+        zones, primary, too_big = dz.cut(m, split.sees, s0, limit, split.adj, way, fit=fit)
+        if too_big:
+            return None
+        return zones, primary, too_big, zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex)
     spr_lumps = w.between(["S_START", "SS_START"], ["S_END", "SS_END"])
     spots = [t for t in m.things if t.flags & 2 and not t.flags & 16
              and (t.type in MONSTERS or (t.type in ITEMS and ITEMS[t.type][1] in spr_lumps))]
@@ -845,11 +893,31 @@ def convert(wadpath, mapname, budget):
             if nmv * 7 + nln * 10 + (nth + SPARE_THINGS) * 13 + tproom <= GAME_ROOM or tcap <= 64:
                 break
             tcap -= 16
+        if too_big:
+            got = capped_cut(limit, s0, ss_sec, line_secs, thing_secs, sect_tex, way, primary, too_big, tproom)
+            if got:
+                zones, primary, too_big, st = got
+        # the last resort: a sector still home nowhere for its things is a zone of its own,
+        # whose things beyond the table's room wait in the level's state (the zone switch
+        # loads MAP_NTHINGS at most), so the viewer is never in a sector its zone lacks
+        crowded = []
+        for v in too_big:
+            nd = split.sees[v] | split.adj[v] | {v}
+            if len(nd) <= limit:
+                primary[v] = len(zones)
+                crowded.append(len(zones))
+                zones.append(dict(home={v}, loaded=nd, own={v}))
+        if crowded:
+            too_big = [v for v in too_big if primary[v] < 0]
+            st = zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex)
         nsect = max(len(z["loaded"]) for z in st) + 1           # and a sector for movers not loaded
         ntex = max(len(z["tex"]) for z in st)
         nmv = max(1, max(len(z["movers"]) for z in st))
         nln = max(1, max(len(z["lines"]) for z in st))
         nth = max(z["things"] for z in st)
+        if crowded:                                 # as many things as the room leaves, all of the other zones'
+            nth = max([z["things"] for i, z in enumerate(st) if i not in crowded]
+                      + [min(nth, (GAME_ROOM - nmv * 7 - nln * 10 - tproom) // 13 - SPARE_THINGS)])
         game = nmv * 7 + nln * 10 + (nth + SPARE_THINGS) * 13 + tproom
         if len(zones) > NZMAX:
             why = f"{len(zones)} zones (at most {NZMAX})"
@@ -868,6 +936,9 @@ def convert(wadpath, mapname, budget):
         raise SystemExit(f"{mapname}: {why}, even in zones of {LIMITS[-1]} sectors")
     for sp, ids in split.parts.items():
         report.append(f"sector {sp} sees too much: cut by position into {len(ids)} parts")
+    for i in crowded:
+        report.append(f"sector {vbase[next(iter(zones[i]['home']))]} sees too many things: a zone of its own, "
+                      f"with room for {nth} of its {st[i]['things']} (the rest wait)")
     if too_big:
         report.append(f"sectors that see more than {limit}, or too many things, and are home nowhere: "
                       f"{sorted({vbase[v] for v in too_big})}")

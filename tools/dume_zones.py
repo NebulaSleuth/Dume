@@ -255,7 +255,7 @@ class Split:
         return out
 
 
-def cut(m, sees, start=0, limit=LIMIT, adj=None, way=None, weight=None, wlimit=None):
+def cut(m, sees, start=0, limit=LIMIT, adj=None, way=None, weight=None, wlimit=None, fit=None):
     """-> zones [dict(home=set, loaded=set)], primary [zone of each sector], too_big [sectors that cannot be home]
 
     A zone grows from a seed by the neighbour that adds the fewest loaded
@@ -263,14 +263,19 @@ def cut(m, sees, start=0, limit=LIMIT, adj=None, way=None, weight=None, wlimit=N
     already made.  Then each zone takes as home the sectors of its
     neighbours that touch it, while they fit.  Fitting is limit sectors
     loaded at most, and (weight: a number for each sector, the things in
-    it) a total weight of wlimit at most."""
+    it) a total weight of wlimit at most; or, given fit, what fit(sectors)
+    says."""
     ns = len(sees)                                      # (with a split, more than the map's sectors)
     if adj is None:
         adj = touching(m)
     need = [sees[s] | adj[s] for s in range(ns)]        # what must be loaded with s as home
 
     def fits(secs):
-        return len(secs) <= limit and (weight is None or sum(weight[k] for k in secs) <= wlimit)
+        if len(secs) > limit:
+            return False
+        if fit is not None:
+            return fit(secs)
+        return weight is None or sum(weight[k] for k in secs) <= wlimit
     # only sectors the viewer can walk to from the start are ever home; the
     # others (seen only, or reached by a teleporter the engine does not
     # have) are loaded where they are seen and need no zone of their own

@@ -195,6 +195,9 @@ keys. The F7 benchmark at start is gone.
 - The collision grid gives a cell the sector at its centre, so the player
   can step into a sliver behind a pit's wall (seen on E1M7 at -760, 1808).
 - The end screen shows kills and monsters in two digits.
+- E4M8's `DUME_BENCH DUME_PROF` build does not link ("the variables run
+  into the profile"); E1M1's does. Map-dependent BSS, there before the
+  zone fix of 2026-12-12.
 - A monster outside the loaded zone waits; fireballs in flight are dropped
   at a zone switch.
 - Samples through `$D418` are static on this board's SID (measured before,
