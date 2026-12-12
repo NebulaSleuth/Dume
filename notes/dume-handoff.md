@@ -120,7 +120,7 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   `DUME_DIR`) and starts its program with a full kit (200 health and
   armour, 200 bullets, 50 shells, every weapon), kept through restarts.
   Without the command interface (VICE) it starts the level the REU holds.
-  The load is the exit's own path, untested from here on the board.
+  Played on the board by the user (E1M8, 2026-12-12).
 - Upload by FTP to `/SD/vicx-demos/` under your own file names. This
   session's are `dume-hd.prg`, `dume-hd.reu` (E1M1) and `dume-e1m2.reu` ...
   `dume-e4m9.reu`. `dume.prg` / `dume.reu` there belong to an older session.
@@ -167,16 +167,18 @@ Verified on the board by the user unless marked.
   the levels session.
 - Level chain: E1M1 into E1M2 played on the board (2026-12-12), after a
   first load through the command interface.
-- Barons (2026-12-12, VICE only): kind `TK_BARON` after the imp, frames
+- Barons (2026-12-12): kind `TK_BARON` after the imp, frames
   `BOSS` (loaded only on levels that have barons), 1000 health kept in
   eighths (what it takes is divided by 8: 8-12 a shotgun blast), flinches
   one hit in five, claws for 10-66, throws the imp's fireball for 8-64
   (Freedoom's is green: the red one is drawn). On a level with barons
   and sectors tagged 666 the converter puts S1 "boss lines" first in
   every zone's lines; the last baron's death runs them (`boss_go`) and
-  the floors go to the lowest around. Seen in VICE: a baron drawn and
-  clawing on E1M8; with `TEST_BOSS`, the 666 block down. Not yet seen:
-  a baron killed, its fireball, the boss lines after three real kills.
+  the floors go to the lowest around. On the board (user, E1M8 from
+  `dume-go.prg`): the barons let out by the west square at (416,-224),
+  killed, the 666 block down and the exit reached. E1M8's only monsters
+  are the barons, shut in until that square; the east one at (2464,-224)
+  opens empty closets.
 - Start-up checks with instructions: VIC-X features, a 16 MB REU, the data
   in the REU, a 6502 faster than 1 MHz, the command interface on.
 
