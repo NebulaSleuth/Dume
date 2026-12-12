@@ -1,0 +1,6 @@
+src/build/
+__pycache__/
+# Freedoom's data: not in this repository (see README.md)
+src/freedoom/
+*.wad
+*.WAD

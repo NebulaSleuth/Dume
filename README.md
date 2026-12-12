@@ -1,0 +1,123 @@
+# Dume
+
+A first-person game for the Commodore 64 with VIC-X, on an engine of its
+own for Doom-format maps. It plays the maps of the free Freedoom data
+(Phase 1), one after another: textured walls with upper and lower parts,
+sector heights, flat-coloured floors and ceilings, light levels; doors,
+lifts and the exit switch; the map's things and monsters as sprites; fist,
+pistol and shotgun; a status bar; sound effects on the SID's three voices.
+
+It draws the way id Tech 1 does, front to back through the map's BSP tree,
+but every pixel is put down by VIC-X's DMA engine: the 6502 walks the BSP
+(nodes and subsectors fetched from XRAM by REU DMA), turns each visible
+wall into per-column scaled copies from pre-shaded textures in XRAM and
+each floor or ceiling span into fills, and 2D DMA scatters those records
+into descriptor lists in VRAM that VIC-X runs into the back buffer. The
+VIC-II text screen in front of the bitmap is the status bar.
+
+## Hardware
+
+Dume runs on VIC-X: the C64 graphics extension specified and built in
+https://github.com/NebulaSleuth/VIC-X (the hardware and its spec, not a
+build dependency of this repository). It needs:
+
+- an REU of 16 MB (`-reusize 16384`; on a MiSTer or an Ultimate, REU size
+  16 MB): wall textures and sprites are stored full size in pre-shaded
+  light levels (3 to 8, as many as fit), up to 15.8 MB in all, so it has
+  an REU image and no disk image;
+- a fast 6502: on an Ultimate, Turbo Control "U64 Turbo Registers" (Dume
+  then sets the fastest speed itself) or "Manual" at the highest CPU
+  speed. At 1 MHz it says so and returns to BASIC;
+- on an Ultimate, the command interface on, for the exit to load the next
+  level.
+
+Where it cannot run it says what to set and returns to BASIC. VICE has no
+turbo and no command interface, so run a build made with
+`VICX_DEMO_DEFS=DUME_SLOW` there.
+
+## Freedoom data
+
+Dume needs Freedoom's `freedoom1.wad` (free, BSD-style licence, not in
+this repository): get it from https://freedoom.github.io/ and put it in
+`src/freedoom/` (git-ignored), or set `DUME_WAD` to its path. `DUME_MAP`
+picks the map (default E1M1; every map of Phase 1 builds, see
+`notes/dume-levels.md` for what each has and lacks).
+
+## Building
+
+Needs Python 3 and cc65 (ca65, ld65). The build finds them as VIC-X's
+did:
+
+| Variable | What | Default |
+|---|---|---|
+| `VICX_CC65` | the folder with `ca65` and `ld65` | `D:\Repos\TimeWarrior\tools\cc65\bin` |
+| `DUME_WAD` | Freedoom's `freedoom1.wad` | `src/freedoom/freedoom1.wad` |
+| `DUME_MAP` | the map to build | `E1M1` |
+| `VICX_DEMO_DEFS` | symbols for ca65 (`DUME_SLOW`, `DUME_BENCH`, `DUME_JOYTEST`) | none |
+| `VICX_X64SC` | the VIC-X fork of VICE's `x64sc`, for `--check` | `D:\Repos\vice-vicx\vice\build-headless\src\x64sc.exe` |
+| `VICX_DLLDIR` | DLLs that x64sc needs (msys2) | `C:\msys64\ucrt64\bin` |
+
+    python src/build.py              # src/build/dume.prg and src/build/dume.reu
+    python src/build.py --check      # also runs it headless: src/build/dume-check.png
+
+`src/build/` gets `dume.prg`, `dume.reu` (the REU image, with the program
+in it too, for the level chain), `dume.mgl` (a MiSTer launcher) and, for
+maps after E1M1, a copy of the image under the map's name
+(`dume-e1m2.reu` and so on).
+
+## Running
+
+In the VIC-X fork of VICE:
+
+    x64sc -vicx -reu -reusize 16384 -reuimage src/build/dume.reu src/build/dume.prg
+
+(with a `DUME_SLOW` build). On an Ultimate, put each map's REU image
+(`dume.reu` for E1M1, `dume-e1m2.reu` and so on, each built with its
+`DUME_MAP`) on the USB stick; the exit loads the next one through the
+command interface, with health, armour, ammunition and weapons carried
+over. Where the next image is not there, and in VICE, the level starts
+again, as it does after dying. On a MiSTer, `dume.mgl` loads the C64X
+core, `dume.reu` and `dume.prg` from `games/C64X/vicx-demos`.
+
+Press F7 as the program starts to run the benchmark first (the 1 MHz pass
+takes over two minutes), or build with `VICX_DEMO_DEFS=DUME_BENCH` to
+always run it; it leaves `$D031` at `$8F`. `tools/dume_results.py` reads
+the results it leaves at `$CF00`, from a dump or from a C64 Ultimate over
+REST (that needs the TRX64 tools' `c64u` module: `TRX64_TOOLS`).
+
+| Control | Does |
+|---|---|
+| Joystick (port 2) up, down | walk |
+| Joystick left, right | turn; step sideways while C= is held |
+| Fire | shoot (the fist, when the ammunition is out) |
+| Space | use: doors, lifts, switches |
+| `,` and `.` | step sideways |
+| `1` `2` `3` | fist, pistol, shotgun (the shotgun has to be found) |
+| F1 | detail: automatic, high, low (low draws every second column two wide) |
+| F3 | window: narrow (128 of the 160 columns; it starts so) or full |
+| F5 | far walls: textured (it starts so), or flat, in their texture's average colour |
+| + and - | test keys: the frame rate at which automatic detail goes low |
+| X | test key: monsters in full detail when the walls are in low detail (it starts so), or as the walls |
+
+The blue doors need the blue key. The exit switch ends the level and
+shows the time and the kills; fire goes on to the next level.
+
+## Layout
+
+- `src/dume.s` the engine; `dume_game.s`, `dume_spr.s`, `dume_ai.s` the
+  game; `dume_zone.s` zones and the level chain; `src/lib/dume.cfg` the
+  memory map. (In VIC-X these were in `demos/`; older notes and commit
+  messages say `demos/`.)
+- `tools/dume_conv.py` converts a map of the WAD (`tools/wad.py` reads
+  it); `tools/dume_zones.py` cuts a map with more than 254 sectors into
+  zones; `tools/dume_model.py` is the same engine in Python, to check this
+  one; `tools/dume_results.py` reads the benchmark.
+- `notes/` the plan, the issues and frame rates, the levels, and which
+  VIC-X features would speed Dume up.
+- Files copied from VIC-X are listed in `VENDORED.md`.
+
+## Licence
+
+GPL-3.0-or-later (`LICENSE`). Freedoom's data is under its own BSD-style
+licence and is not part of this repository; the zone maps in `notes/` are
+drawn from Freedoom's map geometry.
