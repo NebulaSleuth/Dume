@@ -75,7 +75,7 @@ NEED_FEAT    = VICX_FEAT_BITMAP | VICX_FEAT_BLITTER
 CPU_TEXT     = $0400 + 0 * 40 + 32  ; top row, right
 LD_IN        = $7C00                ; the loader's buffers: where the records and the
 LD_OUT       = $9D00                ; RAM image go, which is copied in after loading
-.include "demo.inc"
+.include "kit.inc"                  ; the vicx-kit's start-up and loader (kit/asm)
 .include "assets.inc"
 .include "dume_map.inc"
 

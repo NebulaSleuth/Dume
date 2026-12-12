@@ -45,6 +45,14 @@ picks the map (default E1M1; every map of Phase 1 builds, see
 
 ## Building
 
+Clone with the kit (the `kit/` submodule):
+
+    git clone --recursive https://github.com/NebulaSleuth/Dume.git
+    git submodule update --init      # after a plain clone
+
+`kit/` is [vicx-kit](https://github.com/NebulaSleuth/vicx-kit), the VIC-X
+games' shared start-up, loader, VIC-X headers (`kit/hw/v1`) and build steps.
+
 Needs Python 3 and cc65 (ca65, ld65). The build finds them as VIC-X's
 did:
 
@@ -114,7 +122,8 @@ shows the time and the kills; fire goes on to the next level.
   one; `tools/dume_results.py` reads the benchmark.
 - `notes/` the plan, the issues and frame rates, the levels, and which
   VIC-X features would speed Dume up.
-- Files copied from VIC-X are listed in `VENDORED.md`.
+- `kit/` the vicx-kit (submodule): VIC-X's headers, the start-up and
+  loader (`kit.inc`), and the Python build steps `src/build.py` uses.
 
 ## Licence
 

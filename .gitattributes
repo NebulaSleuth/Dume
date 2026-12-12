@@ -1,5 +1,5 @@
 # Files are stored with LF and checked out as they are: no line-ending
-# conversion (the sources and vendored files match VIC-X's blobs byte for byte).
+# conversion.
 * -text
 *.png binary
 *.reu binary

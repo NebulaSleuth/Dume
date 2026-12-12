@@ -27,6 +27,7 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "kit", "vicxkit"))  # pngio (the vicx-kit)
 import pngio  # noqa: E402
 from dume_conv import LG, EXP, SINTAB, SEGREC, VATOX, CLIPANGLE, point_angle  # noqa: E402
 
