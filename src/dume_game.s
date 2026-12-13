@@ -723,12 +723,21 @@ keymsg: stx t2
 :       lda #200
         sta msgt
         rts
+.ifdef DUME_PROF                        ; (a profiling build is short of room: no texts)
+kp_have:
+kp_need:
+kn_blue:
+kn_yellow:
+kn_red:  .byte 0
+kn_at:   .byte 0, 0, 0
+.else
 kp_have: .byte "YOU HAVE THE ", 0
 kp_need: .byte "YOU NEED THE ", 0
 kn_at:   .byte 0, kn_yellow - kn_blue, kn_red - kn_blue
 kn_blue:   .byte "BLUE KEY", 0
 kn_yellow: .byte "YELLOW KEY", 0
 kn_red:    .byte "RED KEY", 0
+.endif
 kbits:   .byte $20, $40, $80
 kch:     .byte $02, $19, $12             ; B, Y, R
 kcol:    .byte 6, 7, 2
@@ -1265,14 +1274,14 @@ level_done:
         sta $0400 + 14 * 40 + 13,x
         inx
         bne :-
-:       lda kills
+:       lda kills                       ; (a level may have 100 monsters and more)
         ldx #80
-        jsr put2
+        jsr put2h
         lda #$2F
         sta $0400 + 14 * 40 + 22
         lda nmons
-        ldx #83
-        jsr put2
+        ldx #84
+        jsr put2h
         lda #0
         sta $D020
         ldx #0
@@ -1305,7 +1314,23 @@ level_done:
         bne :-
         rts
 
-; A as two digits at column 20 + X of the time's row (X + 80: two rows down).
+; A as two digits at column 20 + X of the time's row (X + 80: two rows down);
+; at put2h the hundreds before them, if any.
+put2h:
+.ifndef DUME_PROF                       ; (a profiling build is short of room)
+        ldy #$20
+        cmp #100
+        bcc @lt
+        ldy #$30
+:       iny
+        sbc #100
+        cmp #100
+        bcs :-
+@lt:    pha
+        tya
+        sta $0400 + 12 * 40 + 19,x
+        pla
+.endif
 put2:   ldy #$30
 :       cmp #10
         bcc :+

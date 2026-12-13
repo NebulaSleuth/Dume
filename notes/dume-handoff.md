@@ -71,8 +71,10 @@ From the repository's top:
 | `$C000-$CEFF` BSS | variables | 13 bytes below `PROF` (`$CE40`) in profiling builds, 200 otherwise |
 
 - Profiling and benchmark builds leave out texts and the sounds to fit;
-  profiling builds also the baron's own damage, flinching and the boss
-  lines (a baron there acts as an imp with 125 health).
+  profiling builds also the baron's and cacodemon's own damage, the
+  baron's flinching and the boss lines (a baron there acts as an imp with
+  125 health, a cacodemon with 100), the key texts, the floating, and the
+  end screen's hundreds. Their monster sound tables point at `mon_speed`.
 - `setup` runs again at every level restart. Anything moved into `ONCE`
   must not be needed then (missing this once left stale list end markers
   and gave missing walls after a restart).
@@ -179,6 +181,22 @@ Verified on the board by the user unless marked.
   killed, the 666 block down and the exit reached. E1M8's only monsters
   are the barons, shut in until that square; the east one at (2464,-224)
   opens empty closets.
+- Cacodemon and lost soul (2026-12-12, VICE only): kinds `TK_CACO` (after
+  the imp: throws the imp's fireball, bites for 10-66 like a baron, 400
+  health in quarters) and `TK_LOST` (after the spectre: bites for 4-18 like
+  a demon, at the demon's speed, 100 health, drawn unshaded as Freedoom has
+  it, no charge). Both are drawn 32 units up, as a fireball is (they float
+  in Freedoom; they still walk the floor's heights). A lost soul leaves its
+  last death frame, scattered pieces, where Freedoom leaves nothing. Seen
+  in VICE: a cacodemon drawn, closing in and biting (E3M1); a lost soul
+  drawn, biting, killed, its pieces left (E1M6); lost souls whose frames
+  are numbered over 255 (E2M4). Not seen: a cacodemon killed.
+- Sprite frames (2026-12-12): a level holds only its own monsters' frames.
+  Items', corpses' (`FR_C_*`, `mon_fc`) and the other sprites' frames come
+  first and stay below 256 (a thing's frame is a byte); the monsters'
+  blocks of 41 follow, numbered in 16 bits (`mon_fr`/`mon_frh`,
+  `spr_fetch1`). The shade count comes from the real sprite bytes. The
+  most is 337 frames (E2M4).
 - Start-up checks with instructions: VIC-X features, a 16 MB REU, the data
   in the REU, a 6502 faster than 1 MHz, the command interface on.
 
@@ -204,8 +222,7 @@ keys. The F7 benchmark at start is gone.
 
 ## Known problems and gaps
 
-- Many levels cannot be finished yet. Left out: lost soul, cacodemon,
-  cyberdemon, spider mastermind; chaingun, rocket launcher, plasma
+- Many levels cannot be finished yet. Left out: cyberdemon, spider mastermind; chaingun, rocket launcher, plasma
   gun, BFG, chainsaw; crushers, perpetual platforms, the stop specials, the
   donut, and specials whose sector already has a mover with another end
   (reported per level as "not done"). E2M8 and E3M8 have no boss, and
@@ -214,7 +231,6 @@ keys. The F7 benchmark at start is gone.
   gets only the first.
 - The collision grid gives a cell the sector at its centre, so the player
   can step into a sliver behind a pit's wall (seen on E1M7 at -760, 1808).
-- The end screen shows kills and monsters in two digits.
 - E4M8's `DUME_BENCH DUME_PROF` build does not link ("the variables run
   into the profile"); E1M1's does. Map-dependent BSS, there before the
   zone fix of 2026-12-12.
@@ -233,12 +249,12 @@ keys. The F7 benchmark at start is gone.
    fails; save the REU to see what is in it.
 2. (Done 2026-12-12: `notes/dume-levels.md` regenerated, with what still
    stops each level; `tools/dume_levels.py` remakes its table.)
-3. The missing monsters: the lost soul and cacodemon, which most of
-   episodes 2 to 4 use (the barons are in: play E1M8 on the board).
+3. (Done 2026-12-12: the lost soul and cacodemon. Play an episode 2 to 4
+   level on the board with `dume-go.prg`.)
 4. A second mover per sector, or a mover with more than one end, for doors
    that are opened and shut by different lines.
 5. Crushers and perpetual platforms.
-6. Smaller: three digits on the end screen; the collision grid's slivers;
+6. Smaller: the collision grid's slivers;
    a message when a level is the last one.
 7. If card space or load time matters: trim each image to its used length
    and load only that.

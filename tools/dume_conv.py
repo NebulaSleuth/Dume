@@ -468,7 +468,7 @@ def specials(m):
 # thing kinds (th_kind); the engine's TK_* constants come from here
 TK = dict(NONE=0, BONUS_H=1, BONUS_A=2, STIM=3, MEDI=4, CLIP=5, AMMO=6, SHELLS=7, SBOX=8, SHOTGUN=9,
           ARMOUR1=10, ARMOUR2=11, BLUEKEY=12, SOUL=13, YELKEY=14, REDKEY=15, DECOR=20, CORPSE=21, BALL=24, PUFF=25,
-          TROOPER=32, SERGEANT=33, IMP=34, BARON=35, DEMON=36, SPECTRE=37)
+          TROOPER=32, SERGEANT=33, IMP=34, CACO=35, BARON=36, DEMON=37, SPECTRE=38, LOST=39)
 # map thing type -> (kind, sprite lump)
 ITEMS = {2014: ("BONUS_H", "BON1A0"), 2015: ("BONUS_A", "BON2A0"), 2011: ("STIM", "STIMA0"),
          2012: ("MEDI", "MEDIA0"), 2007: ("CLIP", "CLIPA0"), 2048: ("AMMO", "AMMOA0"),
@@ -483,10 +483,15 @@ ITEMS = {2014: ("BONUS_H", "BON1A0"), 2015: ("BONUS_A", "BON2A0"), 2011: ("STIM"
 # map thing type -> (kind, sprite, health); frames: walk, attack, pain, death
 MONSTERS = {3004: ("TROOPER", "POSS", 20), 9: ("SERGEANT", "SPOS", 30), 3001: ("IMP", "TROO", 60),
             3002: ("DEMON", "SARG", 150), 58: ("SPECTRE", "SARG", 150),
-            3003: ("BARON", "BOSS", 125)}  # (a baron's 1000 in eighths: what it takes is divided by 8)
+            3003: ("BARON", "BOSS", 125),   # (a baron's 1000 in eighths: what it takes is divided by 8)
+            3005: ("CACO", "HEAD", 100),    # (a cacodemon's 400 in quarters)
+            3006: ("LOST", "SKUL", 100)}
 MFRAMES = {"POSS": ("ABCD", "EFE", "G", "HIJKL"), "SPOS": ("ABCD", "EFE", "G", "HIJKL"),
            "TROO": ("ABCD", "EFG", "H", "IJKLM"), "SARG": ("ABCD", "EFG", "H", "IJKMN"),
-           "BOSS": ("ABCD", "EFG", "H", "IJKMO")}
+           "BOSS": ("ABCD", "EFG", "H", "IJKMO"), "HEAD": ("AAAA", "BCD", "E", "GHIJL"),
+           "SKUL": ("ABAB", "CDC", "E", "FGHIK")}
+FULLBRIGHT = {"SKUL"}            # drawn unshaded, as Freedoom has them
+MONSTER_ORDER = ("POSS", "SPOS", "TROO", "HEAD", "BOSS", "SARG", "SKUL")   # the engine's mon_fr (TK order)
 M_WALK, M_ATTACK, M_PAIN, M_DEATH, M_FRAMES = 0, 32, 35, 36, 41    # a monster's frames, from its first
 # other sprites the game draws: (symbol, lump, shaded)
 EXTRA = [("BALL", "BAL1A0", 0), ("BALL2", "BAL1B0", 0), ("BALLX", "BAL1C0", 0), ("BALLX2", "BAL1D0", 0),
@@ -497,7 +502,6 @@ EXTRA = [("BALL", "BAL1A0", 0), ("BALL2", "BAL1B0", 0), ("BALLX", "BAL1C0", 0), 
          ("SHOTGUN", "SHTGA0", 0), ("SHOTGUN2", "SHTGB0", 0), ("SHOTGUN3", "SHTGC0", 0),
          ("SHOTGUN4", "SHTGD0", 0), ("SHOTGUNF", "SHTFA0", 0),
          ("DROP_SHOT", "SHOTA0", 1), ("DROP_CLIP", "CLIPA0", 1)]
-SPRITE_SHADE = 420 * 1024        # about what one shade of the sprite frames takes
 SPARE_THINGS = 16                # slots for fireballs and what dead monsters drop
 
 
@@ -534,8 +538,10 @@ class Sprites:
         if key not in self.index or again:
             if (lump, shaded) not in self.where:
                 self.where[(lump, shaded)] = self.pixels(lump, shaded)
-            self.index[key] = len(self.frames)
             self.frames.append(key)
+            if key not in self.index:               # (a copy keeps the first one's number for the
+                self.index[key] = len(self.frames) - 1  # things that share its lump: a corpse below 256)
+            return len(self.frames) - 1
         return self.index[key]
 
     def pixels(self, lump, shaded):
@@ -595,28 +601,39 @@ def locate_ss(m, x, y):
 
 def things(m, spr):
     """The map's things the game knows (skill 3, single player), and the
-    frame numbers the engine needs (FR_*)."""
+    frame numbers the engine needs (FR_*).  The items', the corpses' and the
+    other sprites' frames come first, numbered below 256 (a thing's frame is
+    a byte); then the monsters' blocks of M_FRAMES records, for the kinds
+    the map has (a frame number of 16 bits)."""
     fr = {}
     for sym, lump, shaded in EXTRA:
         fr[sym] = spr.frame(lump, bool(shaded))
-    here = {MONSTERS[t.type][1] for t in m.things if t.type in MONSTERS and t.flags & 2 and not t.flags & 16}
-    for kind, name, hp in MONSTERS.values():
-        if name in fr:
+    live = [t for t in m.things if t.flags & 2 and not t.flags & 16]
+    for t in live:
+        if t.type in ITEMS and ITEMS[t.type][1] in spr.lumps:
+            spr.frame(ITEMS[t.type][1], True)
+    here = {MONSTERS[t.type][1] for t in live if t.type in MONSTERS}
+    for name in MONSTER_ORDER:                      # a corpse: its last death frame
+        fr["C_" + name] = (spr.frame(spr.lump_for(name, MFRAMES[name][3][-1], 0)[0], name not in FULLBRIGHT)
+                           if name in here else 0)
+    fr["LOW"] = len(spr.frames)
+    assert fr["LOW"] <= 256, f"{fr['LOW']} item and corpse frames"
+    for name in MONSTER_ORDER:
+        if name not in here:                        # (frames the map has no use for)
+            fr[name] = 0
             continue
-        if name == "BOSS" and name not in here:     # (frames the map has no use for)
-            fr[name] = fr["SARG"]
-            continue
+        shaded = name not in FULLBRIGHT
         walk, attack, pain, death = MFRAMES[name]
         ids = []
         for f in walk:                              # records in a row: M_WALK, M_ATTACK, ...
             for rot in range(1, 9):
                 lump, mirrored = spr.lump_for(name, f, rot)
-                ids.append(spr.frame(lump, True, mirrored, again=True))
+                ids.append(spr.frame(lump, shaded, mirrored, again=True))
         for f in attack + pain:
             lump, mirrored = spr.lump_for(name, f, 1)
-            ids.append(spr.frame(lump, True, mirrored, again=True))
+            ids.append(spr.frame(lump, shaded, mirrored, again=True))
         for f in death:
-            ids.append(spr.frame(spr.lump_for(name, f, 0)[0], True, False, again=True))
+            ids.append(spr.frame(spr.lump_for(name, f, 0)[0], shaded, False, again=True))
         fr[name] = ids
     out = []
     for t in m.things:
@@ -1109,7 +1126,11 @@ def convert(wadpath, mapname, budget):
         fixed += ram_len + GAME_ROOM + 512 + 2 * lvn + len(zd["block"]) + len(zd["grid"]) + 1024
     zbytes = sum(ram_len + GAME_ROOM + 512 + 2 * lvn + len(zd["block"]) for zd in zdata)
     fixed += (zbytes // 0x80000 + 1) * max(ram_len + GAME_ROOM + 512 + 2 * lvn, max(len(zd["block"]) for zd in zdata))
-    nshades = max(2, min(8, (budget - fixed) // (one + SPRITE_SHADE)))   # (and room for keeping blocks in one bank)
+    est = Sprites(w, cmaps, [0], pal, 0)            # the sprite frames' bytes: one shade of the shaded, the rest
+    things(m, est)
+    sp_one = sum(w2 * h2 for (lump, shaded), (_, w2, h2, *_r) in est.where.items() if shaded)
+    fixed += sum(w2 * h2 for (lump, shaded), (_, w2, h2, *_r) in est.where.items() if not shaded)
+    nshades = max(2, min(8, (budget - fixed) // (one + sp_one + 40 * 1024)))   # (and room for keeping blocks in one bank)
     levels = shade_levels(nshades)
     allused = set()
     for lev in levels:
@@ -1175,9 +1196,9 @@ def convert(wadpath, mapname, budget):
     thinglist, frames = things(m, spr)
     assert len(thinglist) == len(spots)
     align(8)
-    one_bank(8 * 256)
+    one_bank(8 * len(spr.frames))
     sprtab_x = len(xram)
-    assert len(spr.frames) <= 256, f"{len(spr.frames)} sprite frames"
+    assert len(spr.frames) <= 8192, f"{len(spr.frames)} sprite frames"
     xram += bytes(8 * len(spr.frames))
     spr_x = len(xram)
     xram += spr.data

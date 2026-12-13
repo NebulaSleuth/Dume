@@ -288,13 +288,17 @@ rnd:    lda seed
 ; Monster Y takes A.
 mon_hurt:
 .ifndef DUME_PROF
-        ldx th_kind,y                   ; a baron's health is in eighths: 1-3 from the fist, 8-12 a shotgun
+        ldx th_kind,y                   ; a cacodemon's health is in quarters, a baron's in eighths:
+        cpx #TK_CACO                    ; a shotgun blast 15-23 or 8-12
+        bcc :++
+        cpx #TK_DEMON
+        bcs :++
+        lsr
+        lsr
         cpx #TK_BARON
         bne :+
         lsr
-        lsr
-        lsr
-        adc #1
+:       adc #1
 :
 .endif
         sta t0
@@ -447,8 +451,7 @@ mon_tick:
         bcc @out
         ldx th_kind,y                   ; a thing like any other now
         stx mkind
-        clc
-        adc mon_fr - TK_TROOPER,x
+        lda mon_fc - TK_TROOPER,x
         sta th_frame,y
         lda #TK_CORPSE
         sta th_kind,y
@@ -540,10 +543,16 @@ mon_tick:
 @walk:  jmp mon_walk
 
 ; Monster thi strikes: by its kind.
-; the monsters' sounds (trooper, sergeant, imp, baron, demon, spectre) and the weapons' (pistol, shotgun)
-ssnd:   .byte SND_POSIT, SND_POSIT, SND_BGSIT, SND_BGSIT, SND_SGTSIT, SND_SGTSIT
-dsnd:   .byte SND_PODTH, SND_PODTH, SND_BGDTH, SND_BGDTH, SND_SGTDTH, SND_SGTDTH
-asnd:   .byte SND_PISTOL, SND_SHOTGN, SND_CLAW, SND_CLAW, SND_SGTATK, SND_SGTATK
+; the monsters' sounds (trooper, sergeant, imp, cacodemon, baron, demon, spectre, lost soul) and the weapons' (pistol, shotgun)
+.if .defined(DUME_PROF) .or .defined(DUME_BENCH)
+ssnd = mon_speed                        ; (no sounds there: what these read does not matter)
+dsnd = mon_speed
+asnd = mon_speed
+.else
+ssnd:   .byte SND_POSIT, SND_POSIT, SND_BGSIT, SND_BGSIT, SND_BGSIT, SND_SGTSIT, SND_SGTSIT, SND_SGTSIT
+dsnd:   .byte SND_PODTH, SND_PODTH, SND_BGDTH, SND_BGDTH, SND_BGDTH, SND_SGTDTH, SND_SGTDTH, SND_SGTDTH
+asnd:   .byte SND_PISTOL, SND_SHOTGN, SND_CLAW, SND_CLAW, SND_CLAW, SND_SGTATK, SND_SGTATK, SND_SGTATK
+.endif
 wsnd:   .byte SND_PISTOL, SND_SHOTGN
 mon_strike:
         ldx th_kind,y
@@ -560,7 +569,7 @@ mon_strike:
         ldx th_kind,y
         lda asnd - TK_TROOPER,x
         jsr snd_play
-        jsr rnd                         ; claws 3-10, a baron's 10-66, a demon's bite 4-18
+        jsr rnd                         ; claws 3-10, a cacodemon's or baron's 10-66, a demon's or lost soul's bite 4-18
         and #7
         cpx #TK_IMP
         beq @cl
@@ -578,7 +587,7 @@ mon_strike:
 @cl:    clc
         adc #3
         jmp player_hurt
-@far:   cpx #TK_DEMON                   ; imp or baron: a fireball
+@far:   cpx #TK_DEMON                   ; imp, cacodemon or baron: a fireball
         bcs @out
         bit mvis                        ; a fireball: only at what it sees
         bpl @out
@@ -717,7 +726,7 @@ mon_face2:                              ; ... or the way (msx, msy) points
 ; by (y sign + 1) * 3 + (x sign + 1): angle / 256
 face8:  .byte 160, 192, 224, 128, 1, 0, 96, 64, 32
 
-mon_speed: .byte 1, 1, 1, 1, 3, 3      ; map units a frame: trooper, sergeant, imp, baron, demon, spectre
+mon_speed: .byte 1, 1, 1, 1, 1, 3, 3, 3 ; map units a frame: trooper, sergeant, imp, cacodemon, baron, demon, spectre, lost soul
 
 ; Monster thi walks at the viewer: both ways, else along x, else along y.
 mon_walk:

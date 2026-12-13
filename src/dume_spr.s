@@ -176,12 +176,18 @@ spr_thing:
         adc sp_frame
         sta sp_frame
         ldx th_kind,y
-:       clc
+:       lda mon_frh - TK_TROOPER,x      ; its block of records (a number of 16 bits)
+        sta t1
+        clc
         lda sp_frame
         adc mon_fr - TK_TROOPER,x
-        sta sp_frame
-@fetch: lda sp_frame
-        jsr spr_fetch
+        bcc @f1
+        inc t1
+        bcs @f1                         ; (always)
+@fetch: lda #0
+        sta t1
+        lda sp_frame
+@f1:    jsr spr_fetch1
         ; its feet on the subsector's floor: the top's height from the eye
         ldx ssbuf
         stx sp_sec
@@ -198,11 +204,17 @@ spr_thing:
         lda t1
         adc fl_hi,x
         sta t1
-        ldy thi                         ; a fireball flies at chest height
-        lda th_kind,y
+        ldy thi                         ; a fireball flies at chest height, and so do a
+        lda th_kind,y                   ; cacodemon and a lost soul (they float)
         cmp #TK_BALL
+.ifndef DUME_PROF
+        beq @up
+        cmp #TK_CACO
+        beq @up
+        cmp #TK_LOST
+.endif
         bne :+
-        clc
+@up:    clc
         lda t0
         adc #32
         sta t0
@@ -243,12 +255,17 @@ spr_thing:
         sty aim_th
 @out:   rts
 
-mon_fr: .byte FR_POSS, FR_SPOS, FR_TROO, FR_BOSS, FR_SARG, FR_SARG
+; the monsters' first frames (trooper, sergeant, imp, cacodemon, baron, demon,
+; spectre, lost soul) and their corpses'
+mon_fr:  .byte <FR_POSS, <FR_SPOS, <FR_TROO, <FR_HEAD, <FR_BOSS, <FR_SARG, <FR_SARG, <FR_SKUL
+mon_frh: .byte >FR_POSS, >FR_SPOS, >FR_TROO, >FR_HEAD, >FR_BOSS, >FR_SARG, >FR_SARG, >FR_SKUL
+mon_fc:  .byte FR_C_POSS, FR_C_SPOS, FR_C_TROO, FR_C_HEAD, FR_C_BOSS, FR_C_SARG, FR_C_SARG, FR_C_SKUL
 
-; Frame A's record into sfr.
+; Frame A's record into sfr; at spr_fetch1, frame t1:A.
 spr_fetch:
         ldx #0
         stx t1
+spr_fetch1:
         asl
         rol t1
         asl

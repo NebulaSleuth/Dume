@@ -85,8 +85,8 @@ def level(w, mp, stats):
                    + ", ".join(f"{s} ({SPECIAL_NAMES.get(s, '?')})" for s in skipped))
     nmon = sum(n for t, n in kinds.items() if t in C.MONSTERS)
     allmon = nmon + sum(kinds[t] for t in MONSTERS if t not in C.MONSTERS)
-    if allmon >= 100:
-        out.append(f"{allmon} monsters: the end screen's two digits show the count wrong")
+    if allmon > 255:
+        out.append(f"{allmon} monsters: the end screen counts them in a byte, as 255 at most")
     if 51 in exits or 124 in exits:
         out.append("the secret exit leads to the next level, not the secret one")
     return row, out, info.get("report", [])
