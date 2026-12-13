@@ -277,86 +277,18 @@ game_tick:
 ; ten now, low at 6 a second and under and high again at 8.5: the engine has
 ; got faster since, and low detail is for the heaviest views only.
 detail_tick:
-        lda ktedge                      ; X: monsters in full detail always, or as the walls
-        bpl :+
-        lda sprfull
-        eor #1
-        sta sprfull
-        tax
-        lda smsg_lo,x
-        ldy smsg_hi,x
-        jsr message
-:       lda ktedge                      ; + and -: the frame rate automatic detail goes low at
-        and #$12
-        beq @nodl
-        ldx dlow
+        lda ktedge                      ; the keys (X, + and -, F3, F5, F1): in the overlay
+        and #$92
+        bne @k
+        lda kf3
+        ora kf5
         and #2
-        beq @dminus
-        cpx #20                         ; +: high detail down to a lower rate
-        bcs @dshow
-        inx
-        bne @dshow
-@dminus:
-        cpx #4
-        bcc @dshow
-        dex
-@dshow: stx dlow
-        stx t0                          ; in frames a second: 60 / dlow
-        lda #60
-        ldx #0
-:       cmp t0
-        bcc :+
-        sbc t0
-        inx
-        bne :-
-:       txa
-        ldx #$30
-:       cmp #10
-        bcc :+
-        sbc #10
-        inx
-        bne :-
-:       ora #$30
-        sta rmsg_n + 1
-        stx rmsg_n
-        lda #<rmsg
-        ldy #>rmsg
-        jsr message
-@nodl:
-        lda kf3                         ; F3: the window, narrow or full
-        and #2
-        beq :+
-        lda narrow
-        eor #1
-        sta narrow
-        tax
-        lda wmsg_lo,x
-        ldy wmsg_hi,x
-        jsr message
-:       lda kf5                         ; F5: far walls, flat or textured
-        and #2
-        beq :+
-        lda farflat
-        eor #1
-        sta farflat
-        tax
-        lda fmsg_lo,x
-        ldy fmsg_hi,x
-        jsr message
-:       lda kedge
+        bne @k
+        lda kedge
         and #K_F1
         beq @auto
-        ldx detail
-        inx
-        cpx #3
-        bcc :+
-        ldx #0
-:       stx detail
-        lda #0
-        sta dcnt
-        lda dmsg_lo,x
-        ldy dmsg_hi,x
-        jsr message
+@k:     jsr ovl_fetch
+        jsr ovl_keys
 @auto:  ldx detail
         beq :+
         dex                             ; 1 high, 2 low
@@ -388,44 +320,6 @@ detail_tick:
         sta dcnt
 @out:   rts
 
-wmsg_lo: .byte <wmsg_full, <wmsg_narrow
-wmsg_hi: .byte >wmsg_full, >wmsg_narrow
-fmsg_lo: .byte <fmsg_tex, <fmsg_flat
-fmsg_hi: .byte >fmsg_tex, >fmsg_flat
-.ifdef DUME_PROF
-fmsg_tex:
-fmsg_flat:
-wmsg_full:
-wmsg_narrow:
-dmsg_auto:
-dmsg_high:
-dmsg_low: .byte 0
-.else
-fmsg_tex:    .byte "FAR WALLS: TEXTURED", 0
-fmsg_flat:   .byte "FAR WALLS: FLAT", 0
-wmsg_full:   .byte "WINDOW: FULL", 0
-wmsg_narrow: .byte "WINDOW: NARROW", 0
-.endif
-smsg_lo: .byte <smsg_wall, <smsg_full
-smsg_hi: .byte >smsg_wall, >smsg_full
-.ifdef DUME_PROF
-smsg_wall:
-smsg_full:
-rmsg:
-rmsg_n:  .byte 0, 0, 0
-.else
-smsg_wall: .byte "MONSTERS: DETAIL AS THE WALLS", 0
-smsg_full: .byte "MONSTERS: FULL DETAIL", 0
-rmsg:    .byte "LOW DETAIL UNDER "
-rmsg_n:  .byte "00 FRAMES A SECOND", 0
-.endif
-dmsg_lo: .byte <dmsg_auto, <dmsg_high, <dmsg_low
-dmsg_hi: .byte >dmsg_auto, >dmsg_high, >dmsg_low
-.ifndef DUME_PROF
-dmsg_auto: .byte "DETAIL: AUTOMATIC", 0
-dmsg_high: .byte "DETAIL: HIGH", 0
-dmsg_low:  .byte "DETAIL: LOW", 0
-.endif
 
 ; Weapon X (0-4), if owned.
 wpn_pick:

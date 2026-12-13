@@ -477,7 +477,8 @@ ITEMS = {2014: ("BONUS_H", "BON1A0"), 2015: ("BONUS_A", "BON2A0"), 2011: ("STIM"
          2018: ("ARMOUR1", "ARM1A0"), 2019: ("ARMOUR2", "ARM2A0"), 5: ("BLUEKEY", "BKEYA0"), 40: ("BLUEKEY", "BSKUA0"), 6: ("YELKEY", "YKEYA0"),
          39: ("YELKEY", "YSKUA0"), 13: ("REDKEY", "RKEYA0"), 38: ("REDKEY", "RSKUA0"),
          2013: ("SOUL", "SOULA0"), 2002: ("CHAINGUN", "MGUNA0"), 8: ("BACKPACK", "BPAKA0"),
-         2025: ("SUIT", "SUITA0"),
+         2025: ("SUIT", "SUITA0"), 2003: ("LAUNCHER", "LAUNA0"), 2010: ("ROCKET", "ROCKA0"),
+         2046: ("RBOX", "BROKA0"),
          2035: ("DECOR", "BAR1A0"), 47: ("DECOR", "SMITA0"), 54: ("DECOR", "TRE2A0"), 43: ("DECOR", "TRE1A0"),
          2028: ("DECOR", "COLUA0"), 48: ("DECOR", "ELECA0"), 15: ("DECOR", "PLAYN0"), 10: ("DECOR", "PLAYW0"),
          12: ("DECOR", "PLAYW0"), 24: ("DECOR", "POL5A0"), 26: ("DECOR", "POL6A0"),
@@ -504,6 +505,9 @@ EXTRA = [("BALL", "BAL1A0", 0), ("BALL2", "BAL1B0", 0), ("BALLX", "BAL1C0", 0), 
          ("SHOTGUN", "SHTGA0", 0), ("SHOTGUN2", "SHTGB0", 0), ("SHOTGUN3", "SHTGC0", 0),
          ("SHOTGUN4", "SHTGD0", 0), ("SHOTGUNF", "SHTFA0", 0),
          ("CHAIN", "CHGGA0", 0), ("CHAIN2", "CHGGB0", 0), ("CHAINF", "CHGFA0", 0),
+         ("LAUNCH", "MISGA0", 0), ("LAUNCH2", "MISGB0", 0), ("LAUNCHF", "MISFA0", 0),
+         ("ROCKET", "MISLA1", 0), ("ROCKETB", "MISLA5", 0),
+         ("BOOM", "MISLB0", 0), ("BOOM2", "MISLC0", 0), ("BOOM3", "MISLD0", 0),   # (in a row)
          ("DROP_SHOT", "SHOTA0", 1), ("DROP_CLIP", "CLIPA0", 1)]
 SPARE_THINGS = 16                # slots for fireballs and what dead monsters drop
 # sector special -> what its floor does to the viewer (sec_light's bits 4-5): 1 5 health, 2 10,

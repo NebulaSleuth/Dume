@@ -43,7 +43,7 @@ CARRY       = $02A7             ; what the player brings to the next level: a ma
 CARRY_MAGIC = $A5
 OVL_LOAD    = $6880             ; where the overlay lands when the program is loaded (dume.cfg)
 OVL_RUN     = PREC              ; where it runs
-OVL_ROOM    = $0B00
+OVL_ROOM    = $0D80             ; (dume.cfg's OVLMEM; up to OVL_RUN - OVL_LOAD)
 .import __OVL_SIZE__
 .assert OVL_LOAD + OVL_ROOM <= OVL_RUN, error, "the overlay loads over where it runs"
 
@@ -52,6 +52,7 @@ ovl_level = OVL_RUN + 3         ; the level from the start
 ovl_next  = OVL_RUN + 6         ; the next level, if there is one to load
 ovl_init  = OVL_RUN + 9         ; a new game (dume_level.s)
 ovl_done  = OVL_RUN + 12        ; the end screen (dume_level.s)
+ovl_keys  = OVL_RUN + 15        ; the detail keys (dume_level.s)
 
 ; --- resident ------------------------------------------------------------------
 ; The viewer is in a sector the zone is not home to: A = the zone to load + 1.
@@ -135,6 +136,7 @@ zone_once:
         jmp zn_next
         jmp game_init
         jmp level_done
+        jmp detail_keys
 
 .include "dume_level.s"
 .segment "OVL"

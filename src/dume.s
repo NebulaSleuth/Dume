@@ -1287,7 +1287,11 @@ slot_op:                                ; port 0 = list + slot * 32, write t2
 
 ; --- drawing a frame ------------------------------------------------------------
 render:
-        ; sine and cosine of the angle (1024 steps)
+        jsr trig
+        jmp render2
+
+; The sine and cosine of the angle (1024 steps), and their logarithms.
+trig:
         lda ang + 1
         lsr
         lsr
@@ -1349,6 +1353,8 @@ render:
         lda lr + 1
         sta lgsin + 1
         stx ssg
+        rts
+render2:
         ; the eye and the background, from the viewer's sector
         ldx vsec
         clc
@@ -5807,6 +5813,8 @@ jtab:
         .byte 2, $FF, 0, 1, $FF, K_USE, 1, $FF, 0, 5, $FD, 0, 2, $FF, 0, 5, $FE, 0, 3, $FF, 0, 0
 .elseif DUME_JOYTEST = 13               ; use, stand as long
         .byte 2, $FF, 0, 1, $FF, K_USE, 1, $FF, 0, 15, $FF, 0, 0
+.elseif DUME_JOYTEST = 14               ; stand, then fire held
+        .byte 3, $FF, 0, 50, $EF, 0, 0
 .endif
 jsi:    .byte 0
 jsc:    .byte 0

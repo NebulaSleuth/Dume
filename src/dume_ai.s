@@ -181,17 +181,18 @@ pgive:  sta t2
 ; --- the weapon in hand ----------------------------------------------------------------
 ; a firing sequence: wtime runs down from the first entry; each entry is the
 ; frame while wtime is above the next entry's time
-wseq_lo: .byte <wseq_fist, <wseq_pistol, <wseq_shot, <wseq_chain
-wseq_hi: .byte >wseq_fist, >wseq_pistol, >wseq_shot, >wseq_chain
+wseq_lo: .byte <wseq_fist, <wseq_pistol, <wseq_shot, <wseq_chain, <wseq_rl
+wseq_hi: .byte >wseq_fist, >wseq_pistol, >wseq_shot, >wseq_chain, >wseq_rl
 wseq_fist:   .byte 20, FR_FIST2, 14, FR_FIST3, 6, FR_FIST2, 0, FR_FIST
 wseq_pistol: .byte 20, FR_PISTOL2, 14, FR_PISTOL3, 8, FR_PISTOL2, 0, FR_PISTOL
 wseq_shot:   .byte 36, FR_SHOTGUN, 30, FR_SHOTGUN2, 24, FR_SHOTGUN3, 16, FR_SHOTGUN4
              .byte 8, FR_SHOTGUN3, 3, FR_SHOTGUN2, 0, FR_SHOTGUN        ; 0.6 s a shot
 wseq_chain:  .byte 8, FR_CHAIN, 4, FR_CHAIN2, 0, FR_CHAIN                ; 7.5 shots a second
-wflash:  .byte 0, FR_PISTOLF, FR_SHOTGUNF, FR_CHAINF
-wflasht: .byte 255, 14, 30, 4   ; the flash shows while wtime is above this
-wammo:   .byte 0, 2, 3, 2       ; the weapon's ammunition: pstat's count
-wraise:  .byte 0, 0, 0, $F0     ; rows up (Freedoom's chaingun sits low in the window)
+wseq_rl:     .byte 34, FR_LAUNCH2, 26, FR_LAUNCH, 0, FR_LAUNCH            ; 0.57 s a rocket
+wflash:  .byte 0, FR_PISTOLF, FR_SHOTGUNF, FR_CHAINF, FR_LAUNCHF
+wflasht: .byte 255, 14, 30, 4, 26   ; the flash shows while wtime is above this
+wammo:   .byte 0, 2, 3, 2, 7    ; the weapon's ammunition: pstat's count
+wraise:  .byte 0, 0, 0, $F0, $F0    ; rows up (Freedoom's chaingun and launcher sit low in the window)
 
 weapon_draw:
         ldx weapon
@@ -290,7 +291,11 @@ weapon_tick:
 :
 .endif
         sta wtime
-        ; what is under the middle of the view
+        lda weapon                      ; the launcher: a rocket
+        cmp #4
+        bne :+
+        jmp rocket_new
+:       ; what is under the middle of the view
         ldy aim_th
         cpy #$FF
         beq @out
@@ -705,7 +710,7 @@ ssnd:   .byte SND_POSIT, SND_POSIT, SND_BGSIT, SND_BGSIT, SND_BGSIT, SND_SGTSIT,
 dsnd:   .byte SND_PODTH, SND_PODTH, SND_BGDTH, SND_BGDTH, SND_BGDTH, SND_SGTDTH, SND_SGTDTH, SND_SGTDTH
 asnd:   .byte SND_PISTOL, SND_SHOTGN, SND_CLAW, SND_CLAW, SND_CLAW, SND_SGTATK, SND_SGTATK, SND_SGTATK
 .endif
-wsnd:   .byte SND_PISTOL, SND_SHOTGN, SND_PISTOL
+wsnd:   .byte SND_PISTOL, SND_SHOTGN, SND_PISTOL, SND_FIRSHT
 mon_strike:
         ldx th_kind,y
         cpx #TK_IMP
@@ -1093,10 +1098,8 @@ ball_new:
         bcc :+
         rts                             ; all in use
 :
-.ifndef DUME_PROF
         lda th_kind,y                   ; who threw it (Y: thi), for what it does
         sta th_hp,x
-.endif
         lda #TK_BALL
         sta th_kind,x
         lda #FR_BALL
@@ -1107,9 +1110,8 @@ ball_new:
         MOV16 mdy, t2
         jmp ball_aim
 
-; A spare thing X where thing thi is (carry set: none free); not yet in a
-; bucket, its kind still to be set.
-spare_new:
+; A free spare thing X (carry set: none).
+spare_find:
         ldx #MAP_NTHINGS
 :       lda th_kind,x
         beq :+
@@ -1117,6 +1119,15 @@ spare_new:
         cpx #MAP_MAXTH
         bne :-
         sec
+        rts
+:       clc
+        rts
+
+; A spare thing X where thing thi is (carry set: none free); not yet in a
+; bucket, its kind still to be set.
+spare_new:
+        jsr spare_find
+        bcc :+
         rts
 :       ldy thi
         lda th_x,y
@@ -1173,12 +1184,31 @@ ball_aim:
         rts
 
 ball_tick:
-        lda gclk                        ; it flickers
+        lda th_hp,y                     ; (who threw it, or a burst)
+        cmp #OWN_BOOM
+        bne @fly
+        jsr tm_dec                      ; a rocket's burst: three frames, then gone
+        bne :+
+        jmp @gone
+:       lda th_tm,y
+        lsr
+        lsr
+        eor #$FF
+        sec
+        adc #FR_BOOM + 2
+        sta th_frame,y
+        rts
+@fly:   ldx #FR_ROCKETB                 ; the viewer's rocket, seen from behind
+        cmp #OWN_VIEWER
+        beq @fr
+        lda gclk                        ; a fireball: it flickers
         lsr
         lsr
         and #1
         clc
         adc #FR_BALL
+        tax
+@fr:    txa
         sta th_frame,y
         jsr tm_dec
         bne :+
@@ -1193,11 +1223,9 @@ ball_tick:
 :       clc
         adc th_x,y
         sta nx
-        sta th_x,y
         txa
         adc th_x + MAP_MAXTH,y
         sta nx + 1
-        sta th_x + MAP_MAXTH,y
         ldx #0
         lda bvy - MAP_NTHINGS,y
         bpl :+
@@ -1205,23 +1233,40 @@ ball_tick:
 :       clc
         adc th_y,y
         sta ny
-        sta th_y,y
         txa
         adc th_y + MAP_MAXTH,y
         sta ny + 1
-        sta th_y + MAP_MAXTH,y
-        jsr cell_at                     ; a wall or a closed door: out
+        jsr cell_at                     ; a wall or a closed door: out (where it was)
         ldx cellv
         cpx #$FF
-        beq @gone
+        beq @wall
         jsr sec_open
-        bcc @gone
-        jsr mon_delta                   ; the viewer: hit
+        bcc @wall
+        ldy thi
+        lda nx
+        sta th_x,y
+        lda nx + 1
+        sta th_x + MAP_MAXTH,y
+        lda ny
+        sta th_y,y
+        lda ny + 1
+        sta th_y + MAP_MAXTH,y
+        lda th_hp,y
+        cmp #OWN_VIEWER
+        bne @pl
+        jsr rk_hit                      ; the viewer's rocket: into a monster?
+        bcc @next
+        jsr rnd                         ; 20-147 to the one it hits, then the burst
+        and #127
+        adc #20
+        jsr mon_hurt
+        jmp @burst
+@pl:    jsr mon_delta                   ; the viewer: hit
         lda mdist + 1
-        bne :+
+        bne @next
         lda mdist
         cmp #24
-        bcs :+
+        bcs @next
         jsr rnd                         ; a fireball: 3-10, a baron's 8-64
         and #7
 .ifndef DUME_PROF
@@ -1238,14 +1283,168 @@ ball_tick:
         adc #3
         jsr player_hurt
         jmp @gone
-:       dec bstep
-        bne @sub
+@next:  dec bstep
+        beq :+
+        jmp @sub
+:       jmp th_locate
+@wall:  ldy thi
+        lda th_hp,y
+        cmp #OWN_VIEWER
+        bne @gone
+@burst: jsr boom                        ; a rocket bursts where it is
+        ldy thi
+        lda #OWN_BOOM
+        sta th_hp,y
+        lda #11
+        sta th_tm,y
+        lda #FR_BOOM
+        sta th_frame,y
+        lda #SND_SHOTGN
+        jsr snd_play
         jmp th_locate
 @gone:  ldy thi
         jsr th_unlink
         ldy thi
         lda #TK_NONE
         sta th_kind,y
+        rts
+
+; --- rockets ------------------------------------------------------------------------------------
+OWN_VIEWER = 1                  ; a ball's th_hp: the viewer's rocket (else who threw it)
+OWN_BOOM   = 2                  ; a rocket's burst
+
+; The viewer fires a rocket: a spare thing at the viewer, 8 units a step
+; along the view.
+rocket_new:
+        jsr trig                        ; (the angle now: no frame has been drawn yet at a start)
+        jsr spare_find
+        bcs @out
+        lda px
+        sta th_x,x
+        lda px + 1
+        sta th_x + MAP_MAXTH,x
+        lda py
+        sta th_y,x
+        lda py + 1
+        sta th_y + MAP_MAXTH,x
+        lda #TK_BALL
+        sta th_kind,x
+        lda #OWN_VIEWER
+        sta th_hp,x
+        lda #240
+        sta th_tm,x
+        lda cosv + 1                    ; (64 units along the view) / 8
+        jsr @s8
+        sta bvx - MAP_NTHINGS,x
+        lda sinv + 1
+        jsr @s8
+        sta bvy - MAP_NTHINGS,x
+        stx thi
+        jmp th_locate
+@s8:    ldy #3
+:       cmp #$80
+        ror a
+        dey
+        bne :-
+@out:   rts
+
+; Carry set: a monster alive within 24 of thing thi (Y: it).
+rk_hit: ldy #MAP_NTHINGS - 1
+@l:     lda th_kind,y
+        cmp #TK_TROOPER
+        bcc @n
+        lda th_st,y
+        and #$7F
+        cmp #MO_DYING
+        bcs @n
+        jsr tdelta
+        jsr near128
+        bcs @n
+        cmp #24
+        bcs @n
+        sec
+        rts
+@n:     dey
+        cpy #$FF
+        bne @l
+        clc
+        rts
+
+; Thing thi bursts: each monster within 128 takes 128 less its distance
+; (about), and so does the viewer.
+boom:   ldy #MAP_NTHINGS - 1
+@l:     lda th_kind,y
+        cmp #TK_TROOPER
+        bcc @n
+        sty bi
+        jsr tdelta
+        jsr near128
+        bcs @n0
+        eor #$7F
+        jsr mon_hurt
+@n0:    ldy bi
+@n:     dey
+        cpy #$FF
+        bne @l
+        jsr mon_delta
+        lda mdist + 1
+        bne @out
+        lda mdist
+        bmi @out
+        eor #$7F
+        jmp player_hurt
+@out:   rts
+
+; t0-t3 = thing Y's place - thing thi's (x, y).
+tdelta: ldx thi
+        sec
+        lda th_x,y
+        sbc th_x,x
+        sta t0
+        lda th_x + MAP_MAXTH,y
+        sbc th_x + MAP_MAXTH,x
+        sta t1
+        sec
+        lda th_y,y
+        sbc th_y,x
+        sta t2
+        lda th_y + MAP_MAXTH,y
+        sbc th_y + MAP_MAXTH,x
+        sta t3
+        rts
+
+; Carry clear: (t0-t1, t2-t3) is within 128 on both axes, and A about its
+; length (the longer and half the shorter) is under 128.  Keeps Y.
+near128:
+        ldx #2
+@ax:    lda t1,x
+        bpl @p
+        cmp #$FF
+        bne @far
+        lda t0,x                        ; - d - 1
+        eor #$FF
+        bpl @s
+        bmi @far
+@p:     bne @far
+        lda t0,x
+        bmi @far
+@s:     sta t4,x
+        dex
+        dex
+        bpl @ax
+        lda t4
+        cmp t6
+        bcs :+
+        ldx t6                          ; t4 the longer
+        sta t6
+        stx t4
+:       lda t6
+        lsr
+        clc
+        adc t4
+        cmp #128
+        rts
+@far:   sec
         rts
 
 ; Carry set: sector X has room in it (32 units and more from floor to
@@ -1340,6 +1539,7 @@ mvis:     .res 1
 mkind:    .res 1
 gatk:     .res 1                ; frames until the next attack from afar may start
 bstep:    .res 1                ; a fireball's steps left this frame
+bi:      .res 1                 ; boom's thing
 lq:       .res 4                ; los_short: a quarter of the way (x, y), places left
 lqn:      .res 1
 mdx:      .res 2                ; mon_delta's: viewer - thing, sizes, distance

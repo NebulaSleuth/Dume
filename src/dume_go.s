@@ -15,7 +15,7 @@
 ; written by build.py), the others dume-eXmY.reu.
 
 PRG_X    = $FE0000                      ; the level's program: its length, then its bytes from $0801
-PRG_END  = $6880 + $0B00                ; its overlay loads at $6880 (dume.cfg): nothing past that
+PRG_END  = $6880 + $0D80                ; its overlay loads at $6880 (dume.cfg): nothing past that
 CARRY    = $02A7                        ; what a level brings to the next (dume_zone.s)
 TRAMP    = $0340                        ; the last steps, out of the program's way
 REU_CMD  = $DF01

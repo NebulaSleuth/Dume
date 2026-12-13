@@ -67,7 +67,7 @@ From the repository's top:
 |---|---|---|
 | `$0801-$62FF` MAIN | program | see "Gameplay additions" below for the figures after each step |
 | `$6300-$687F` ONCE | once-only start-up code and texts, then the node cache | about 120 bytes |
-| `$7600` overlay (`OVL`, $B00 room) | zone switch, level load, `game_init` and the end screen (`src/dume_level.s`), fetched from XRAM when needed | see below |
+| `$7600` overlay (`OVL`, $D80 room) | zone switch, level load, `game_init`, the end screen and the detail keys (`src/dume_level.s`), fetched from XRAM when needed | see below |
 | `$C000-$CEFF` BSS | variables | 13 bytes below `PROF` (`$CE40`) in profiling builds, 200 otherwise |
 
 - Profiling and benchmark builds leave out texts and the sounds to fit;
@@ -259,6 +259,31 @@ Verified on the board by the user unless marked.
   no Phase 1 level). Seen in VICE: standing in E1M4's sector 178
   (special 5) took health 100 -> 40; with the suit taken first, walking
   into it kept 100, border green. Not seen: the suit running out.
+- **Rocket launcher** (VICE, E1M3). Weapon 4 (key `5`): rockets
+  (`ROCK` 1, box `BROK` 5, the launcher `LAUN` 2), 0.57 s a rocket,
+  `MISG`/`MISF` frames. `rocket_new` takes a spare thing (`spare_find`,
+  split out of `spare_new`) at the viewer, 8 units a step along the view,
+  `th_hp` = `OWN_VIEWER`. `ball_tick` now moves a ball only into an open
+  cell (so a burst is drawn on the near side of the wall); the viewer's
+  rocket looks for a live monster within 24 (`rk_hit`) instead of the
+  viewer: 20-147 to it, then `boom`: every monster within 128 takes
+  128 less the distance (`near128`: the longer axis and half the
+  shorter), and so does the viewer. The burst (`OWN_BOOM`) shows `MISL`
+  B-D for 11 frames. The sine and cosine were inline in `render`; they
+  are `trig` now, which `rocket_new` calls: at a level's start no frame
+  has been drawn yet, and a rocket fired then went off at a wrong angle.
+  Seen in VICE (`TEST_KIT`): a rocket fired west along E1M3's room at
+  (-738, 334) hit the trooper at (-995, 334) and killed it, the burst
+  drawn on it, then the corpse; rockets that hit a wall next to the
+  viewer took 7 health from it.
+- **Overlay room** grew from $B00 to $D80 (`OVL_ROOM`, `dume.cfg`,
+  `dume_go.s`'s `PRG_END`): its buffers (`SCR`, up to $8CBC now) still end
+  below the node cache ($9200), and it still loads below $7600. The F-key
+  and test-key part of `detail_tick` moved there with its texts
+  (`detail_keys`, `ovl_keys`): it runs on a key press only.
+- **Test switches**: `TEST_KIT` starts with every weapon, 100 of each
+  ammunition and the launcher in hand; `DUME_JOYTEST=14` stands 3 frames,
+  then holds fire.
 - **Tests in VICE**: `TEST_Z` is the zone the place is home in:
   `dume_map.json`'s `primary[sector]` of the build of that map (the
   top row of a `DUME_JOYTEST` build shows a digit when it switched).
