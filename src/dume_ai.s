@@ -20,11 +20,12 @@ MO_PAIN  = 3
 MO_DYING = 4                    ; 4-8: the death frames
 
 ; --- pickups -----------------------------------------------------------------------
-; what kinds 1-13 give: the count (0 health, 1 armour, 2 bullets, 3 shells),
-; how much, and the most it can bring it to
-pk_stat: .byte 0, 1, 0, 0, 2, 2, 3, 3, 3, 1, 1, 0, 0
-pk_add:  .byte 1, 1, 10, 25, 10, 50, 4, 20, 8, 100, 200, 0, 100
-pk_max:  .byte 200, 200, 100, 100, 200, 200, 50, 50, 50, 100, 200, 0, 200
+; what kinds 1-19 give: the count (pstat's: 0 health, 1 armour, 2 bullets,
+; 3 shells, 7 rockets), how much, and the most it can bring it to (twice
+; that for ammunition with the backpack, 250 at most)
+pk_stat: .byte 0, 1, 0, 0, 2, 2, 3, 3, 3, 1, 1, 0, 0, 0, 0, 2, 7, 7, 7
+pk_add:  .byte 1, 1, 10, 25, 10, 50, 4, 20, 8, 100, 200, 0, 100, 0, 0, 20, 2, 1, 5
+pk_max:  .byte 200, 200, 100, 100, 200, 200, 50, 50, 50, 100, 200, 0, 200, 0, 0, 200, 50, 50, 50
 
 pickups:
         ldy #MAP_MAXTH - 1
@@ -76,7 +77,9 @@ pick:   ldx th_kind,y
         cpx #TK_BLUEKEY
         beq @key
         cpx #TK_YELKEY
-        bcc :+
+        bcc @nokey
+        cpx #TK_REDKEY + 1
+        bcs @nokey
 @key:   txa                             ; a key: blue 12, yellow 14, red 15 -> 0, 1, 2
         sec
         sbc #13
@@ -86,42 +89,45 @@ pick:   ldx th_kind,y
         lda kbits,x
         ora pkeys
         sta pkeys
-        lda #0
+        jmp @msg
+@nokey: cpx #TK_BACKPACK
+        bne @wpn
+        lda wowned                      ; the backpack: twice the ammunition, and some of each
+        ora #$80
+        sta wowned
+        ldx #TK_CLIP
+        jsr pgive0
+        ldx #TK_SHELLS
+        jsr pgive0
+        ldx #TK_ROCKET
+        jsr pgive0
+        ldx #6
+        bne @msg
+@wpn:   ldy #2                          ; a weapon (shotgun, chaingun, launcher: 2-4) new to the viewer:
+:       txa                             ; in hand, and taken even with its ammunition full
+        cmp wkind,y
+        beq @new
+        dey
+        bpl :-
+        bmi @have
+@new:   iny
+        iny
+        lda bits,y
+        and wowned
+        bne @have
+        lda bits,y
+        ora wowned
+        sta wowned
+        sty weapon
+        jsr pgive0
+        ldx weapon
+        inx
+@msg:   lda #0                          ; "YOU HAVE THE ..." (keymsg's names)
         jsr keymsg
         jmp @take
-:       cpx #TK_SHOTGUN
-        bne :+
-        lda wowned
-        and #4
-        bne :+
-        lda wowned
-        ora #4
-        sta wowned
-        lda #2
-        sta weapon
-        lda #<msg_shot
-        ldy #>msg_shot
-        jsr message
-        ldy thi
-        ldx #TK_SHOTGUN
-        lda #0                          ; taken even with the shells full
-        beq @give
-:       lda #1
-@give:  sta t2
-        ldy pk_stat - 1,x
-        lda pstat,y
-        cmp pk_max - 1,x
-        bcc :+
-        lda t2                          ; full: leave it
-        bne @out
-        beq @take
-:       clc
-        adc pk_add - 1,x
-        bcs @max
-        cmp pk_max - 1,x
-        bcc :+
-@max:   lda pk_max - 1,x
-:       sta pstat,y
+@have:  lda #1
+        jsr pgive
+        bcc @out
 @take:  lda #SND_ITEM
         jsr snd_play
         ldy thi
@@ -134,24 +140,52 @@ pick:   ldx th_kind,y
         lda #7
         sta $D020
 @out:   rts
+wkind:  .byte TK_SHOTGUN, TK_CHAINGUN, TK_LAUNCHER
 
-.ifdef DUME_PROF
-msg_shot: .byte 0
-.else
-msg_shot: .byte "YOU HAVE THE SHOTGUN", 0
-.endif
+; What pickup kind X gives, to its most; at pgive with A = 1 left when that
+; count is full already.  Carry set: taken.
+pgive0: lda #0
+pgive:  sta t2
+        lda pk_max - 1,x
+        ldy pk_stat - 1,x
+        cpy #2                          ; ammunition: twice as much with the backpack
+        bcc :+
+        bit wowned
+        bpl :+
+        asl
+        bcc :+
+        lda #250
+:       sta t3
+        lda pstat,y
+        cmp t3
+        bcc @add
+        lda t2                          ; full: taken if it has to be
+        eor #1
+        lsr
+        rts
+@add:   adc pk_add - 1,x
+        bcs @max
+        cmp t3
+        bcc :+
+@max:   lda t3
+:       sta pstat,y
+        sec
+        rts
 
 ; --- the weapon in hand ----------------------------------------------------------------
 ; a firing sequence: wtime runs down from the first entry; each entry is the
 ; frame while wtime is above the next entry's time
-wseq_lo: .byte <wseq_fist, <wseq_pistol, <wseq_shot
-wseq_hi: .byte >wseq_fist, >wseq_pistol, >wseq_shot
+wseq_lo: .byte <wseq_fist, <wseq_pistol, <wseq_shot, <wseq_chain
+wseq_hi: .byte >wseq_fist, >wseq_pistol, >wseq_shot, >wseq_chain
 wseq_fist:   .byte 20, FR_FIST2, 14, FR_FIST3, 6, FR_FIST2, 0, FR_FIST
 wseq_pistol: .byte 20, FR_PISTOL2, 14, FR_PISTOL3, 8, FR_PISTOL2, 0, FR_PISTOL
 wseq_shot:   .byte 36, FR_SHOTGUN, 30, FR_SHOTGUN2, 24, FR_SHOTGUN3, 16, FR_SHOTGUN4
              .byte 8, FR_SHOTGUN3, 3, FR_SHOTGUN2, 0, FR_SHOTGUN        ; 0.6 s a shot
-wflash:  .byte 0, FR_PISTOLF, FR_SHOTGUNF
-wflasht: .byte 255, 14, 30      ; the flash shows while wtime is above this
+wseq_chain:  .byte 8, FR_CHAIN, 4, FR_CHAIN2, 0, FR_CHAIN                ; 7.5 shots a second
+wflash:  .byte 0, FR_PISTOLF, FR_SHOTGUNF, FR_CHAINF
+wflasht: .byte 255, 14, 30, 4   ; the flash shows while wtime is above this
+wammo:   .byte 0, 2, 3, 2       ; the weapon's ammunition: pstat's count
+wraise:  .byte 0, 0, 0, $F0     ; rows up (Freedoom's chaingun sits low in the window)
 
 weapon_draw:
         ldx weapon
@@ -172,7 +206,7 @@ weapon_draw:
         bne @prev
         iny
 @got:   lda (t0),y
-        ldy #0
+        ldy wraise,x
         jsr spr_screen
         ldx weapon                      ; the flash, behind the weapon
         lda wtime
@@ -180,7 +214,7 @@ weapon_draw:
         bcc :+
         beq :+
         lda wflash,x
-        ldy #0
+        ldy wraise,x
         jmp spr_screen
 :       rts
 
@@ -209,22 +243,28 @@ weapon_tick:
         lda #0
 :       sta wtime
 .endif
-        bne @out
+        bne @ret
         lda joy
         and #$10
-        bne @out
+        bne @ret
         ldx weapon
         beq @go                         ; the fist needs nothing
-        lda bullets - 1,x               ; (bullets, then shells)
-        bne :+
-        dex                             ; none left: the pistol if it has any, else the fist
-        beq @fall
+        jsr wburst
+        lda wammo,x
+        tax
+        lda pstat,x
+        bne @am
+        ldx #1                          ; none left: the pistol if it has bullets, else the fist
         lda bullets
         bne @fall
         dex
 @fall:  stx weapon
-        rts
-:       dec bullets - 1,x
+@ret:   rts
+@am:    dec pstat,x                     ; a round for each shot of the burst
+        beq :+
+        dey
+        bne @am
+:       ldx weapon
         lda wsnd - 1,x
         jsr snd_play
         jsr noise
@@ -255,15 +295,42 @@ weapon_tick:
         bcc @out
         lda #SND_PUNCH
         jsr snd_play
-:       jsr rnd
+:       jsr wburst                      ; each shot of the burst
+        lda #0
+        sta t3
+@dm:    jsr rnd
         and wdmg_and,x
         clc
         adc wdmg_add,x
+        adc t3
+        bcc :+
+        lda #255
+:       sta t3
+        dey
+        bne @dm
+        ldy aim_th
         jmp mon_hurt
 @out:   rts
 
-wdmg_and: .byte 15, 7, 31       ; fist 2-17, pistol 8-15, shotgun 60-91 (an imp has 60)
-wdmg_add: .byte 2, 8, 60
+; Y = the shots of weapon X's burst: 1, the chaingun's one and one more for
+; each 8 frames the frame took (3 at most), so that slow frames do not slow
+; its fire (a shot starts only on a drawn frame).
+wburst: ldy #1
+        cpx #3
+        bne @one
+        lda dt
+        lsr
+        lsr
+        lsr
+        cmp #2
+        bcc :+
+        lda #2
+:       tay
+        iny
+@one:   rts
+
+wdmg_and: .byte 15, 7, 31, 7    ; fist 2-17, pistol 8-15, shotgun 60-91 (an imp has 60), chaingun 8-15
+wdmg_add: .byte 2, 8, 60, 8
 
 ; A shot: monsters asleep within 512 units (along x and along y) wake.  It
 ; goes through walls, so it is kept short: at 1024 a few shots in the first
@@ -587,7 +654,7 @@ ssnd:   .byte SND_POSIT, SND_POSIT, SND_BGSIT, SND_BGSIT, SND_BGSIT, SND_SGTSIT,
 dsnd:   .byte SND_PODTH, SND_PODTH, SND_BGDTH, SND_BGDTH, SND_BGDTH, SND_SGTDTH, SND_SGTDTH, SND_SGTDTH
 asnd:   .byte SND_PISTOL, SND_SHOTGN, SND_CLAW, SND_CLAW, SND_CLAW, SND_SGTATK, SND_SGTATK, SND_SGTATK
 .endif
-wsnd:   .byte SND_PISTOL, SND_SHOTGN
+wsnd:   .byte SND_PISTOL, SND_SHOTGN, SND_PISTOL
 mon_strike:
         ldx th_kind,y
         cpx #TK_IMP

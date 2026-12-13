@@ -38,7 +38,8 @@
 ; weapons in CARRY.  Without the command interface (VICE) the level starts
 ; again.
 
-CARRY       = $02A7             ; what the player brings to the next level: a magic byte, then pstat's 7
+CARRY       = $02A7             ; what the player brings to the next level: a magic byte, then pstat's 8
+                                ; (health, armour, bullets, shells, keys, weapons, weapon, rockets)
 CARRY_MAGIC = $A5
 OVL_LOAD    = $6880             ; where the overlay lands when the program is loaded (dume.cfg)
 OVL_RUN     = PREC              ; where it runs
@@ -118,7 +119,7 @@ zone_once:
         sta REU_CTRL
         lda #$90                        ; C64 to REU
         sta REU_CMD
-        ldx #7
+        ldx #8
 :       lda CARRY,x
         sta carry_buf,x
         dex
@@ -760,7 +761,7 @@ zn_next:
 :
         lda #CARRY_MAGIC                ; what the player brings: health, armour, ammunition,
         sta CARRY                       ; the weapons (not the key)
-        ldx #6
+        ldx #7
 :       lda health,x
         sta CARRY + 1,x
         dex
@@ -870,5 +871,5 @@ zbase:     .res 2               ; its base in XRAM, bits 8-23 (node and subsecto
 zroot:     .res 2               ; its root node
 zgrid:     .res 3               ; its collision grid
 zthn:      .res 1               ; things it took from the level's
-carry_buf: .res 8               ; CARRY, as the program found it
+carry_buf: .res 9               ; CARRY, as the program found it
 .code

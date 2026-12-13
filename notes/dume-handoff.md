@@ -65,9 +65,9 @@ From the repository's top:
 
 | Area | Use | Free now |
 |---|---|---|
-| `$0801-$62FF` MAIN | program | about 410 bytes (normal build); 40 in `DUME_BENCH DUME_PROF` |
+| `$0801-$62FF` MAIN | program | see "Gameplay additions" below for the figures after each step |
 | `$6300-$687F` ONCE | once-only start-up code and texts, then the node cache | about 120 bytes |
-| `$7600` overlay (`OVL`, $B00 room) | zone switch and level load, fetched from XRAM when needed | about 960 bytes |
+| `$7600` overlay (`OVL`, $B00 room) | zone switch, level load, `game_init` and the end screen (`src/dume_level.s`), fetched from XRAM when needed | see below |
 | `$C000-$CEFF` BSS | variables | 13 bytes below `PROF` (`$CE40`) in profiling builds, 200 otherwise |
 
 - Profiling and benchmark builds leave out texts and the sounds to fit;
@@ -87,9 +87,9 @@ From the repository's top:
 VICE has no turbo and no command interface, so use `DUME_SLOW` builds.
 Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
 
-    D:/Repos/vice-vicx-frac/vice/build-headless/src/x64sc.exe -default -warp \
+    D:/Repos/vice-vicx/vice/build-headless/src/x64sc.exe -default -warp \
       -sounddev dummy -autostartprgmode 1 \
-      -directory D:/Repos/vice-vicx-frac/vice/data -vicx -reu -reusize 16384 \
+      -directory D:/Repos/vice-vicx/vice/data -vicx -reu -reusize 16384 \
       -reuimage dume.reu -limitcycles 150000000 -exitscreenshot shot.png \
       -autostart dume.prg
 
@@ -121,7 +121,8 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   it loads that level's image through the command interface (`dume-hd.reu`
   for E1M1, else `dume-eXmY.reu`, from the folder on show, home or
   `DUME_DIR`) and starts its program with a full kit (200 health and
-  armour, 200 bullets, 50 shells, every weapon), kept through restarts.
+  armour, the backpack, 250 bullets, 100 shells, 100 rockets, every
+  weapon), kept through restarts.
   Without the command interface (VICE) it starts the level the REU holds.
   Played on the board by the user (E1M8, 2026-12-12).
 - Upload by FTP to `/SD/vicx-demos/` under your own file names. This
@@ -215,6 +216,43 @@ Verified on the board by the user unless marked.
 - Start-up checks with instructions: VIC-X features, a 16 MB REU, the data
   in the REU, a 6502 faster than 1 MHz, the command interface on.
 
+### Gameplay additions (2026-12-13, branch `claude/gameplay-features-a1d6e4`)
+
+- **Room.** `game_init` and `level_done` (with their texts) run once a
+  level, so they moved to the overlay (`src/dume_level.s`; `ovl_init`,
+  `ovl_done`, called after `ovl_get` / `ovl_fetch` = `dma_drain` +
+  `ovl_get`). MAIN free went 138 -> 706 bytes (normal), 106 -> 674
+  (`DUME_BENCH`), 51 -> 557 (`DUME_BENCH DUME_PROF`). (The 410 in the
+  table above was out of date: other changes had used it.)
+- **Chaingun and backpack** (VICE, E1M3). Weapon 3 (key `4`): bullets,
+  a shot every 8 frames (7.5 a second), and because a shot starts only on
+  a drawn frame each shot is a burst of 1 + dt / 8 bullets (3 at most),
+  damage 8-15 each, summed (`wburst`). Freedoom's `CHGG`/`CHGF` frames,
+  raised 16 rows (`wraise`: they sit low in Freedoom). The pickup
+  (`MGUN`) gives 20 bullets. Phase 1 has no chaingunner (type 65 is in
+  no level). The backpack (`BPAK`) sets bit 7 of `wowned`, doubles the
+  ammunition maximums (250 at most for bullets: a byte) and gives a clip,
+  4 shells and a rocket. `pick` was rewritten around `pgive` (one count,
+  to its most) and `keymsg`'s name table (keys, weapons, backpack, suit).
+  Seen in VICE: the chaingun taken, fired (ammunition down two a frame at
+  dt 8), the burst falling back to the fist when the bullets ran out;
+  the backpack taken (bullets 60, shells 4, rockets 1, `wowned` $83).
+- **Kinds.** Items 16-21: chaingun, launcher, rocket, box of rockets,
+  backpack, suit; `TK_DECOR` and `TK_CORPSE` moved to 22 and 23.
+- **Weapons row and keys.** `1FIST 2PISTOL 3SHOTGUN 4CHAINGUN 5ROCKET`
+  (`wpn_col`, `wpn_len`). Keys `4` (column 1 bit 3) and `5` (column 2
+  bit 0) are read into `ktest` with the test keys, which moved: `+` $02,
+  `-` $10, `X` $80, `4` $08, `5` $01; `wkey`/`wkey2` map them. Not
+  pressed in VICE (headless VICE cannot hold a matrix key here).
+- **CARRY is 9 bytes now**: magic, health, armour, bullets, shells, keys,
+  weapons, weapon, rockets (`$02A7-$02AF`). The first 8 are as before;
+  `dume_go.s` writes all 9. A program from before reads the first 8.
+- **Tests in VICE**: `TEST_Z` is the zone the place is home in:
+  `dume_map.json`'s `primary[sector]` of the build of that map (the
+  top row of a `DUME_JOYTEST` build shows a digit when it switched).
+  Memory can be read with `-moncommands` and a breakpoint whose
+  `command` does `bsave "file" 0 start end ; del 1`.
+
 ### Controls added in this stretch
 
 F1 detail (automatic, high, low); F3 window (narrow at start, or full);
@@ -237,7 +275,7 @@ keys. The F7 benchmark at start is gone.
 
 ## Known problems and gaps
 
-- Many levels cannot be finished yet. Left out: cyberdemon, spider mastermind; chaingun, rocket launcher, plasma
+- Many levels cannot be finished yet. Left out: cyberdemon, spider mastermind; rocket launcher, plasma
   gun, BFG, chainsaw; crushers, perpetual platforms, the stop specials, the
   donut, and specials whose sector already has a mover with another end
   (reported per level as "not done"). E2M8 and E3M8 have no boss, and

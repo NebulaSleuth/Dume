@@ -17,6 +17,7 @@ game_init:
         lda #0
         sta armour
         sta shells
+        sta rockets
         sta pkeys
         sta gstate
         sta msgt
@@ -62,9 +63,9 @@ game_init:
         lda #1
         sta weapon
         lda carry_buf                   ; brought from the level before: health, armour,
-        cmp #CARRY_MAGIC                ; ammunition, weapons (not the key)
+        cmp #CARRY_MAGIC                ; ammunition, weapons (not the key), rockets
         bne :++
-        ldx #6
+        ldx #7
 :       lda carry_buf + 1,x
         sta health,x
         dex
@@ -110,7 +111,7 @@ msg_hint: .byte 0
 msg_hint: .byte "SPACE OPENS DOORS AND WORKS SWITCHES", 0
 .endif
 hud_val: .byte " HEALTH      ARMOUR      AMMO     KEY   "
-hud_wpn: .byte " 1 FIST   2 PISTOL   3 SHOTGUN          "
+hud_wpn: .byte "1FIST 2PISTOL 3SHOTGUN 4CHAINGUN 5ROCKET"   ; (wpn_col, wpn_len)
 
 ; --- the end of the level ---------------------------------------------------------------------
 ; The exit switch: the lists run out, the picture goes, the time comes up;

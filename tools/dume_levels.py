@@ -75,7 +75,7 @@ def level(w, mp, stats):
     if not exits:
         out.append("no exit line: the level ends when its boss dies (not done)")
     for label, table in (("weapons", WEAPONS), ("their ammunition", AMMO), ("power-ups", POWER)):
-        got = names([t for t in kinds if t in table], table)
+        got = names([t for t in kinds if t in table and t not in C.ITEMS], table)
         if got:
             out.append(f"{label} left out: " + ", ".join(got))
     if unknown:

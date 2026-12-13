@@ -92,11 +92,13 @@ keys:   lda kdown
         bne @f5
 :       lda #0
 @f5:    sta kf5
-        lda #$FD                        ; column 1: 3
+        lda #$FD                        ; column 1: 3, and 4 (bit 3, for ktest)
         sta $DC00
         lda $DC01
+        eor #$FF
+        sta t2
         lsr
-        bcs :+
+        bcc :+
         lda kdown
         ora #K_3
         sta kdown
@@ -116,17 +118,22 @@ keys:   lda kdown
         lda kdown
         ora #K_RIGHT
         sta kdown
-:       lda t0                          ; the test keys: + and - (column 5), X (column 2)
-        and #$09
+:       lda t0                          ; ktest: the test keys + $02 and - $10 (column 5), X $80
+        and #$09                        ; (column 2); and 4 $08 (column 1), 5 $01 (column 2)
+        asl
+        sta t1
+        lda t2
+        and #$08
+        ora t1
         sta t1
         lda #$FB
         sta $DC00
         lda $DC01
-        bmi :+
-        lda t1
-        ora #$80
+        eor #$FF
+        and #$81
+        ora t1
         sta t1
-:       lda ktest
+        lda ktest
         eor #$FF
         and t1
         sta ktedge
@@ -140,9 +147,10 @@ keys:   lda kdown
         sta kedge
         rts
 
-WPN_COL = 1                     ; columns of the weapon names: 1, 10, 21
-wpn_col: .byte 1, 10, 21
-wpn_len: .byte 6, 8, 9
+wpn_col: .byte 0, 6, 14, 23, 33        ; the weapon names' columns and lengths (dume_level.s)
+wpn_len: .byte 5, 7, 8, 9, 7
+wkey:    .byte K_1, K_2, K_3, 0, 0      ; the weapons' keys: in kedge, in ktedge
+wkey2:   .byte 0, 0, 0, $08, $01
 
 ; --- once a frame, after the move ------------------------------------------------------
 game_tick:
@@ -179,23 +187,17 @@ game_tick:
         lda #0
         sta gt_sec
         inc gt_min
-:       ; weapons by number
-        lda kedge
-        and #K_1
-        beq :+
-        ldx #0
-        jsr wpn_pick
-:       lda kedge
-        and #K_2
-        beq :+
-        ldx #1
-        jsr wpn_pick
-:       lda kedge
-        and #K_3
-        beq :+
-        ldx #2
-        jsr wpn_pick
-:       ; lines walked over: the step from (opx, opy) to here
+:       ldx #4                          ; weapons by number (1-3 in kedge, 4 and 5 in ktedge)
+@wk:    lda kedge
+        and wkey,x
+        bne @wp
+        lda ktedge
+        and wkey2,x
+        beq @wn
+@wp:    jsr wpn_pick
+@wn:    dex
+        bpl @wk
+        ; lines walked over: the step from (opx, opy) to here
         sec
         lda px
         sbc opx
@@ -284,10 +286,10 @@ detail_tick:
         ldy smsg_hi,x
         jsr message
 :       lda ktedge                      ; + and -: the frame rate automatic detail goes low at
-        and #$09
+        and #$12
         beq @nodl
         ldx dlow
-        and #1
+        and #2
         beq @dminus
         cpx #20                         ; +: high detail down to a lower rate
         bcs @dshow
@@ -424,7 +426,7 @@ dmsg_high: .byte "DETAIL: HIGH", 0
 dmsg_low:  .byte "DETAIL: LOW", 0
 .endif
 
-; Weapon X (0-2), if owned.
+; Weapon X (0-4), if owned.
 wpn_pick:
         lda bits,x
         and wowned
@@ -587,7 +589,8 @@ activate:
         jsr snd_play
 @out:   rts
 
-; The message "YOU HAVE THE" (A = 0) or "YOU NEED THE" (A = kp_need - kp_have) and key X's name.
+; The message "YOU HAVE THE" (A = 0) or "YOU NEED THE" (A = kp_need - kp_have) and name X
+; (kn_at: keys, weapons, power-ups).
 keymsg: stx t2
         tay
         ldx #0
@@ -623,14 +626,20 @@ kp_need:
 kn_blue:
 kn_yellow:
 kn_red:  .byte 0
-kn_at:   .byte 0, 0, 0
+kn_at:   .res 8, 0
 .else
 kp_have: .byte "YOU HAVE THE ", 0
 kp_need: .byte "YOU NEED THE ", 0
-kn_at:   .byte 0, kn_yellow - kn_blue, kn_red - kn_blue
-kn_blue:   .byte "BLUE KEY", 0
+kn_at:   .byte 0, kn_yellow - kn_blue, kn_red - kn_blue, kn_shot - kn_blue, kn_chain - kn_blue
+         .byte kn_rl - kn_blue, kn_pack - kn_blue, kn_suit - kn_blue
+kn_blue:   .byte "BLUE KEY", 0          ; keys 0-2, weapons 2-4 at 3-5, the backpack, the suit
 kn_yellow: .byte "YELLOW KEY", 0
 kn_red:    .byte "RED KEY", 0
+kn_shot:   .byte "SHOTGUN", 0
+kn_chain:  .byte "CHAINGUN", 0
+kn_rl:     .byte "ROCKET LAUNCHER", 0
+kn_pack:   .byte "BACKPACK", 0
+kn_suit:   .byte "RADIATION SUIT", 0
 .endif
 kbits:   .byte $20, $40, $80
 kch:     .byte $02, $19, $12             ; B, Y, R
@@ -1059,11 +1068,9 @@ hud:    lda health
         sta HUD_VAL + 31
         sta HUD_VAL + 32
         beq @keys
-:       lda bullets
-        cpy #1
-        beq :+
-        lda shells
-:       ldx #30
+:       ldx wammo,y
+        lda pstat,x
+        ldx #30
         jsr put3
 @keys:  ldx #2                          ; the keys: B, Y, R in their colours
 @kl:    lda kbits,x
@@ -1080,7 +1087,7 @@ hud:    lda health
         dex
         bpl @kl
         ; the weapons: in hand yellow, owned white, the others dark
-        ldx #2
+        ldx #4
 @w:     lda #11
         sta t0
         lda bits,x
@@ -1133,14 +1140,15 @@ kdown:    .res 1
 kprev:    .res 1
 kedge:    .res 1
 gstate:   .res 1                ; 1: the level is done
-pstat:                          ; the counts pickups add to: health, armour, bullets, shells
+pstat:                          ; the counts pickups add to: health, armour, bullets, shells, rockets (+7)
 health:   .res 1
 armour:   .res 1
 bullets:  .res 1
 shells:   .res 1
 pkeys:    .res 1                ; the keys held: blue $20, yellow $40, red $80
-wowned:   .res 1                ; bit 0 fist, 1 pistol, 2 shotgun
+wowned:   .res 1                ; bit 0 fist, 1 pistol, 2 shotgun, 3 chaingun, 4 launcher; 7 the backpack
 weapon:   .res 1
+rockets:  .res 1                ; (carried with the 7 before it: CARRY + 8)
 msgt:     .res 1
 detail:   .res 1                ; 0 automatic, 1 high, 2 low
 kf3:      .res 1                ; F3: bit 0 held, bit 1 newly pressed

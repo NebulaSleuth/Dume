@@ -50,7 +50,7 @@ ld_sig        = 0
 
 .code
 start:  cld
-        ldx #7                          ; a full kit, as if brought from the level before
+        ldx #8                          ; a full kit, as if brought from the level before
 :       lda kit,x
         sta CARRY,x
         dex
@@ -270,8 +270,9 @@ m_fail:  .byte 13, "THAT LEVEL'S IMAGE DID NOT LOAD.", 13, 0
 m_bad:   .byte 13, "THAT IS NOT A DUME LEVEL'S IMAGE.", 13, 0
 m_nouci: .byte 13, "NO COMMAND INTERFACE: THE LEVEL", 13, "IN THE REU.", 13, 0
 kit:     .byte $A5                      ; CARRY_MAGIC, then dume_game.s's pstat:
-         .byte 200, 200, 200, 50        ;   health, armour, bullets, shells (the most pickups give)
-         .byte 0, 7, 2                  ;   no keys; fist, pistol, shotgun; the shotgun in hand
+         .byte 200, 200, 250, 100       ;   health, armour, bullets, shells (the most, with the backpack)
+         .byte 0, $9F, 2                ;   no keys; every weapon and the backpack; the shotgun in hand
+         .byte 100                      ;   rockets
 c_cd:    .byte $01, $11                 ; DOS1, CHANGE_DIR
 
 .data
