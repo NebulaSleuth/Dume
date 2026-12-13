@@ -3786,25 +3786,9 @@ column:
         sbc fars + 1
         bcs @near
         inc far
-        bne @rows
-@near:  ; S (16 bits), its log
-        lda Sacc + 2
-        sta lv
-        lda Sacc + 3
-        sta lv + 1
-        ora lv
-        bne :+
-        lda #1
-        sta lv
-:       lda #0
-        sta lv + 2
-        sta lv + 3
-        jsr lg
-        lda lr
-        sta lgS
-        lda lr + 1
-        sta lgS + 1
-@rows:  ldx cc
+@near:  lda #0                          ; the texture step and column are worked out when the
+        sta texok                       ; column's first piece is drawn (col_tex): most have none
+        ldx cc
         lda ccbuf,x
         sta ccB
         lda fcbuf,x
@@ -3887,65 +3871,7 @@ column:
         PS 7
         jsr fill
         PE 7
-@noff:  ; the texture step, column and shade
-        lda far
-        beq :+
-        jmp @shd
-:       sec                             ; istep = 2^20 / S: texels a row, 8.8
-        lda #<(20 * 1024)
-        sbc lgS
-        sta ex
-        lda #>(20 * 1024)
-        sbc lgS + 1
-        sta ex + 1
-        jsr exp
-        lda er + 2
-        ora er + 3
-        beq :+
-        lda #$FF
-        sta er
-        sta er + 1
-:       lda er
-        sta istep
-        lda er + 1
-        sta istep + 1
-        ; u = US * 16 / S
-        lda USacc + 3
-        bmi @u0
-        sta lv + 2
-        lda USacc + 2
-        sta lv + 1
-        lda USacc + 1
-        sta lv
-        ora lv + 1
-        ora lv + 2
-        beq @u0
-        lda #0
-        sta lv + 3
-        jsr lg
-        clc
-        lda lr
-        adc #<4096
-        sta ex
-        lda lr + 1
-        adc #>4096
-        sta ex + 1
-        sec
-        lda ex
-        sbc lgS
-        sta ex
-        lda ex + 1
-        sbc lgS + 1
-        sta ex + 1
-        jsr exp
-        lda er
-        sta ucol
-        lda er + 1
-        sta ucol + 1
-        jmp @shd
-@u0:    lda #0
-        sta ucol
-        sta ucol + 1
+@noff:
 @shd:   lda Sacc + 3                    ; shade: lighttab[light][min(63, S >> 8)]
         cmp #64
         bcc :+
@@ -4059,6 +3985,83 @@ mark_solid:
         inc solid,x
         inc nsolid
 :       rts
+
+; This column's texture step (istep), texture column (ucol) and the log of
+; its scale, once a column, and only for a column that has a piece to draw.
+col_tex:
+        inc texok
+        lda Sacc + 2                    ; S (16 bits), its log
+        sta lv
+        lda Sacc + 3
+        sta lv + 1
+        ora lv
+        bne :+
+        lda #1
+        sta lv
+:       lda #0
+        sta lv + 2
+        sta lv + 3
+        jsr lg
+        lda lr
+        sta lgS
+        lda lr + 1
+        sta lgS + 1
+        sec                             ; istep = 2^20 / S: texels a row, 8.8
+        lda #<(20 * 1024)
+        sbc lgS
+        sta ex
+        lda #>(20 * 1024)
+        sbc lgS + 1
+        sta ex + 1
+        jsr exp
+        lda er + 2
+        ora er + 3
+        beq :+
+        lda #$FF
+        sta er
+        sta er + 1
+:       lda er
+        sta istep
+        lda er + 1
+        sta istep + 1
+        ; u = US * 16 / S
+        lda USacc + 3
+        bmi @u0
+        sta lv + 2
+        lda USacc + 2
+        sta lv + 1
+        lda USacc + 1
+        sta lv
+        ora lv + 1
+        ora lv + 2
+        beq @u0
+        lda #0
+        sta lv + 3
+        jsr lg
+        clc
+        lda lr
+        adc #<4096
+        sta ex
+        lda lr + 1
+        adc #>4096
+        sta ex + 1
+        sec
+        lda ex
+        sbc lgS
+        sta ex
+        lda ex + 1
+        sbc lgS + 1
+        sta ex + 1
+        jsr exp
+        lda er
+        sta ucol
+        lda er + 1
+        sta ucol + 1
+        rts
+@u0:    lda #0
+        sta ucol
+        sta ucol + 1
+        rts
 
 ; Row of height X (0 top, 2 bottom, 4 high, 6 low) at this column's scale,
 ; 8.8, into t2:t1 (t2 sign); then the row biased by one and held to 0-202.
@@ -4418,7 +4421,10 @@ piece:  PCOUNT 4
         bcc :+
         jsr flush
 :       stx pk
-        dec py1                         ; actual rows
+        lda texok
+        bne :+
+        jsr col_tex
+:       dec py1                         ; actual rows
         dec py2
         ; t0 = (tm * 256 + (y1 - centre) * istep) >> 8, held to 0 .. collen - 1
         lda py1
@@ -6312,6 +6318,7 @@ farflat:  .res 1                ; 1: far walls are drawn flat
 fars:     .res 2                ; under this scale
 sprfull:  .res 1                ; 1: monsters in every column in low detail too (X)
 far:      .res 1                ; this column is a far wall's
+texok:    .res 1                ; this column's texture step and column are worked out
 wx0:      .res 1                ; the window's first column and its width
 wxw:      .res 1
 lowd:     .res 1                ; 1: this frame is in low detail
