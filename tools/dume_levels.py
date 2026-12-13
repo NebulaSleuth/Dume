@@ -70,9 +70,9 @@ def level(w, mp, stats):
     mons = [f"{MONSTERS[t]} ({kinds[t]})" for t in MONSTERS if kinds[t] and t not in C.MONSTERS]
     if mons:
         out.append("monsters left out: " + ", ".join(mons))
-    if any(s.tag == 666 for s in m.sectors) and not kinds[3003]:
+    if any(s.tag == 666 for s in m.sectors) and C.BOSSES.get(mp, (0, ""))[1] != "lower":
         out.append("a boss's death lowers the sectors tagged 666: not done, they stay up")
-    if not exits:
+    if not exits and C.BOSSES.get(mp, (0, ""))[1] != "exit":
         out.append("no exit line: the level ends when its boss dies (not done)")
     for label, table in (("weapons", WEAPONS), ("their ammunition", AMMO), ("power-ups", POWER)):
         got = names([t for t in kinds if t in table and t not in C.ITEMS], table)

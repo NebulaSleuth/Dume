@@ -69,7 +69,7 @@ Known limits:
 
 ## The levels
 
-Regenerated 2026-12-13 (chaingun, backpack, damaging floors, radiation suit, rocket launcher) from a build of every level (all 36 assemble and
+Regenerated 2026-12-13 (chaingun, backpack, damaging floors, radiation suit, rocket launcher, the bosses) from a build of every level (all 36 assemble and
 link; again after the zone fix, the barons, and the cacodemon and lost
 soul) by
 `tools/dume_levels.py`: build each map, keep its `build/dume_map.json`
@@ -98,16 +98,16 @@ RAM image parts: the two rooms and the game's tables.)
 | E2M5 | built | 5 (254) | 227 | 50/70 | 8 | 34/46 | 56/86 | 173/320 | 10239 + 4587 + 3267 | 13.3 |
 | E2M6 | built | 8 (254) | 191 | 68/85 | 6 | 31/56 | 47/98 | 173/327 | 10212 + 4530 + 3186 | 13.7 |
 | E2M7 | built | 8 (254) | 254 | 51/93 | 6 | 26/64 | 39/99 | 176/401 | 10197 + 4760 + 3074 | 13.6 |
-| E2M8 | built | 1 (254) | 54 | 32/34 | 8 | 7/7 | 14/14 | 36/36 | 10213 + 2887 + 871 | 4.8 |
+| E2M8 | built | 1 (254) | 54 | 32/34 | 8 | 7/7 | 14/14 | 38/38 | 10213 + 2887 + 897 | 6.7 |
 | E2M9 | built | 23 (254) | 254 | 90/134 | 3 | 36/63 | 58/115 | 177/411 | 10184 + 5163 + 3347 | 13.7 |
 | E3M1 | built | 1 (254) | 111 | 25/25 | 8 | 3/3 | 8/8 | 104/104 | 10240 + 3438 + 1667 | 6.6 |
 | E3M2 | built | 1 (254) | 139 | 33/37 | 8 | 22/22 | 39/39 | 152/152 | 10209 + 3590 + 2734 | 11.2 |
 | E3M3 | built | 5 (254) | 252 | 72/118 | 5 | 28/74 | 88/204 | 147/445 | 10240 + 4985 + 3225 | 14.8 |
-| E3M4 | built | 8 (254) | 160 | 33/60 | 7 | 23/42 | 80/135 | 165/339 | 10240 + 3948 + 3344 | 13.4 |
-| E3M5 | built | 3 (254) | 247 | 84/113 | 5 | 17/27 | 34/61 | 182/301 | 10239 + 5138 + 3057 | 14.8 |
+| E3M4 | built | 8 (254) | 160 | 33/60 | 7 | 23/42 | 80/135 | 165/340 | 10240 + 3948 + 3344 | 15.1 |
+| E3M5 | built | 3 (254) | 247 | 84/113 | 4 | 17/27 | 34/61 | 183/302 | 10239 + 5053 + 3070 | 12.9 |
 | E3M6 | built | 1 (254) | 183 | 57/61 | 8 | 20/20 | 54/54 | 161/161 | 10193 + 4414 + 3011 | 13.1 |
-| E3M7 | built | 4 (254) | 168 | 37/57 | 5 | 50/68 | 77/145 | 140/285 | 10240 + 4008 + 3238 | 14.1 |
-| E3M8 | built | 1 (254) | 33 | 27/28 | 8 | 9/9 | 11/11 | 66/66 | 10240 + 2852 + 1245 | 8.4 |
+| E3M7 | built | 4 (254) | 168 | 37/57 | 4 | 50/68 | 77/145 | 140/286 | 10240 + 3970 + 3238 | 12.4 |
+| E3M8 | built | 1 (254) | 33 | 27/28 | 8 | 9/9 | 11/11 | 67/67 | 10240 + 2852 + 1258 | 13.1 |
 | E3M9 | built | 5 (254) | 252 | 82/103 | 5 | 15/26 | 32/58 | 207/400 | 10227 + 5158 + 3354 | 13.8 |
 | E4M1 | built | 3 (254) | 222 | 69/84 | 8 | 36/46 | 59/99 | 182/253 | 10240 + 5370 + 3422 | 14.7 |
 | E4M2 | built | 10 (254) | 229 | 71/115 | 4 | 36/85 | 69/218 | 175/659 | 10233 + 4720 + 3443 | 12.6 |
@@ -116,7 +116,7 @@ RAM image parts: the two rooms and the game's tables.)
 | E4M5 | built | 6 (254) | 215 | 61/75 | 7 | 26/35 | 45/61 | 191/392 | 10225 + 4652 + 3329 | 13.7 |
 | E4M6 | built | 8 (254) | 197 | 59/94 | 5 | 15/37 | 31/72 | 207/536 | 10227 + 4350 + 3338 | 13.1 |
 | E4M7 | built | 35 (254) | 225 | 57/111 | 3 | 43/110 | 53/192 | 201/935 | 10240 + 4668 + 3448 | 13.7 |
-| E4M8 | built | 42 (192) | 189 | 51/81 | 6 | 39/60 | 57/112 | 237/313 | 10231 + 4206 + 3455 | 14.1 |
+| E4M8 | built | 22 (176) | 176 | 50/81 | 5 | 39/60 | 48/112 | 210/318 | 10240 + 4280 + 3456 | 15.1 |
 | E4M9 | built | 47 (254) | 154 | 69/122 | 3 | 21/71 | 62/157 | 207/740 | 10240 + 4268 + 3453 | 12.4 |
 
 - E1M1: weapons left out: chainsaw; their ammunition left out: cell; power-ups left out: berserk.
@@ -135,16 +135,16 @@ RAM image parts: the two rooms and the game's tables.)
 - E2M5: weapons left out: plasma gun, chainsaw; their ammunition left out: cell; power-ups left out: light amplification; line specials not done: 53 (W1 perpetual platform), 141 (W1 silent crusher); specials skipped, their sector has a mover with another end: 123 (SR fast lift); the secret exit leads to the next level, not the secret one.
 - E2M6: weapons left out: plasma gun, chainsaw; their ammunition left out: cell, cell pack; power-ups left out: berserk, computer map.
 - E2M7: weapons left out: chainsaw; power-ups left out: berserk, computer map; specials skipped, their sector has a mover with another end: 36 (W1 floor down to highest + 8, fast).
-- E2M8: monsters left out: cyberdemon (2); no exit line: the level ends when its boss dies (not done); weapons left out: plasma gun; their ammunition left out: cell.
+- E2M8: weapons left out: plasma gun; their ammunition left out: cell.
 - E2M9: sector 712 sees too much: cut by position into 7 parts; weapons left out: plasma gun, chainsaw; their ammunition left out: cell, cell pack; power-ups left out: berserk; line specials not done: 6 (W1 fast crusher); specials skipped, their sector has a mover with another end: 18 (S1 floor up to next).
 - E3M1: power-ups left out: berserk.
 - E3M2: power-ups left out: computer map.
 - E3M3: weapons left out: chainsaw; their ammunition left out: cell pack; power-ups left out: berserk, invisibility; line specials not done: 25 (W1 crusher), 53 (W1 perpetual platform); specials skipped, their sector has a mover with another end: 18 (S1 floor up to next), 33 (D1 red door, stays open).
-- E3M4: monsters left out: cyberdemon (1); weapons left out: plasma gun, BFG; their ammunition left out: cell, cell pack; power-ups left out: berserk, computer map.
-- E3M5: monsters left out: cyberdemon (1); weapons left out: plasma gun, BFG, chainsaw; their ammunition left out: cell, cell pack; power-ups left out: berserk.
+- E3M4: weapons left out: plasma gun, BFG; their ammunition left out: cell, cell pack; power-ups left out: berserk, computer map.
+- E3M5: weapons left out: plasma gun, BFG, chainsaw; their ammunition left out: cell, cell pack; power-ups left out: berserk.
 - E3M6: weapons left out: chainsaw; power-ups left out: berserk; line specials not done: 6 (W1 fast crusher); specials skipped, their sector has a mover with another end: 18 (S1 floor up to next), 22 (W1 floor up to next, change texture), 127 (S1 fast stairs 16); the secret exit leads to the next level, not the secret one.
-- E3M7: monsters left out: cyberdemon (1); weapons left out: plasma gun, BFG, chainsaw; their ammunition left out: cell, cell pack; power-ups left out: berserk, invisibility, computer map; specials skipped, their sector has a mover with another end: 123 (SR fast lift), 130 (W1 floor up to next, fast).
-- E3M8: monsters left out: spider mastermind (1); no exit line: the level ends when its boss dies (not done); weapons left out: plasma gun; their ammunition left out: cell.
+- E3M7: weapons left out: plasma gun, BFG, chainsaw; their ammunition left out: cell, cell pack; power-ups left out: berserk, invisibility, computer map; specials skipped, their sector has a mover with another end: 123 (SR fast lift), 130 (W1 floor up to next, fast).
+- E3M8: weapons left out: plasma gun; their ammunition left out: cell.
 - E3M9: nothing left out.
 - E4M1: weapons left out: chainsaw; power-ups left out: berserk.
 - E4M2: weapons left out: chainsaw; their ammunition left out: cell; power-ups left out: berserk, invisibility; line specials not done: 56 (W1 floor up to ceiling - 8, crushing); specials skipped, their sector has a mover with another end: 5 (W1 floor up to lowest ceiling), 18 (S1 floor up to next), 20 (S1 floor up to next, change texture), 62 (SR lift), 68 (SR floor up to next, change texture), 69 (SR floor up to next), 130 (W1 floor up to next, fast); 324 monsters: the end screen counts them in a byte, as 255 at most; the secret exit leads to the next level, not the secret one.
@@ -153,7 +153,7 @@ RAM image parts: the two rooms and the game's tables.)
 - E4M5: weapons left out: plasma gun, chainsaw; their ammunition left out: cell; power-ups left out: berserk; line specials not done: 6 (W1 fast crusher), 16 (W1 door close, opens after 30 s); specials skipped, their sector has a mover with another end: 20 (S1 floor up to next, change texture).
 - E4M6: weapons left out: plasma gun, chainsaw; their ammunition left out: cell; power-ups left out: berserk, invisibility; line specials not done: 56 (W1 floor up to ceiling - 8, crushing); specials skipped, their sector has a mover with another end: 62 (SR lift).
 - E4M7: sector 728 sees too many things: a zone of its own, with room for 183 of its 180 (the rest wait); sector 936 sees too many things: a zone of its own, with room for 183 of its 201 (the rest wait); weapons left out: plasma gun, chainsaw; their ammunition left out: cell; power-ups left out: berserk, invisibility; line specials not done: 56 (W1 floor up to ceiling - 8, crushing); specials skipped, their sector has a mover with another end: 38 (W1 floor down to lowest), 119 (W1 floor up to next); 448 monsters: the end screen counts them in a byte, as 255 at most.
-- E4M8: sector 154 sees too much: cut by position into 6 parts; sector 29 sees too many things: a zone of its own, with room for 184 of its 201 (the rest wait); sector 38 sees too many things: a zone of its own, with room for 184 of its 205 (the rest wait); sector 154 sees too many things: a zone of its own, with room for 184 of its 232 (the rest wait); sector 154 sees too many things: a zone of its own, with room for 184 of its 233 (the rest wait); sector 154 sees too many things: a zone of its own, with room for 184 of its 237 (the rest wait); sector 154 sees too many things: a zone of its own, with room for 184 of its 236 (the rest wait); sector 154 sees too many things: a zone of its own, with room for 184 of its 198 (the rest wait); sector 154 sees too many things: a zone of its own, with room for 184 of its 209 (the rest wait); monsters left out: cyberdemon (4), spider mastermind (1); weapons left out: plasma gun, BFG; their ammunition left out: cell; power-ups left out: invulnerability, berserk, computer map; line specials not done: 6 (W1 fast crusher).
+- E4M8: sector 154 sees too much: cut by position into 31 parts; sector 29 sees too many things: a zone of its own, with room for 191 of its 206 (the rest wait); sector 38 sees too many things: a zone of its own, with room for 191 of its 210 (the rest wait); sector 154 sees too many things: a zone of its own, with room for 191 of its 200 (the rest wait); sectors that see more than 176, or too many things, and are home nowhere: [154]; weapons left out: plasma gun, BFG; their ammunition left out: cell; power-ups left out: invulnerability, berserk, computer map; line specials not done: 6 (W1 fast crusher).
 - E4M9: sector 61 sees too many things: a zone of its own, with room for 186 of its 182 (the rest wait); sector 90 sees too many things: a zone of its own, with room for 186 of its 207 (the rest wait); sector 91 sees too many things: a zone of its own, with room for 186 of its 180 (the rest wait); sector 140 sees too many things: a zone of its own, with room for 186 of its 185 (the rest wait); sector 152 sees too many things: a zone of its own, with room for 186 of its 182 (the rest wait); sector 289 sees too many things: a zone of its own, with room for 186 of its 188 (the rest wait); sector 531 sees too many things: a zone of its own, with room for 186 of its 183 (the rest wait); sector 536 sees too many things: a zone of its own, with room for 186 of its 190 (the rest wait); sector 537 sees too many things: a zone of its own, with room for 186 of its 185 (the rest wait); sector 541 sees too many things: a zone of its own, with room for 186 of its 177 (the rest wait); weapons left out: chainsaw; their ammunition left out: cell; power-ups left out: invulnerability, berserk, invisibility; line specials not done: 25 (W1 crusher), 56 (W1 floor up to ceiling - 8, crushing); specials skipped, their sector has a mover with another end: 3 (W1 door close); 359 monsters: the end screen counts them in a byte, as 255 at most.
 
 Since the table before (`c580430`): keys of every colour, key doors,
@@ -164,10 +164,12 @@ to 20, E4M9 from 11 to 24) and some levels lost a shade.
 What stops a level being played to its end, over all of them:
 
 - **Monsters**: barons, cacodemons and lost souls are in (2026-12-12):
-  E1M8's 666 block lowers when the last of its three barons dies. Left
-  out: the cyberdemon (E3M4, E3M5, E3M7, E4M8) and the spider mastermind
-  (E3M8, E4M8). E2M8 and E3M8 have no exit line: they end when the boss
-  dies, and there is no boss.
+  E1M8's 666 block lowers when the last of its three barons dies. The
+  cyberdemon and the spider mastermind are in (2026-12-13): E2M8 ends
+  when its two cyberdemons are dead, E3M8 when its spider is, and E4M8's
+  666 floor lowers at its spider's death (not played). Their frames cost
+  shades: E3M5 and E3M7 have 4 now, E3M4 7, E4M8 5 (15.8 of the 15.8 MB
+  the data may use).
 - **Sprite frames**: a level holds only its own monsters' frames; the
   monsters' are numbered in 16 bits, the rest below 256. The most is 339.
 - **Sectors home in no zone**: none. E3M7, E4M7, E4M8 and E4M9 each had

@@ -346,6 +346,11 @@ CEILING_ENDS = ("open", "shut", "ceilhigh")
 MV_FLOOR = 1                     # mover kind: the floor moves (else the ceiling)
 
 
+# the levels whose boss's death does something: (its thing type, what): the floors tagged 666 go
+# down to the lowest around, or the level ends (those have no exit line)
+BOSSES = {"E1M8": (3003, "lower"), "E2M8": (16, "exit"), "E3M8": (7, "exit"), "E4M8": (7, "lower")}
+
+
 def specials(m):
     """The map's line specials as movers (a sector whose floor or ceiling
     travels between its height in the WAD and `act'), game lines (a line,
@@ -446,10 +451,10 @@ def specials(m):
                 skipped.add(ld.special)
             else:
                 lines.append(dict(rec, mover=t))
-    # a level with barons and sectors tagged 666: the floors go down to the lowest around when
-    # the last baron dies (dume_ai.s boss_go): S1 lines first in every zone's list, at no place
+    # a level whose boss's death lowers the floors tagged 666 (BOSSES): they go down to the lowest
+    # around when the last one dies (dume_ai.s boss_go): S1 lines first in every zone's list, at no place
     boss = []
-    if any(t.type == 3003 for t in m.things if t.flags & 2 and not t.flags & 16):
+    if BOSSES.get(m.name, (0, ""))[1] == "lower":
         for si, sec in enumerate(m.sectors):
             if sec.tag != 666:
                 continue
@@ -469,7 +474,8 @@ def specials(m):
 TK = dict(NONE=0, BONUS_H=1, BONUS_A=2, STIM=3, MEDI=4, CLIP=5, AMMO=6, SHELLS=7, SBOX=8, SHOTGUN=9,
           ARMOUR1=10, ARMOUR2=11, BLUEKEY=12, SOUL=13, YELKEY=14, REDKEY=15, CHAINGUN=16, LAUNCHER=17,
           ROCKET=18, RBOX=19, BACKPACK=20, SUIT=21, DECOR=22, CORPSE=23, BALL=24, PUFF=25,
-          TROOPER=32, SERGEANT=33, IMP=34, CACO=35, BARON=36, DEMON=37, SPECTRE=38, LOST=39)
+          TROOPER=32, SERGEANT=33, SPIDER=34, IMP=35, CACO=36, BARON=37, CYBER=38, DEMON=39, SPECTRE=40,
+          LOST=41)   # (shooters below IMP; IMP to DEMON throw; from DEMON they bite)
 # map thing type -> (kind, sprite lump)
 ITEMS = {2014: ("BONUS_H", "BON1A0"), 2015: ("BONUS_A", "BON2A0"), 2011: ("STIM", "STIMA0"),
          2012: ("MEDI", "MEDIA0"), 2007: ("CLIP", "CLIPA0"), 2048: ("AMMO", "AMMOA0"),
@@ -488,13 +494,16 @@ MONSTERS = {3004: ("TROOPER", "POSS", 20), 9: ("SERGEANT", "SPOS", 30), 3001: ("
             3002: ("DEMON", "SARG", 150), 58: ("SPECTRE", "SARG", 150),
             3003: ("BARON", "BOSS", 125),   # (a baron's 1000 in eighths: what it takes is divided by 8)
             3005: ("CACO", "HEAD", 100),    # (a cacodemon's 400 in quarters)
-            3006: ("LOST", "SKUL", 100)}
+            3006: ("LOST", "SKUL", 100),
+            16: ("CYBER", "CYBR", 125),     # (4000 in 32nds)
+            7: ("SPIDER", "SPID", 94)}      # (3000 in 32nds)
 MFRAMES = {"POSS": ("ABCD", "EFE", "G", "HIJKL"), "SPOS": ("ABCD", "EFE", "G", "HIJKL"),
            "TROO": ("ABCD", "EFG", "H", "IJKLM"), "SARG": ("ABCD", "EFG", "H", "IJKMN"),
            "BOSS": ("ABCD", "EFG", "H", "IJKMO"), "HEAD": ("AAAA", "BCD", "E", "GHIJL"),
-           "SKUL": ("ABAB", "CDC", "E", "FGHIK")}
+           "SKUL": ("ABAB", "CDC", "E", "FGHIK"), "CYBR": ("ABCD", "EFE", "G", "HJLNP"),
+           "SPID": ("ABCD", "GHG", "I", "KLNPS")}
 FULLBRIGHT = {"SKUL"}            # drawn unshaded, as Freedoom has them
-MONSTER_ORDER = ("POSS", "SPOS", "TROO", "HEAD", "BOSS", "SARG", "SKUL")   # the engine's mon_fr (TK order)
+MONSTER_ORDER = ("POSS", "SPOS", "SPID", "TROO", "HEAD", "BOSS", "CYBR", "SARG", "SKUL")   # the engine's mon_fr (TK order)
 M_WALK, M_ATTACK, M_PAIN, M_DEATH, M_FRAMES = 0, 32, 35, 36, 41    # a monster's frames, from its first
 # other sprites the game draws: (symbol, lump, shaded)
 EXTRA = [("BALL", "BAL1A0", 0), ("BALL2", "BAL1B0", 0), ("BALLX", "BAL1C0", 0), ("BALLX2", "BAL1D0", 0),
@@ -559,13 +568,18 @@ class Sprites:
         W, H, left, top = struct.unpack_from("<HHhh", d, 0)
         _, _, cols = self.w.picture(self.lumps[lump])
         w2, h2 = W, H
-        assert w2 < 256 and h2 < 256, lump
+        assert h2 < 256, lump
         base = []
         for x in range(w2):
             col = [None] * h2
             for row, v in cols[x]:
                 col[row] = v
             base.append(col)
+        if w2 > 255:                                # (the spider's frames: 256 wide, mostly empty)
+            used = [x for x in range(w2) if any(v is not None for v in base[x])]
+            base = base[used[0]:used[-1] + 1]
+            left -= used[0]
+            W = w2 = len(base)
         off = len(self.data)
         for lev in (self.levels if shaded else [0]):
             cm = self.cmaps[lev]
@@ -577,6 +591,7 @@ class Sprites:
                         v = cm[v]
                         self.data.append(self.swap if v == self.trans else v)
         clamp = lambda v: max(-128, min(127, v))    # noqa: E731
+        assert w2 < 256, lump
         return off, w2, h2, clamp(left // 2), clamp(top // 2), W
 
     def records(self, base):
@@ -1380,8 +1395,10 @@ def convert(wadpath, mapname, budget):
                  (z0["gx"], RAM_GAME, len(zinfo[zstart]["game"]))]
     nmons = sum(1 for t in thinglist if t["kind"] >= TK["TROOPER"])
     nboss = sum(1 for g in glines if g.get("boss"))
+    boss_tk = TK[MONSTERS[BOSSES[mapname][0]][0]] if mapname in BOSSES else 0
     consts = dict(SPRTAB_X=sprtab_x, MAP_NTHINGS=nth, MAP_MAXTH=nth + SPARE_THINGS, MAP_NMONS=min(255, nmons),
-                  BOSS_LINES=nboss, BOSS_N=sum(1 for t in thinglist if t["kind"] == TK["BARON"]) if nboss else 0,
+                  BOSS_LINES=nboss, BOSS_N=sum(1 for t in thinglist if t["kind"] == boss_tk),
+                  BOSS_TK=boss_tk, BOSS_EXIT=int(BOSSES.get(mapname, (0, ""))[1] == "exit"),
                   M_WALK=M_WALK, M_ATTACK=M_ATTACK, M_PAIN=M_PAIN, M_DEATH=M_DEATH)
     consts.update({"TK_" + k: v for k, v in TK.items()})
     consts.update({"FR_" + k: (v[0] if isinstance(v, list) else v) for k, v in frames.items()})

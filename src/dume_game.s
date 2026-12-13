@@ -244,7 +244,7 @@ game_tick:
         jsr lines_hit
 @mv:
 .ifndef DUME_PROF
-        lda bossn                       ; the last baron is dead: once, the boss lines
+        lda bossn                       ; the last boss is dead: once, boss_go
         bne :+
         dec bossn
         jsr boss_go
@@ -356,10 +356,15 @@ lines_hit:
         bpl @l
         rts
 
-; The boss lines (the first BOSS_LINES of every zone, at no place) do what
-; they do: the floors tagged 666 go down.
+; The last boss is dead: the level ends (E2M8, E3M8), or the boss lines (the
+; first BOSS_LINES of every zone, at no place) do what they do: the floors
+; tagged 666 go down.
 .ifndef DUME_PROF
 boss_go:
+.if BOSS_EXIT
+        lda #1
+        sta gstate
+.endif
         ldx #BOSS_LINES
 @l:     dex
         bmi @out

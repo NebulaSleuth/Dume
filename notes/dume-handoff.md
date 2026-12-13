@@ -276,6 +276,37 @@ Verified on the board by the user unless marked.
   (-738, 334) hit the trooper at (-995, 334) and killed it, the burst
   drawn on it, then the corpse; rockets that hit a wall next to the
   viewer took 7 health from it.
+- **Cyberdemon and spider mastermind** (VICE, E2M8 and E3M8). The
+  monster kinds are renumbered so the ranges still say what a monster
+  does: trooper 32, sergeant 33, **spider 34** (shooters: below the
+  imp), imp 35, cacodemon 36, baron 37, **cyberdemon 38** (throwers),
+  demon 39, spectre 40, lost soul 41 (biters); every table by kind
+  (`ssnd`, `dsnd`, `asnd`, `mon_speed`, `mon_fr`/`frh`/`fc`, and the new
+  `mshift` and `mpain`) follows, and `MONSTER_ORDER` in the converter.
+  Health in 32nds (4000 -> 125, 3000 -> 94), the shift by `mshift`
+  (cacodemon 2, baron 3, bosses 5) instead of the cacodemon and baron
+  tests; flinching by `mpain` (spider 40 in 256, baron 50, cyberdemon
+  20). The cyberdemon fires a rocket instead of a claw or fireball (a
+  ball with `th_hp` = `TK_CYBER`: drawn as `MISL` A1, bursts with
+  `boom` on the viewer or a wall; it takes no splash itself). The spider
+  shoots like a sergeant but always hits, 10-25. Frames: `CYBR` ABCD
+  EFE G HJLNP, `SPID` ABCD GHG I KLNPS. Freedoom's spider frames are 256
+  wide canvases; the converter trims empty columns of any frame 256 wide
+  or more (a byte holds the width).
+  **The boss's death** (`BOSSES` in `dume_conv.py`, by map): E1M8's
+  barons and E4M8's spider lower the floors tagged 666 (boss lines, as
+  before); E2M8's two cyberdemons and E3M8's spider end the level
+  (`BOSS_EXIT`: `boss_go` sets `gstate`). `BOSS_TK` is the kind that
+  counts (`bossn`). E4M6 (cyberdemon opens the 666 doors) is not done:
+  Phase 1's E4M6 has no cyberdemon.
+  Seen in VICE (`TEST_KIT`, from where nothing is in the way: the
+  first start points chosen had a pillar between): E2M8's cyberdemons
+  drawn, walking, firing rockets (health 100 -> 68), rockets hitting
+  them; with their health poked to 1 (monitor `>`), two rockets killed
+  them and the level ended (LEVEL COMPLETE, kills 2/2). E3M8's spider
+  drawn, hit by rockets (94 -> 92 after one), hitting the viewer (100 ->
+  69); with its health poked to 1, LEVEL COMPLETE. Not seen: a whole
+  fight at full health, E4M8.
 - **Overlay room** grew from $B00 to $D80 (`OVL_ROOM`, `dume.cfg`,
   `dume_go.s`'s `PRG_END`): its buffers (`SCR`, up to $8CBC now) still end
   below the node cache ($9200), and it still loads below $7600. The F-key

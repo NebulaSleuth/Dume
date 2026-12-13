@@ -257,9 +257,9 @@ spr_thing:
 
 ; the monsters' first frames (trooper, sergeant, imp, cacodemon, baron, demon,
 ; spectre, lost soul) and their corpses'
-mon_fr:  .byte <FR_POSS, <FR_SPOS, <FR_TROO, <FR_HEAD, <FR_BOSS, <FR_SARG, <FR_SARG, <FR_SKUL
-mon_frh: .byte >FR_POSS, >FR_SPOS, >FR_TROO, >FR_HEAD, >FR_BOSS, >FR_SARG, >FR_SARG, >FR_SKUL
-mon_fc:  .byte FR_C_POSS, FR_C_SPOS, FR_C_TROO, FR_C_HEAD, FR_C_BOSS, FR_C_SARG, FR_C_SARG, FR_C_SKUL
+mon_fr:  .byte <FR_POSS, <FR_SPOS, <FR_SPID, <FR_TROO, <FR_HEAD, <FR_BOSS, <FR_CYBR, <FR_SARG, <FR_SARG, <FR_SKUL
+mon_frh: .byte >FR_POSS, >FR_SPOS, >FR_SPID, >FR_TROO, >FR_HEAD, >FR_BOSS, >FR_CYBR, >FR_SARG, >FR_SARG, >FR_SKUL
+mon_fc:  .byte FR_C_POSS, FR_C_SPOS, FR_C_SPID, FR_C_TROO, FR_C_HEAD, FR_C_BOSS, FR_C_CYBR, FR_C_SARG, FR_C_SARG, FR_C_SKUL
 
 ; Frame A's record into sfr; at spr_fetch1, frame t1:A.
 spr_fetch:

@@ -390,21 +390,20 @@ rnd:    lda seed
 ; --- damage -------------------------------------------------------------------------------
 ; Monster Y takes A.
 mon_hurt:
-.ifndef DUME_PROF
-        ldx th_kind,y                   ; a cacodemon's health is in quarters, a baron's in eighths:
-        cpx #TK_CACO                    ; a shotgun blast 15-23 or 8-12
-        bcc :++
-        cpx #TK_DEMON
-        bcs :++
-        lsr
-        lsr
-        cpx #TK_BARON
-        bne :+
-        lsr
-:       adc #1
-:
-.endif
         sta t0
+.ifndef DUME_PROF
+        ldx th_kind,y                   ; health in quarters, eighths or 32nds (mshift): a shotgun blast
+        lda mshift - TK_TROOPER,x       ; does a cacodemon 15-23, a baron 8-12, a boss 2-3
+        beq @whole
+        tax
+        lda t0
+:       lsr
+        dex
+        bne :-
+        adc #1
+        sta t0
+@whole:
+.endif
         lda th_st,y
         and #$7F
         cmp #MO_DYING
@@ -416,10 +415,12 @@ mon_hurt:
         bcc @die
         sta th_hp,y
 .ifndef DUME_PROF
-        cpx #TK_BARON                   ; a baron flinches one time in five
-        bne :+
+        ldx th_kind,y                   ; some flinch only now and then (mpain: in 256; 0 always)
+        lda mpain - TK_TROOPER,x
+        beq :+
+        sta t1
         jsr rnd
-        cmp #50
+        cmp t1
         bcs @out
 :
 .endif
@@ -443,7 +444,7 @@ mon_hurt:
         sta th_tm,y
         inc kills
 .ifndef DUME_PROF
-        cpx #TK_BARON                   ; the bosses that are left
+        cpx #BOSS_TK                    ; the bosses that are left (the level's: BOSSES in dume_conv.py)
         bne :+
         dec bossn
 :
@@ -612,7 +613,7 @@ mon_tick:
         sta th_frame,y
         lda #TK_CORPSE
         sta th_kind,y
-        cpx #TK_IMP                     ; a trooper leaves a clip, a sergeant its shotgun
+        cpx #TK_SPIDER                  ; a trooper leaves a clip, a sergeant its shotgun
         bcs @nodrop
         jsr spare_new
         bcs @nodrop
@@ -700,21 +701,26 @@ mon_tick:
 @walk:  jmp mon_walk
 
 ; Monster thi strikes: by its kind.
-; the monsters' sounds (trooper, sergeant, imp, cacodemon, baron, demon, spectre, lost soul) and the weapons' (pistol, shotgun)
+; the monsters' sounds (trooper, sergeant, spider, imp, cacodemon, baron, cyberdemon, demon, spectre,
+; lost soul) and the weapons'
 .if .defined(DUME_PROF) .or .defined(DUME_BENCH)
 ssnd = mon_speed                        ; (no sounds there: what these read does not matter)
 dsnd = mon_speed
 asnd = mon_speed
 .else
-ssnd:   .byte SND_POSIT, SND_POSIT, SND_BGSIT, SND_BGSIT, SND_BGSIT, SND_SGTSIT, SND_SGTSIT, SND_SGTSIT
-dsnd:   .byte SND_PODTH, SND_PODTH, SND_BGDTH, SND_BGDTH, SND_BGDTH, SND_SGTDTH, SND_SGTDTH, SND_SGTDTH
-asnd:   .byte SND_PISTOL, SND_SHOTGN, SND_CLAW, SND_CLAW, SND_CLAW, SND_SGTATK, SND_SGTATK, SND_SGTATK
+ssnd:   .byte SND_POSIT, SND_POSIT, SND_BGSIT, SND_BGSIT, SND_BGSIT, SND_BGSIT, SND_BGSIT, SND_SGTSIT, SND_SGTSIT, SND_SGTSIT
+dsnd:   .byte SND_PODTH, SND_PODTH, SND_BGDTH, SND_BGDTH, SND_BGDTH, SND_BGDTH, SND_BGDTH, SND_SGTDTH, SND_SGTDTH, SND_SGTDTH
+asnd:   .byte SND_PISTOL, SND_SHOTGN, SND_SHOTGN, SND_CLAW, SND_CLAW, SND_CLAW, SND_FIRSHT, SND_SGTATK, SND_SGTATK, SND_SGTATK
 .endif
 wsnd:   .byte SND_PISTOL, SND_SHOTGN, SND_PISTOL, SND_FIRSHT
 mon_strike:
         ldx th_kind,y
         cpx #TK_IMP
         bcc @shoot
+.ifndef DUME_PROF
+        cpx #TK_CYBER                   ; the cyberdemon: rockets only
+        beq @far
+.endif
         lda mdist + 1                   ; imp or demon: in reach?
         bne @far
         lda mdist
@@ -744,7 +750,7 @@ mon_strike:
 @cl:    clc
         adc #3
         jmp player_hurt
-@far:   cpx #TK_DEMON                   ; imp, cacodemon or baron: a fireball
+@far:   cpx #TK_DEMON                   ; imp, cacodemon or baron: a fireball; the cyberdemon a rocket
         bcs @out
         bit mvis                        ; a fireball: only at what it sees
         bpl @out
@@ -755,6 +761,15 @@ mon_strike:
         bpl @out
         lda asnd - TK_TROOPER,x
         jsr snd_play
+.ifndef DUME_PROF
+        cpx #TK_SPIDER                  ; the spider: a burst that hits, 10-25
+        bne :+
+        jsr rnd
+        and #15
+        adc #10
+        jmp player_hurt
+:
+.endif
         jsr rnd                         ; half of them: 3-10, a sergeant's 6-13
         bmi @out
         jsr rnd
@@ -889,7 +904,11 @@ mon_face2:                              ; ... or the way (msx, msy) points
 ; by (y sign + 1) * 3 + (x sign + 1): angle / 256
 face8:  .byte 160, 192, 224, 128, 1, 0, 96, 64, 32
 
-mon_speed: .byte 1, 1, 1, 1, 1, 3, 3, 3 ; map units a frame: trooper, sergeant, imp, cacodemon, baron, demon, spectre, lost soul
+mon_speed: .byte 1, 1, 1, 1, 1, 1, 1, 3, 3, 3   ; map units a frame (in TK order: trooper ... lost soul)
+.ifndef DUME_PROF
+mshift:    .byte 0, 0, 5, 0, 2, 3, 5, 0, 0, 0   ; health kept in 2^n ths (cacodemon 4, baron 8, bosses 32)
+mpain:     .byte 0, 0, 40, 0, 0, 50, 20, 0, 0, 0 ; flinches when rnd is under this (0: always)
+.endif
 
 ; Monster thi walks at the viewer: both ways, else along x, else along y.
 mon_walk:
@@ -1201,6 +1220,11 @@ ball_tick:
 @fly:   ldx #FR_ROCKETB                 ; the viewer's rocket, seen from behind
         cmp #OWN_VIEWER
         beq @fr
+.ifndef DUME_PROF
+        ldx #FR_ROCKET                  ; the cyberdemon's, coming
+        cmp #TK_CYBER
+        beq @fr
+.endif
         lda gclk                        ; a fireball: it flickers
         lsr
         lsr
@@ -1267,6 +1291,12 @@ ball_tick:
         lda mdist
         cmp #24
         bcs @next
+.ifndef DUME_PROF
+        ldy thi                         ; the cyberdemon's rocket bursts
+        lda th_hp,y
+        cmp #TK_CYBER
+        beq @burst
+.endif
         jsr rnd                         ; a fireball: 3-10, a baron's 8-64
         and #7
 .ifndef DUME_PROF
@@ -1290,6 +1320,10 @@ ball_tick:
 @wall:  ldy thi
         lda th_hp,y
         cmp #OWN_VIEWER
+        beq @burst
+.ifndef DUME_PROF
+        cmp #TK_CYBER
+.endif
         bne @gone
 @burst: jsr boom                        ; a rocket bursts where it is
         ldy thi
@@ -1371,11 +1405,13 @@ rk_hit: ldy #MAP_NTHINGS - 1
         rts
 
 ; Thing thi bursts: each monster within 128 takes 128 less its distance
-; (about), and so does the viewer.
+; (about), and so does the viewer; not a cyberdemon.
 boom:   ldy #MAP_NTHINGS - 1
 @l:     lda th_kind,y
         cmp #TK_TROOPER
         bcc @n
+        cmp #TK_CYBER
+        beq @n
         sty bi
         jsr tdelta
         jsr near128
@@ -1529,7 +1565,7 @@ aim_th:   .res 1                ; the monster under the middle of the view, $FF 
 aim_S:    .res 2                ; and its scale
 seed:     .res 1
 kills:    .res 1
-bossn:    .res 1                ; barons left before the boss lines (0: now, then 255)
+bossn:    .res 1                ; bosses left before the boss lines or the end (0: now, then 255)
 nmons:    .res 1
 flasht:   .res 1                ; frames until the border is black again
 suit:     .res 1                ; the radiation suit: floor_tick's steps left
