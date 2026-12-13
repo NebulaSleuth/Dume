@@ -19,6 +19,9 @@ session and quoted, or **(e)** estimated from the measured profile.
   far walls sooner (23%, m, costs picture). Together they take the heavy
   view from 234 ms to 134 ms in VICE's emulated turbo (m): 4.3 to 7.5
   frames a second.
+- Done on this branch, with the same draw records in every view checked:
+  ideas 2 and 5. A frame at 1 MHz is 13% to 18% shorter (m): the heavy
+  view 8,500,276 to 7,241,961 cycles, the camera path 2393 to 2075 ms.
 - Below 7.5 frames a second the game also runs in slow motion: `move`
   holds `dt` to 8 VIC-X frames. Idea 6 below removes that and the long
   steps without a faster frame.
@@ -34,7 +37,7 @@ Gain is the share of the frame's time removed in the heavy view (E1M1 at
 | 2 | **Texture maths only for columns that draw a piece** | 10.8% heavy, 10.2% E1M1's start, 10.3% the camera path (m, 1 MHz); 7.8% in emulated turbo (m) | Done: commit `76891f3`, 30 lines moved in `src/dume.s` | Low: the draw records of the heavy view are byte for byte the same (m) |
 | 3 | **Low detail and flat far walls sooner** (they exist: F1, F5, and `+` `-` for the rate at which detail drops) | Low detail 18.8%, flat far walls 9.3%, both 23.4% (m, 1 MHz); low detail 21.8% in emulated turbo (m) | A default: `dlow` (now 6 frames a second) and `FAR_START` | Picture: walls two columns wide, far walls one colour |
 | 4 | **No badline stalls** | 4.4% (m, emulated turbo at 48 MHz: 233.8 to 223.5 ms; 3.6% at 64). At 1 MHz 6.3% of a frame's cycles are badline stalls (m) | Small: set bit 7 of `$D031` again and give every one-byte REU fetch a spare byte after its target (the board wrote two bytes, see `turbo_on`). Or: no VIC-II screen, the status bar drawn by VIC-X (medium) | Medium: the REU fault was seen on the board only; needs a board test |
-| 5 | **Seg set-up trims** (five small changes, below) | 6% to 9% together (e) | Medium: each is 20 to 80 lines in `seg`, `seg_prep`, `steps`, `rows_init`; MAIN had about 410 bytes free before idea 2, which took about 30 | Medium: c and e change rounding, so `tools/dume_model.py` must follow |
+| 5 | **Seg set-up trims** (four small changes, below) | 4.4% heavy, 4.3% E1M1's start, 3.4% the camera path (m, 1 MHz); 3.5% in emulated turbo (m). The estimate was 6% to 9% | Done: commit after `efbadb4`, 59 bytes of MAIN | Low: the draw records are the same in four views (m) |
 | 6 | **Game time in fixed steps**: run `move` and `game_tick` several times a drawn frame, each with `dt` of 4 or less | No frame rate. Removes the slow motion under 7.5 frames a second, the long monster steps and the fire rate tied to drawn frames. Each extra step costs 0.5% of a frame in ordinary play (m: the game's work is 27,000 to 35,000 cycles of 4.9 M) | Small to medium, in `play` and `dume_ai.s` (the main session's files) | Low. With every monster of a zone awake a step is 13% of a frame (m): hold the steps to 2 then |
 | 7 | **Keep the walls when the viewer has not moved** (standing and firing): run last frame's wall lists again and draw only the things | A still frame would be things, weapon and lists: 4% to 8% of a frame (m), so about 10 times shorter (e) | Large: the clip rows at each subsector with things must be kept (480 bytes each, to XRAM by the REU), and every mover, door and zone change must cancel it | High: stale pictures. Helps only while standing |
 | 8 | **Texture step and u interpolated across a seg** instead of a log and exp pair twice a column | 3% to 4% (e): `col_tex` is 6.6% after idea 2 (m); only segs over two columns gain | Medium: `column`, `piece`, the model | Medium: textures swim on long near walls unless spans are held to 8 columns |
@@ -206,27 +209,46 @@ wait off; it was taken out because a one-byte REU fetch then wrote two
 bytes on the board. The collision grid's cell fetch (`cell_at`) is a
 one-byte fetch, into `cellv`.
 
-### 5. Seg set-up trims
+### 5. Seg set-up trims (done)
 
-Sizes from the heavy view after idea 2, 7,579,077 cycles (m for the
-counts and the routine costs, e for the saving):
+Each was built and measured on its own, on top of idea 2 and the ones
+before it (m, 1 MHz, cycles a frame). After each, the piece, fill, step and
+value records of both views were the same as before it.
 
-- a. **No `uscale` and no u step for a seg without a wall texture.**
-  `seg` works out u at both ends and its step before `seg_prep` finds the
-  seg has no texture to draw. Such segs are 33 of 206 set up in the heavy
-  view, 45 of 105 at E1M1's start, 50 of 125 at E2M4's, 28 of 66 at
-  E3M1's (m). About 1,900 cycles each: 0.8% heavy, 2.4% E1M1's start.
-- b. **The front sector's two height logs once a subsector**, not once a
-  seg (`lg_height`: 750 calls, 2.6%). About 0.5% to 1%.
-- c. **Segs of one or two columns take their values from the two ends**,
-  without `steps` (2,126 cycles a seg) and the step half of `rows_init`
-  (about 1,470). 88 of 206 segs: 3% to 4%.
-- d. **An off-screen test in view space before `project`.** The 56 segs
-  that end at `@off` cost 5,563 cycles each, 1,772 of it the two
-  projections: up to 1.3% heavy, 2.1% E1M1's start.
-- e. **The facing test of a slanted seg with an 8-bit normal** and two
-  8x16 products in place of two 16x16 (1,114 cycles to about 400), with
-  doubtful cases passed on: 1.5% heavy, less elsewhere.
+| Trim | Heavy view | | E1M1 start | | Bytes |
+|---|---|---|---|---|---|
+| Before (idea 2 only) | 7,579,077 | | 3,553,277 | | |
+| a. `seg_prep` first; no `uscale`, no u step and no u accumulator for a seg without a wall texture | 7,521,890 | -0.8% | 3,482,299 | -2.0% | 25 |
+| b. The front sector's two height logs kept while the front sector stays the same | 7,478,660 | -0.6% | 3,457,440 | -0.7% | 16 |
+| c. A seg of one column: no row steps (a log, and an `exp` a height) | 7,454,366 | -0.3% | 3,445,361 | -0.4% | 13 |
+| d. Past the window's edge in view space, before `project` | 7,435,595 | -0.25% | 3,438,934 | -0.2% | 38 |
+| e. `mul16`: no products for an operand's high byte that is 0 | 7,216,030 | -2.95% | 3,389,856 | -1.4% | 5 |
+| Kept: a, b, c, e | 7,241,961 | -4.4% | 3,399,335 | -4.3% | 59 |
+
+- Trim d is not kept: a quarter of a percent for 38 bytes. It tested the
+  full window's edges only (X1 >= Z1, X2 <= -Z2); a form that also knew
+  the narrow window's margins did not fit in MAIN (31 bytes over).
+- Trim c is the exact part of what was planned. Taking a narrow seg's
+  values from its two ends would change the rounding (the columns are
+  sampled at their centres) for about 1% more; not done.
+- Trim e is exact and needs no converter change: a seg's or a partition
+  line's dx and dy are mostly under 256, so half of each 16x16 product's
+  work was multiplying by 0. It also speeds `node_side` and `spr_world`.
+  (The 8-bit normal first thought of would have changed the converter and
+  every level's image.)
+- With idea 2, against the tree before this branch (m, 1 MHz): the heavy
+  view -14.8%, E1M1's start -14.1%, the camera path 2393.4 to 2074.6 ms
+  (-13.3%), E1M6's start 4,817,758 to 4,225,819 (-12.3%), E2M4's start
+  5,290,338 to 4,347,682 (-17.8%). In emulated 48 MHz turbo the heavy
+  view is 233.8 to 207.9 ms (-11.1%).
+- Checked: records identical in the heavy view, E1M1's, E1M6's and E2M4's
+  starts; the camera path's fill and piece counts unchanged; `""`,
+  `DUME_BENCH` and `DUME_BENCH DUME_PROF` link; E1M6, E2M4 and E4M8 build.
+  Not run on the board.
+- **Room.** MAIN had 138 bytes free at the start of this branch (the
+  handoff's table says about 410). Idea 2 took 5 and these trims 59: 74
+  are left. A `DUME_BENCH DUME_PROF` build leaves trims b and c out to
+  fit, and has 16 bytes left.
 
 ### 6. Game time in fixed steps
 
@@ -244,6 +266,8 @@ again for each extra step: 0.5% of a frame in ordinary play (m).
 |---|---|---|
 | `tools/dume_prof.py`, the profiler | works at 1 MHz and in emulated turbo | yes |
 | Texture maths only for columns that draw a piece | -10% (m), same records | yes: commit `76891f3` |
+| Seg set-up trims a, b, c, e | -4.4% together (m), same records | yes |
+| Seg set-up trim d, the off-screen test | -0.25% (m) for 38 bytes | no |
 | Turbo 48 against 64, badline stalls on and off | table in idea 1 | VICE options only, no code |
 | Low detail, flat far walls, full window | idea 3 | pokes only, no code |
 | Every monster awake | 12.7% of a frame | a poke only, no code |
@@ -257,8 +281,7 @@ again for each extra step: 0.5% of a frame in ordinary play (m).
   rate in turbo, badline stalls with bit 7 of `$D031`.
 - A fight with gunfire and fireballs (VICE had no input here): monsters
   were woken by writing their state.
-- Ideas 5, 7, 8, 9 and 10 are estimates from the profile; none was
-  written.
+- Ideas 7, 8, 9 and 10 are estimates from the profile; none was written.
 - Levels beyond the five views. A view worse than the heavy one may
   exist on the large open levels.
 
