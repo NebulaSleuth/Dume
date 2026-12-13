@@ -191,6 +191,34 @@ spr_thing:
         ; its feet on the subsector's floor: the top's height from the eye
         ldx ssbuf
         stx sp_sec
+.ifndef DUME_PROF
+        ldy thi                         ; a monster stands on the higher of its point's floor and
+        lda th_kind,y                   ; its cell's (the grid it walks by): at a ledge's edge its
+        cmp #TK_TROOPER                 ; point can be over the floor below while it is on top
+        bcc @floor
+        lda th_x,y
+        sta nx
+        lda th_x + MAP_MAXTH,y
+        sta nx + 1
+        lda th_y,y
+        sta ny
+        lda th_y + MAP_MAXTH,y
+        sta ny + 1
+        jsr cell_at
+        ldx cellv
+        cpx #$FF
+        beq @own
+        ldy ssbuf
+        lda fl_lo,y                     ; its point's floor below the cell's?
+        cmp fl_lo,x
+        lda fl_hi,y
+        sbc fl_hi,x
+        bvc @sign
+        eor #$80
+@sign:  bmi @floor                      ; (then the cell's: X)
+@own:   ldx ssbuf
+@floor:
+.endif
         lda #0
         sta t1
         lda sfr + SF_TOP                ; 2 * top (signed)

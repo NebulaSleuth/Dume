@@ -202,6 +202,13 @@ Verified on the board by the user unless marked.
   behind a ledge kept the sideways facing of its last step between shots.
   Built and run in VICE (E1M6). On the board (the user, 2026-12-13): "some
   are better"; the ledge trooper led to the last change.
+- Monster heights at ledges (2026-12-13): a monster walks by the collision
+  grid (a cell has the sector at its centre) but was drawn on its point's
+  subsector floor. At a ledge's edge the grid let it half a cell past the
+  edge, on top, while its point was over the floor below, so it showed
+  down, then up again. It is now drawn on the higher of the two floors (as
+  Freedoom keeps a monster on a ledge its body overlaps). VICE: drawn on
+  flat floor as before (E1M3); not seen at a ledge, nor on the board.
 - Weapon timing (2026-12-12): a shot starts only on a drawn frame, and the
   time a sequence ran over by was lost, so slow frames slowed the fire (the
   pistol's 0.4 s near 0.7 s at 3 frames a second). `wlate` keeps it, and the
