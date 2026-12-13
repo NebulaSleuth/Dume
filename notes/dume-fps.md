@@ -13,12 +13,18 @@ session and quoted, or **(e)** estimated from the measured profile.
 - No one routine is the cost. The frame is many segs, each a few columns
   wide: the heavy view sets up 206 segs to fill 128 columns, and walks
   1,884 columns for them (m).
-- Three things give the most for the least: the 64 MHz turbo setting
-  (1.24 times in VICE's emulation, m), not working out texture maths for
-  columns that draw no wall (10%, m, done here), and low detail with flat
-  far walls sooner (23%, m, costs picture). Together they take the heavy
-  view from 234 ms to 134 ms in VICE's emulated turbo (m): 4.3 to 7.5
-  frames a second.
+- The board already runs at 64 MHz: Turbo Control is "U64 Turbo
+  Registers" with CPU speed 64, and has been for every test (the user,
+  2026-12-13). So idea 1 is not a gain to come; the 3 to 8 frames a
+  second are at 64 MHz. This note was first written taking the board to
+  be at Manual 48 MHz, as `notes/dume-issues.md` has it for 2026-12-06.
+- What gives the most for the least: not working out texture maths for
+  columns that draw no wall (10%, m, done here), the seg set-up trims
+  (4%, m, done here), and low detail with flat far walls sooner (21% to
+  23%, m, costs picture). In VICE's emulated 64 MHz turbo (m) the heavy
+  view goes from 189.1 ms to 169.7 ms with the code changes and to
+  133.8 ms with low detail and flat far walls as well: 5.3, 5.9 and 7.5
+  frames a second. E1M1's start: 84.6, 75.9 and 58.0 ms.
 - Done on this branch, with the same draw records in every view checked:
   ideas 2 and 5. A frame at 1 MHz is 13% to 18% shorter (m): the heavy
   view 8,500,276 to 7,241,961 cycles, the camera path 2393 to 2075 ms.
@@ -33,7 +39,7 @@ Gain is the share of the frame's time removed in the heavy view (E1M1 at
 
 | # | Idea | Gain | Cost | Risk |
 |---|---|---|---|---|
-| 1 | **Turbo at 64 MHz** instead of 48 (Turbo Control "U64 Turbo Registers": Dume then writes `$D031` = `$0F` itself) | 19% to 20% less time, 1.24 times the rate (m, VICE's emulation: 233.8 to 189.1 ms heavy, 105.3 to 84.6 ms E1M1's start). On the board the camera path ran 56 times faster than 1 MHz at `$0F` and 40 times at Manual 48 MHz (m, earlier, different builds and days): 1.39 times | A menu setting. It is the user's setting: not changed here | None in the code. Not measured on the board with today's build |
+| 1 | **Turbo at 64 MHz** instead of 48 (Turbo Control "U64 Turbo Registers": Dume then writes `$D031` = `$0F` itself). **Already so on the board** (the user, 2026-12-13): nothing to gain | 19% to 20% less time, 1.24 times the rate (m, VICE's emulation: 233.8 to 189.1 ms heavy, 105.3 to 84.6 ms E1M1's start). On the board the camera path ran 56 times faster than 1 MHz at `$0F` and 40 times at Manual 48 MHz (m, earlier, different builds and days): 1.39 times | A menu setting. It is the user's setting: not changed here | None in the code. Not measured on the board with today's build |
 | 2 | **Texture maths only for columns that draw a piece** | 10.8% heavy, 10.2% E1M1's start, 10.3% the camera path (m, 1 MHz); 7.8% in emulated turbo (m) | Done: commit `76891f3`, 30 lines moved in `src/dume.s` | Low: the draw records of the heavy view are byte for byte the same (m) |
 | 3 | **Low detail and flat far walls sooner** (they exist: F1, F5, and `+` `-` for the rate at which detail drops) | Low detail 18.8%, flat far walls 9.3%, both 23.4% (m, 1 MHz); low detail 21.8% in emulated turbo (m) | A default: `dlow` (now 6 frames a second) and `FAR_START` | Picture: walls two columns wide, far walls one colour |
 | 4 | **No badline stalls** | 4.4% (m, emulated turbo at 48 MHz: 233.8 to 223.5 ms; 3.6% at 64). At 1 MHz 6.3% of a frame's cycles are badline stalls (m) | Small: set bit 7 of `$D031` again and give every one-byte REU fetch a spare byte after its target (the board wrote two bytes, see `turbo_on`). Or: no VIC-II screen, the status bar drawn by VIC-X (medium) | Medium: the REU fault was seen on the board only; needs a board test |
@@ -109,9 +115,12 @@ because REU fetches and DMA take real time. Heavy view, emulated 48 MHz,
 233.8 ms (m): columns 30.7%, seg 21.7%, BSP walk 18.3%, seg set-up 14.4%,
 lists 10.8% (most of that is VICE's slow scatter), things 3.5%.
 
-On the board the camera path ran 40 times faster than 1 MHz at Manual
-48 MHz (m, earlier). By that ratio the heavy view is about 210 ms, 4.7
-frames a second, and E1M1's start about 100 ms: the 3 to 8 the user sees.
+On the board the camera path ran 56 times faster than 1 MHz at `$D031` =
+`$0F` (m, earlier, an older build), which is the setting the game is
+played at. By that ratio the heavy view was about 150 ms, 6.6 frames a
+second, and E1M1's start about 70 ms before this branch. VICE's emulated
+64 MHz gives 189 ms and 85 ms (m); it is slow on the scatter. The 3 a
+second the user sees must come from views heavier than this one.
 
 By routine, heavy view, 1 MHz, before idea 2 (m): `lg` 16.6% (9,551 calls
 at 147 cycles), `exp` 13.7% (8,458 at 137), `column`'s own code 10.8%,
@@ -168,8 +177,18 @@ accesses and the DMA do not speed up. `turbo_on` takes the fastest speed
 when Turbo Control is "U64 Turbo Registers" and no speed is set, and
 leaves a Manual setting alone. The earlier board figures (56 times at
 `$0F`, 40 times at Manual 48 MHz) were taken on different days with
-different builds, so the 1.39 is a guide. To settle it: the `DUME_BENCH`
-build on the board in both settings.
+different builds, so the 1.39 is a guide.
+
+The board is at 64 MHz already (the user, 2026-12-13), so this is the
+base, not a gain. At emulated 64 MHz (m), ms a frame:
+
+| | Before this branch | Ideas 2 and 5 | And low detail, flat far walls |
+|---|---|---|---|
+| Heavy view | 189.1 | 169.7 (-10.3%) | 133.8 |
+| E1M1 start | 84.6 | 75.9 (-10.3%) | 58.0 |
+
+Low detail and flat far walls on the tree before this branch: 145.1 and
+62.8 ms.
 
 ### 2. Texture maths only where a piece is drawn (done)
 
