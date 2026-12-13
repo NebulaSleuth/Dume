@@ -1,0 +1,419 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Michael Hartman
+;
+; dume_level.s - the start and the end of a level (included by dume_zone.s,
+; in the overlay): run once a level, so they are kept out of program space
+; and fetched from XRAM with the zone code (ovl_init, ovl_done).
+
+; --- a new game --------------------------------------------------------------------
+game_init:
+        ldx #MAP_NMOVERS - 1
+        lda #MS_REST
+:       sta mv_st,x
+        dex
+        bpl :-
+        lda #100
+        sta health
+        lda #0
+        sta armour
+        sta shells
+        sta rockets
+        sta suit
+        sta pkeys
+        sta gstate
+        sta msgt
+        sta gt_fr
+        sta gt_sec
+        sta gt_min
+        sta kdown
+        sta wtime
+        sta gatk
+        sta kf3
+        sta kf5
+        sta ktest
+        sta dcnt
+.ifdef DUME_LOW                         ; (builds that stay in low or in high detail: to time
+        lda #2                          ; and to look at them; VICE at 1 MHz is always "slow")
+        sta detail
+        lda #1
+.elseif .defined(DUME_HIGH)
+        lda #1
+        sta detail
+        lda #0
+.else
+        sta detail
+.endif
+        sta lowd_next
+        sta kills
+        sta flasht
+        sta $D020
+        lda #MAP_NMONS                  ; how many monsters there are
+        sta nmons
+.ifndef DUME_PROF
+.ifdef TEST_BOSS
+        lda #0                          ; (a test: the boss lines at once)
+.else
+        lda #BOSS_N
+.endif
+        sta bossn
+.endif
+        lda #50
+        sta bullets
+        lda #3                          ; fist and pistol
+        sta wowned
+        lda #1
+        sta weapon
+.ifdef TEST_KIT                         ; (a test build: every weapon, the launcher in hand)
+        lda #$9F
+        sta wowned
+        lda #4
+        sta weapon
+        lda #100
+        sta rockets
+        sta shells
+        sta bullets
+.endif
+        lda carry_buf                   ; brought from the level before: health, armour,
+        cmp #CARRY_MAGIC                ; ammunition, weapons (not the key), rockets
+        bne :++
+        ldx #7
+:       lda carry_buf + 1,x
+        sta health,x
+        dex
+        bpl :-
+:
+        ; the status bar
+        ldx #39
+:       lda #$43                        ; a rule
+        sta HUD_LINE,x
+        lda #11
+        sta HUD_LINE + HUD_COL,x
+        lda hud_val,x
+        and #$3F
+        sta HUD_VAL,x
+        lda hud_wpn,x
+        and #$3F
+        sta HUD_WPN,x
+        lda #$20
+        sta HUD_MSG,x
+        lda #15
+        sta HUD_VAL + HUD_COL,x
+        lda #7
+        sta HUD_MSG + HUD_COL,x
+        dex
+        bpl :-
+        ldx #2
+:       lda #10                         ; health red, armour green, ammo yellow
+        sta HUD_VAL + HUD_COL + 8,x
+        lda #13
+        sta HUD_VAL + HUD_COL + 20,x
+        lda #7
+        sta HUD_VAL + HUD_COL + 30,x
+        dex
+        bpl :-
+        lda #<msg_hint                  ; what nobody guesses
+        ldy #>msg_hint
+        jsr message
+        jmp hud
+
+.ifdef DUME_PROF                        ; (a profiling build is short of room: no texts)
+msg_hint: .byte 0
+.else
+msg_hint: .byte "SPACE OPENS DOORS AND WORKS SWITCHES", 0
+.endif
+hud_val: .byte " HEALTH      ARMOUR      AMMO     KEY   "
+hud_wpn: .byte "1FIST 2PISTOL 3SHOTGUN 4CHAINGUN 5ROCKET"   ; (wpn_col, wpn_len)
+
+; --- the end of the level ---------------------------------------------------------------------
+; The exit switch: the lists run out, the picture goes, the time comes up;
+; fire starts the level again.
+level_done:
+        sei
+        lda #0
+        sta VICX_IRQ_EN
+        lda #VICX_CTRL_BGTRANS          ; no layer: the text screen on black
+        sta VICX_CTRL
+        ldx #0
+        lda #$20
+:       sta $0400,x
+        sta $0500,x
+        sta $0600,x
+        sta $06E8,x
+        inx
+        bne :-
+        lda #<msg_done
+        ldy #>msg_done
+        ldx gstate
+        cpx #2
+        bne :+
+        lda #<msg_dead
+        ldy #>msg_dead
+:       sta t0
+        sty t1
+        ldy #0
+:       lda (t0),y
+        beq :+
+        and #$3F
+        sta $0400 + 9 * 40 + 13,y
+        iny
+        bne :-
+:       ldx #0
+:       lda msg_kills,x
+        beq :+
+        and #$3F
+        sta $0400 + 14 * 40 + 13,x
+        inx
+        bne :-
+:       lda kills                       ; (a level may have 100 monsters and more)
+        ldx #80
+        jsr put2h
+        lda #$2F
+        sta $0400 + 14 * 40 + 22
+        lda nmons
+        ldx #84
+        jsr put2h
+        lda #0
+        sta $D020
+        ldx #0
+:       lda msg_time,x
+        beq :+
+        and #$3F
+        sta $0400 + 12 * 40 + 13,x
+        inx
+        bne :-
+:       ldx #0
+:       lda msg_fire,x
+        beq :+
+        and #$3F
+        sta $0400 + 16 * 40 + 13,x
+        inx
+        bne :-
+:       lda gt_min
+        ldx #0
+        jsr put2
+        lda #$3A
+        sta $0400 + 12 * 40 + 22
+        lda gt_sec
+        ldx #3
+        jsr put2
+:       lda $DC00                       ; fire up, then down
+        and #$10
+        beq :-
+:       lda $DC00
+        and #$10
+        bne :-
+        rts
+
+; A as two digits at column 20 + X of the time's row (X + 80: two rows down);
+; at put2h the hundreds before them, if any.
+put2h:
+.ifndef DUME_PROF                       ; (a profiling build is short of room)
+        ldy #$20
+        cmp #100
+        bcc @lt
+        ldy #$30
+:       iny
+        sbc #100
+        cmp #100
+        bcs :-
+@lt:    pha
+        tya
+        sta $0400 + 12 * 40 + 19,x
+        pla
+.endif
+put2:   ldy #$30
+:       cmp #10
+        bcc :+
+        sbc #10
+        iny
+        bne :-
+:       ora #$30
+        sta $0400 + 12 * 40 + 21,x
+        tya
+        sta $0400 + 12 * 40 + 20,x
+        rts
+
+msg_done: .byte "LEVEL COMPLETE", 0
+msg_dead: .byte "YOU DIED", 0
+msg_kills: .byte "KILLS", 0
+msg_time: .byte "TIME", 0
+msg_fire: .byte "PRESS FIRE", 0
+
+; --- the detail keys ---------------------------------------------------------------------------
+; X, + and -, F3, F5 and F1, when one is pressed (dume_game.s, detail_tick).
+detail_keys:
+        lda ktedge                      ; X: monsters in full detail always, or as the walls
+        bpl :+
+        lda sprfull
+        eor #1
+        sta sprfull
+        tax
+        lda smsg_lo,x
+        ldy smsg_hi,x
+        jsr message
+:       lda ktedge                      ; + and -: the frame rate automatic detail goes low at
+        and #$12
+        beq @nodl
+        ldx dlow
+        and #2
+        beq @dminus
+        cpx #20                         ; +: high detail down to a lower rate
+        bcs @dshow
+        inx
+        bne @dshow
+@dminus:
+        cpx #4
+        bcc @dshow
+        dex
+@dshow: stx dlow
+        stx t0                          ; in frames a second: 60 / dlow
+        lda #60
+        ldx #0
+:       cmp t0
+        bcc :+
+        sbc t0
+        inx
+        bne :-
+:       txa
+        ldx #$30
+:       cmp #10
+        bcc :+
+        sbc #10
+        inx
+        bne :-
+:       ora #$30
+        sta rmsg_n + 1
+        stx rmsg_n
+        lda #<rmsg
+        ldy #>rmsg
+        jsr message
+@nodl:
+        lda kf3                         ; F3: the window, narrow or full
+        and #2
+        beq :+
+        lda narrow
+        eor #1
+        sta narrow
+        tax
+        lda wmsg_lo,x
+        ldy wmsg_hi,x
+        jsr message
+:       lda kf5                         ; F5: far walls, flat or textured
+        and #2
+        beq :+
+        lda farflat
+        eor #1
+        sta farflat
+        tax
+        lda fmsg_lo,x
+        ldy fmsg_hi,x
+        jsr message
+:       lda kedge
+        and #K_F1
+        beq @out
+        ldx detail
+        inx
+        cpx #3
+        bcc :+
+        ldx #0
+:       stx detail
+        lda #0
+        sta dcnt
+        lda dmsg_lo,x
+        ldy dmsg_hi,x
+        jsr message
+@out:   rts
+
+wmsg_lo: .byte <wmsg_full, <wmsg_narrow
+wmsg_hi: .byte >wmsg_full, >wmsg_narrow
+fmsg_lo: .byte <fmsg_tex, <fmsg_flat
+fmsg_hi: .byte >fmsg_tex, >fmsg_flat
+.ifdef DUME_PROF
+fmsg_tex:
+fmsg_flat:
+wmsg_full:
+wmsg_narrow:
+dmsg_auto:
+dmsg_high:
+dmsg_low: .byte 0
+.else
+fmsg_tex:    .byte "FAR WALLS: TEXTURED", 0
+fmsg_flat:   .byte "FAR WALLS: FLAT", 0
+wmsg_full:   .byte "WINDOW: FULL", 0
+wmsg_narrow: .byte "WINDOW: NARROW", 0
+.endif
+smsg_lo: .byte <smsg_wall, <smsg_full
+smsg_hi: .byte >smsg_wall, >smsg_full
+.ifdef DUME_PROF
+smsg_wall:
+smsg_full:
+rmsg:
+rmsg_n:  .byte 0, 0, 0
+.else
+smsg_wall: .byte "MONSTERS: DETAIL AS THE WALLS", 0
+smsg_full: .byte "MONSTERS: FULL DETAIL", 0
+rmsg:    .byte "LOW DETAIL UNDER "
+rmsg_n:  .byte "00 FRAMES A SECOND", 0
+.endif
+dmsg_lo: .byte <dmsg_auto, <dmsg_high, <dmsg_low
+dmsg_hi: .byte >dmsg_auto, >dmsg_high, >dmsg_low
+.ifndef DUME_PROF
+dmsg_auto: .byte "DETAIL: AUTOMATIC", 0
+dmsg_high: .byte "DETAIL: HIGH", 0
+dmsg_low:  .byte "DETAIL: LOW", 0
+.endif
+
+; --- names (dume_game.s, keymsg) -------------------------------------------------------------
+; The message "YOU HAVE THE" (A = 0) or "YOU NEED THE" (A = kp_need - kp_have) and name X
+; (kn_at: keys, weapons, power-ups).
+keymsg_ovl:
+        stx t2
+        tay
+        ldx #0
+:       lda kp_have,y
+        beq :+
+        and #$3F
+        sta HUD_MSG + 1,x
+        iny
+        inx
+        bne :-
+:       ldy t2
+        lda kn_at,y
+        tay
+:       lda kn_blue,y
+        beq :+
+        and #$3F
+        sta HUD_MSG + 1,x
+        iny
+        inx
+        bne :-
+:       lda #$20
+:       cpx #38
+        bcs :+
+        sta HUD_MSG + 1,x
+        inx
+        bne :-
+:       lda #200
+        sta msgt
+        rts
+.ifdef DUME_PROF                        ; (a profiling build is short of room: no texts)
+kp_have:
+kp_need:
+kn_blue:
+kn_yellow:
+kn_red:  .byte 0
+kn_at:   .res 8, 0
+.else
+kp_have: .byte "YOU HAVE THE ", 0
+kp_need: .byte "YOU NEED THE ", 0
+kn_at:   .byte 0, kn_yellow - kn_blue, kn_red - kn_blue, kn_shot - kn_blue, kn_chain - kn_blue
+         .byte kn_rl - kn_blue, kn_pack - kn_blue, kn_suit - kn_blue
+kn_blue:   .byte "BLUE KEY", 0          ; keys 0-2, weapons 2-4 at 3-5, the backpack, the suit
+kn_yellow: .byte "YELLOW KEY", 0
+kn_red:    .byte "RED KEY", 0
+kn_shot:   .byte "SHOTGUN", 0
+kn_chain:  .byte "CHAINGUN", 0
+kn_rl:     .byte "ROCKET LAUNCHER", 0
+kn_pack:   .byte "BACKPACK", 0
+kn_suit:   .byte "RADIATION SUIT", 0
+.endif

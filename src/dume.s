@@ -321,7 +321,8 @@ main:
         sta fars + 1
         lda #FAR_START                  ; far walls textured (F5 makes them flat)
         sta farflat
-        jsr game_init
+        jsr ovl_get                     ; a new game (in the overlay)
+        jsr ovl_init
 .ifdef DUME_BENCH                       ; (the benchmark is a build of its own: no room for both)
         jsr bench
         jsr to_start
@@ -1286,7 +1287,11 @@ slot_op:                                ; port 0 = list + slot * 32, write t2
 
 ; --- drawing a frame ------------------------------------------------------------
 render:
-        ; sine and cosine of the angle (1024 steps)
+        jsr trig
+        jmp render2
+
+; The sine and cosine of the angle (1024 steps), and their logarithms.
+trig:
         lda ang + 1
         lsr
         lsr
@@ -1348,6 +1353,8 @@ render:
         lda lr + 1
         sta lgsin + 1
         stx ssg
+        rts
+render2:
         ; the eye and the background, from the viewer's sector
         ldx vsec
         clc
@@ -3456,6 +3463,7 @@ seg_prep:
         sta h_bot + 1
         ; light: the sector's, one darker along x, one lighter along y
         lda sec_light,x
+        and #$0F                        ; (bits 4-5: what the floor does to the viewer)
         ldy #SG_FL
         sta t0
         lda (ssp),y
@@ -5558,7 +5566,8 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         lda VICX_FRAME
         sta vflast
         jsr turbo_on
-        jsr game_init
+        jsr ovl_get                     ; a new game (in the overlay)
+        jsr ovl_init
 @loop:  jsr keys
         MOV16 px, opx
         MOV16 py, opy
@@ -5574,11 +5583,11 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         jsr zero_stats
         jsr frame
         jmp @loop
-:       jsr level_done                  ; the exit: the next level, where there is one to load
-        lda gstate
+:       jsr ovl_fetch                   ; the end screen (in the overlay)
+        jsr ovl_done
+        lda gstate                      ; the exit: the next level, where there is one to load
         cmp #1
         bne :+
-        jsr ovl_get
         jsr ovl_next
 :       jsr setup                       ; dead, or no next level: this one again, from the start
         jmp play
@@ -5804,6 +5813,8 @@ jtab:
         .byte 2, $FF, 0, 1, $FF, K_USE, 1, $FF, 0, 5, $FD, 0, 2, $FF, 0, 5, $FE, 0, 3, $FF, 0, 0
 .elseif DUME_JOYTEST = 13               ; use, stand as long
         .byte 2, $FF, 0, 1, $FF, K_USE, 1, $FF, 0, 15, $FF, 0, 0
+.elseif DUME_JOYTEST = 14               ; stand, then fire held
+        .byte 3, $FF, 0, 50, $EF, 0, 0
 .endif
 jsi:    .byte 0
 jsc:    .byte 0

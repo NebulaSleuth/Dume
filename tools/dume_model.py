@@ -60,7 +60,7 @@ class Engine:
 
     def sector(self, i):
         g = lambda lo, hi: struct.unpack("<h", bytes([self.b(lo, i), self.b(hi, i)]))[0]   # noqa: E731
-        return dict(floor=g("fl_lo", "fl_hi"), ceil=g("ce_lo", "ce_hi"), light=self.b("sec_light", i),
+        return dict(floor=g("fl_lo", "fl_hi"), ceil=g("ce_lo", "ce_hi"), light=self.b("sec_light", i) & 15,
                     fcol=self.b("sec_fcol", i), ccol=self.b("sec_ccol", i), sky=self.b("sec_flags", i) & 1)
 
     def tex(self, t):

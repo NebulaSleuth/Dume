@@ -20,11 +20,12 @@ MO_PAIN  = 3
 MO_DYING = 4                    ; 4-8: the death frames
 
 ; --- pickups -----------------------------------------------------------------------
-; what kinds 1-13 give: the count (0 health, 1 armour, 2 bullets, 3 shells),
-; how much, and the most it can bring it to
-pk_stat: .byte 0, 1, 0, 0, 2, 2, 3, 3, 3, 1, 1, 0, 0
-pk_add:  .byte 1, 1, 10, 25, 10, 50, 4, 20, 8, 100, 200, 0, 100
-pk_max:  .byte 200, 200, 100, 100, 200, 200, 50, 50, 50, 100, 200, 0, 200
+; what kinds 1-19 give: the count (pstat's: 0 health, 1 armour, 2 bullets,
+; 3 shells, 7 rockets), how much, and the most it can bring it to (twice
+; that for ammunition with the backpack, 250 at most)
+pk_stat: .byte 0, 1, 0, 0, 2, 2, 3, 3, 3, 1, 1, 0, 0, 0, 0, 2, 7, 7, 7
+pk_add:  .byte 1, 1, 10, 25, 10, 50, 4, 20, 8, 100, 200, 0, 100, 0, 0, 20, 2, 1, 5
+pk_max:  .byte 200, 200, 100, 100, 200, 200, 50, 50, 50, 100, 200, 0, 200, 0, 0, 200, 50, 50, 50
 
 pickups:
         ldy #MAP_MAXTH - 1
@@ -76,7 +77,9 @@ pick:   ldx th_kind,y
         cpx #TK_BLUEKEY
         beq @key
         cpx #TK_YELKEY
-        bcc :+
+        bcc @nokey
+        cpx #TK_REDKEY + 1
+        bcs @nokey
 @key:   txa                             ; a key: blue 12, yellow 14, red 15 -> 0, 1, 2
         sec
         sbc #13
@@ -86,42 +89,51 @@ pick:   ldx th_kind,y
         lda kbits,x
         ora pkeys
         sta pkeys
-        lda #0
+        jmp @msg
+@nokey: cpx #TK_SUIT
+        bne :+
+        lda #SUIT_T                     ; the radiation suit: a minute
+        sta suit
+        ldx #7
+        bne @msg
+:       cpx #TK_BACKPACK
+        bne @wpn
+        lda wowned                      ; the backpack: twice the ammunition, and some of each
+        ora #$80
+        sta wowned
+        ldx #TK_CLIP
+        jsr pgive0
+        ldx #TK_SHELLS
+        jsr pgive0
+        ldx #TK_ROCKET
+        jsr pgive0
+        ldx #6
+        bne @msg
+@wpn:   ldy #2                          ; a weapon (shotgun, chaingun, launcher: 2-4) new to the viewer:
+:       txa                             ; in hand, and taken even with its ammunition full
+        cmp wkind,y
+        beq @new
+        dey
+        bpl :-
+        bmi @have
+@new:   iny
+        iny
+        lda bits,y
+        and wowned
+        bne @have
+        lda bits,y
+        ora wowned
+        sta wowned
+        sty weapon
+        jsr pgive0
+        ldx weapon
+        inx
+@msg:   lda #0                          ; "YOU HAVE THE ..." (keymsg's names)
         jsr keymsg
         jmp @take
-:       cpx #TK_SHOTGUN
-        bne :+
-        lda wowned
-        and #4
-        bne :+
-        lda wowned
-        ora #4
-        sta wowned
-        lda #2
-        sta weapon
-        lda #<msg_shot
-        ldy #>msg_shot
-        jsr message
-        ldy thi
-        ldx #TK_SHOTGUN
-        lda #0                          ; taken even with the shells full
-        beq @give
-:       lda #1
-@give:  sta t2
-        ldy pk_stat - 1,x
-        lda pstat,y
-        cmp pk_max - 1,x
-        bcc :+
-        lda t2                          ; full: leave it
-        bne @out
-        beq @take
-:       clc
-        adc pk_add - 1,x
-        bcs @max
-        cmp pk_max - 1,x
-        bcc :+
-@max:   lda pk_max - 1,x
-:       sta pstat,y
+@have:  lda #1
+        jsr pgive
+        bcc @out
 @take:  lda #SND_ITEM
         jsr snd_play
         ldy thi
@@ -134,24 +146,53 @@ pick:   ldx th_kind,y
         lda #7
         sta $D020
 @out:   rts
+wkind:  .byte TK_SHOTGUN, TK_CHAINGUN, TK_LAUNCHER
 
-.ifdef DUME_PROF
-msg_shot: .byte 0
-.else
-msg_shot: .byte "YOU HAVE THE SHOTGUN", 0
-.endif
+; What pickup kind X gives, to its most; at pgive with A = 1 left when that
+; count is full already.  Carry set: taken.
+pgive0: lda #0
+pgive:  sta t2
+        lda pk_max - 1,x
+        ldy pk_stat - 1,x
+        cpy #2                          ; ammunition: twice as much with the backpack
+        bcc :+
+        bit wowned
+        bpl :+
+        asl
+        bcc :+
+        lda #250
+:       sta t3
+        lda pstat,y
+        cmp t3
+        bcc @add
+        lda t2                          ; full: taken if it has to be
+        eor #1
+        lsr
+        rts
+@add:   adc pk_add - 1,x
+        bcs @max
+        cmp t3
+        bcc :+
+@max:   lda t3
+:       sta pstat,y
+        sec
+        rts
 
 ; --- the weapon in hand ----------------------------------------------------------------
 ; a firing sequence: wtime runs down from the first entry; each entry is the
 ; frame while wtime is above the next entry's time
-wseq_lo: .byte <wseq_fist, <wseq_pistol, <wseq_shot
-wseq_hi: .byte >wseq_fist, >wseq_pistol, >wseq_shot
+wseq_lo: .byte <wseq_fist, <wseq_pistol, <wseq_shot, <wseq_chain, <wseq_rl
+wseq_hi: .byte >wseq_fist, >wseq_pistol, >wseq_shot, >wseq_chain, >wseq_rl
 wseq_fist:   .byte 20, FR_FIST2, 14, FR_FIST3, 6, FR_FIST2, 0, FR_FIST
 wseq_pistol: .byte 20, FR_PISTOL2, 14, FR_PISTOL3, 8, FR_PISTOL2, 0, FR_PISTOL
 wseq_shot:   .byte 36, FR_SHOTGUN, 30, FR_SHOTGUN2, 24, FR_SHOTGUN3, 16, FR_SHOTGUN4
              .byte 8, FR_SHOTGUN3, 3, FR_SHOTGUN2, 0, FR_SHOTGUN        ; 0.6 s a shot
-wflash:  .byte 0, FR_PISTOLF, FR_SHOTGUNF
-wflasht: .byte 255, 14, 30      ; the flash shows while wtime is above this
+wseq_chain:  .byte 8, FR_CHAIN, 4, FR_CHAIN2, 0, FR_CHAIN                ; 7.5 shots a second
+wseq_rl:     .byte 34, FR_LAUNCH2, 26, FR_LAUNCH, 0, FR_LAUNCH            ; 0.57 s a rocket
+wflash:  .byte 0, FR_PISTOLF, FR_SHOTGUNF, FR_CHAINF, FR_LAUNCHF
+wflasht: .byte 255, 14, 30, 4, 26   ; the flash shows while wtime is above this
+wammo:   .byte 0, 2, 3, 2, 7    ; the weapon's ammunition: pstat's count
+wraise:  .byte 0, 0, 0, $F0, $F0    ; rows up (Freedoom's chaingun and launcher sit low in the window)
 
 weapon_draw:
         ldx weapon
@@ -172,7 +213,7 @@ weapon_draw:
         bne @prev
         iny
 @got:   lda (t0),y
-        ldy #0
+        ldy wraise,x
         jsr spr_screen
         ldx weapon                      ; the flash, behind the weapon
         lda wtime
@@ -180,7 +221,7 @@ weapon_draw:
         bcc :+
         beq :+
         lda wflash,x
-        ldy #0
+        ldy wraise,x
         jmp spr_screen
 :       rts
 
@@ -209,22 +250,28 @@ weapon_tick:
         lda #0
 :       sta wtime
 .endif
-        bne @out
+        bne @ret
         lda joy
         and #$10
-        bne @out
+        bne @ret
         ldx weapon
         beq @go                         ; the fist needs nothing
-        lda bullets - 1,x               ; (bullets, then shells)
-        bne :+
-        dex                             ; none left: the pistol if it has any, else the fist
-        beq @fall
+        jsr wburst
+        lda wammo,x
+        tax
+        lda pstat,x
+        bne @am
+        ldx #1                          ; none left: the pistol if it has bullets, else the fist
         lda bullets
         bne @fall
         dex
 @fall:  stx weapon
-        rts
-:       dec bullets - 1,x
+@ret:   rts
+@am:    dec pstat,x                     ; a round for each shot of the burst
+        beq :+
+        dey
+        bne @am
+:       ldx weapon
         lda wsnd - 1,x
         jsr snd_play
         jsr noise
@@ -244,7 +291,11 @@ weapon_tick:
 :
 .endif
         sta wtime
-        ; what is under the middle of the view
+        lda weapon                      ; the launcher: a rocket
+        cmp #4
+        bne :+
+        jmp rocket_new
+:       ; what is under the middle of the view
         ldy aim_th
         cpy #$FF
         beq @out
@@ -255,15 +306,42 @@ weapon_tick:
         bcc @out
         lda #SND_PUNCH
         jsr snd_play
-:       jsr rnd
+:       jsr wburst                      ; each shot of the burst
+        lda #0
+        sta t3
+@dm:    jsr rnd
         and wdmg_and,x
         clc
         adc wdmg_add,x
+        adc t3
+        bcc :+
+        lda #255
+:       sta t3
+        dey
+        bne @dm
+        ldy aim_th
         jmp mon_hurt
 @out:   rts
 
-wdmg_and: .byte 15, 7, 31       ; fist 2-17, pistol 8-15, shotgun 60-91 (an imp has 60)
-wdmg_add: .byte 2, 8, 60
+; Y = the shots of weapon X's burst: 1, the chaingun's one and one more for
+; each 8 frames the frame took (3 at most), so that slow frames do not slow
+; its fire (a shot starts only on a drawn frame).
+wburst: ldy #1
+        cpx #3
+        bne @one
+        lda dt
+        lsr
+        lsr
+        lsr
+        cmp #2
+        bcc :+
+        lda #2
+:       tay
+        iny
+@one:   rts
+
+wdmg_and: .byte 15, 7, 31, 7    ; fist 2-17, pistol 8-15, shotgun 60-91 (an imp has 60), chaingun 8-15
+wdmg_add: .byte 2, 8, 60, 8
 
 ; A shot: monsters asleep within 512 units (along x and along y) wake.  It
 ; goes through walls, so it is kept short: at 1024 a few shots in the first
@@ -312,21 +390,20 @@ rnd:    lda seed
 ; --- damage -------------------------------------------------------------------------------
 ; Monster Y takes A.
 mon_hurt:
-.ifndef DUME_PROF
-        ldx th_kind,y                   ; a cacodemon's health is in quarters, a baron's in eighths:
-        cpx #TK_CACO                    ; a shotgun blast 15-23 or 8-12
-        bcc :++
-        cpx #TK_DEMON
-        bcs :++
-        lsr
-        lsr
-        cpx #TK_BARON
-        bne :+
-        lsr
-:       adc #1
-:
-.endif
         sta t0
+.ifndef DUME_PROF
+        ldx th_kind,y                   ; health in quarters, eighths or 32nds (mshift): a shotgun blast
+        lda mshift - TK_TROOPER,x       ; does a cacodemon 15-23, a baron 8-12, a boss 2-3
+        beq @whole
+        tax
+        lda t0
+:       lsr
+        dex
+        bne :-
+        adc #1
+        sta t0
+@whole:
+.endif
         lda th_st,y
         and #$7F
         cmp #MO_DYING
@@ -338,10 +415,12 @@ mon_hurt:
         bcc @die
         sta th_hp,y
 .ifndef DUME_PROF
-        cpx #TK_BARON                   ; a baron flinches one time in five
-        bne :+
+        ldx th_kind,y                   ; some flinch only now and then (mpain: in 256; 0 always)
+        lda mpain - TK_TROOPER,x
+        beq :+
+        sta t1
         jsr rnd
-        cmp #50
+        cmp t1
         bcs @out
 :
 .endif
@@ -365,7 +444,7 @@ mon_hurt:
         sta th_tm,y
         inc kills
 .ifndef DUME_PROF
-        cpx #TK_BARON                   ; the bosses that are left
+        cpx #BOSS_TK                    ; the bosses that are left (the level's: BOSSES in dume_conv.py)
         bne :+
         dec bossn
 :
@@ -407,6 +486,67 @@ player_hurt:
         lda #2
         sta $D020
         rts
+
+; --- the floor --------------------------------------------------------------------------------
+; Once a frame.  Every 55 frames (32 of Freedoom's tics) a damaging floor
+; hurts the viewer, unless the radiation suit is on (it lasts SUIT_T of
+; those, and the 20 floors burn through it one time in twenty); the border
+; is green while it is on.
+SUIT_T = 66
+floor_tick:
+        lda flasht
+        bne :+
+        ldx #0
+        lda suit
+        beq @b
+        ldx #5
+@b:     stx $D020
+:       sec
+        lda dmgt
+        sbc dt
+        sta dmgt
+        bcs @out
+        adc #55
+        sta dmgt
+        lda suit
+        beq :+
+        dec suit
+:       ldx vsec
+        lda sec_light,x
+        and #$30
+        beq @out
+        lsr
+        lsr
+        lsr
+        lsr
+        tax
+        lda suit
+        beq @hurt
+        cpx #3
+        bne @out
+        jsr rnd
+        cmp #13
+        bcs @out
+@hurt:  lda fdmg - 1,x
+        jmp player_hurt
+@out:
+.ifndef DUME_PROF
+        ldx vsec                        ; a crusher or a rising floor on the viewer: crushed, dt a frame
+        sec
+        lda ce_lo,x
+        sbc fl_lo,x
+        tay
+        lda ce_hi,x
+        sbc fl_hi,x
+        bne :+
+        cpy #48
+        bcs :+
+        lda dt
+        jmp player_hurt
+:
+.endif
+        rts
+fdmg:   .byte 5, 10, 20
 
 ; --- monsters and fireballs, once a frame ---------------------------------------------------
 things_tick:
@@ -489,7 +629,7 @@ mon_tick:
         sta th_frame,y
         lda #TK_CORPSE
         sta th_kind,y
-        cpx #TK_IMP                     ; a trooper leaves a clip, a sergeant its shotgun
+        cpx #TK_SPIDER                  ; a trooper leaves a clip, a sergeant its shotgun
         bcs @nodrop
         jsr spare_new
         bcs @nodrop
@@ -577,21 +717,26 @@ mon_tick:
 @walk:  jmp mon_walk
 
 ; Monster thi strikes: by its kind.
-; the monsters' sounds (trooper, sergeant, imp, cacodemon, baron, demon, spectre, lost soul) and the weapons' (pistol, shotgun)
+; the monsters' sounds (trooper, sergeant, spider, imp, cacodemon, baron, cyberdemon, demon, spectre,
+; lost soul) and the weapons'
 .if .defined(DUME_PROF) .or .defined(DUME_BENCH)
 ssnd = mon_speed                        ; (no sounds there: what these read does not matter)
 dsnd = mon_speed
 asnd = mon_speed
 .else
-ssnd:   .byte SND_POSIT, SND_POSIT, SND_BGSIT, SND_BGSIT, SND_BGSIT, SND_SGTSIT, SND_SGTSIT, SND_SGTSIT
-dsnd:   .byte SND_PODTH, SND_PODTH, SND_BGDTH, SND_BGDTH, SND_BGDTH, SND_SGTDTH, SND_SGTDTH, SND_SGTDTH
-asnd:   .byte SND_PISTOL, SND_SHOTGN, SND_CLAW, SND_CLAW, SND_CLAW, SND_SGTATK, SND_SGTATK, SND_SGTATK
+ssnd:   .byte SND_POSIT, SND_POSIT, SND_BGSIT, SND_BGSIT, SND_BGSIT, SND_BGSIT, SND_BGSIT, SND_SGTSIT, SND_SGTSIT, SND_SGTSIT
+dsnd:   .byte SND_PODTH, SND_PODTH, SND_BGDTH, SND_BGDTH, SND_BGDTH, SND_BGDTH, SND_BGDTH, SND_SGTDTH, SND_SGTDTH, SND_SGTDTH
+asnd:   .byte SND_PISTOL, SND_SHOTGN, SND_SHOTGN, SND_CLAW, SND_CLAW, SND_CLAW, SND_FIRSHT, SND_SGTATK, SND_SGTATK, SND_SGTATK
 .endif
-wsnd:   .byte SND_PISTOL, SND_SHOTGN
+wsnd:   .byte SND_PISTOL, SND_SHOTGN, SND_PISTOL, SND_FIRSHT
 mon_strike:
         ldx th_kind,y
         cpx #TK_IMP
         bcc @shoot
+.ifndef DUME_PROF
+        cpx #TK_CYBER                   ; the cyberdemon: rockets only
+        beq @far
+.endif
         lda mdist + 1                   ; imp or demon: in reach?
         bne @far
         lda mdist
@@ -621,7 +766,7 @@ mon_strike:
 @cl:    clc
         adc #3
         jmp player_hurt
-@far:   cpx #TK_DEMON                   ; imp, cacodemon or baron: a fireball
+@far:   cpx #TK_DEMON                   ; imp, cacodemon or baron: a fireball; the cyberdemon a rocket
         bcs @out
         bit mvis                        ; a fireball: only at what it sees
         bpl @out
@@ -632,6 +777,15 @@ mon_strike:
         bpl @out
         lda asnd - TK_TROOPER,x
         jsr snd_play
+.ifndef DUME_PROF
+        cpx #TK_SPIDER                  ; the spider: a burst that hits, 10-25
+        bne :+
+        jsr rnd
+        and #15
+        adc #10
+        jmp player_hurt
+:
+.endif
         jsr rnd                         ; half of them: 3-10, a sergeant's 6-13
         bmi @out
         jsr rnd
@@ -766,7 +920,11 @@ mon_face2:                              ; ... or the way (msx, msy) points
 ; by (y sign + 1) * 3 + (x sign + 1): angle / 256
 face8:  .byte 160, 192, 224, 128, 1, 0, 96, 64, 32
 
-mon_speed: .byte 1, 1, 1, 1, 1, 3, 3, 3 ; map units a frame: trooper, sergeant, imp, cacodemon, baron, demon, spectre, lost soul
+mon_speed: .byte 1, 1, 1, 1, 1, 1, 1, 3, 3, 3   ; map units a frame (in TK order: trooper ... lost soul)
+.ifndef DUME_PROF
+mshift:    .byte 0, 0, 5, 0, 2, 3, 5, 0, 0, 0   ; health kept in 2^n ths (cacodemon 4, baron 8, bosses 32)
+mpain:     .byte 0, 0, 40, 0, 0, 50, 20, 0, 0, 0 ; flinches when rnd is under this (0: always)
+.endif
 
 ; Monster thi walks at the viewer: both ways, else along x, else along y.
 mon_walk:
@@ -975,10 +1133,8 @@ ball_new:
         bcc :+
         rts                             ; all in use
 :
-.ifndef DUME_PROF
         lda th_kind,y                   ; who threw it (Y: thi), for what it does
         sta th_hp,x
-.endif
         lda #TK_BALL
         sta th_kind,x
         lda #FR_BALL
@@ -989,9 +1145,8 @@ ball_new:
         MOV16 mdy, t2
         jmp ball_aim
 
-; A spare thing X where thing thi is (carry set: none free); not yet in a
-; bucket, its kind still to be set.
-spare_new:
+; A free spare thing X (carry set: none).
+spare_find:
         ldx #MAP_NTHINGS
 :       lda th_kind,x
         beq :+
@@ -999,6 +1154,15 @@ spare_new:
         cpx #MAP_MAXTH
         bne :-
         sec
+        rts
+:       clc
+        rts
+
+; A spare thing X where thing thi is (carry set: none free); not yet in a
+; bucket, its kind still to be set.
+spare_new:
+        jsr spare_find
+        bcc :+
         rts
 :       ldy thi
         lda th_x,y
@@ -1055,12 +1219,36 @@ ball_aim:
         rts
 
 ball_tick:
-        lda gclk                        ; it flickers
+        lda th_hp,y                     ; (who threw it, or a burst)
+        cmp #OWN_BOOM
+        bne @fly
+        jsr tm_dec                      ; a rocket's burst: three frames, then gone
+        bne :+
+        jmp @gone
+:       lda th_tm,y
+        lsr
+        lsr
+        eor #$FF
+        sec
+        adc #FR_BOOM + 2
+        sta th_frame,y
+        rts
+@fly:   ldx #FR_ROCKETB                 ; the viewer's rocket, seen from behind
+        cmp #OWN_VIEWER
+        beq @fr
+.ifndef DUME_PROF
+        ldx #FR_ROCKET                  ; the cyberdemon's, coming
+        cmp #TK_CYBER
+        beq @fr
+.endif
+        lda gclk                        ; a fireball: it flickers
         lsr
         lsr
         and #1
         clc
         adc #FR_BALL
+        tax
+@fr:    txa
         sta th_frame,y
         jsr tm_dec
         bne :+
@@ -1075,11 +1263,9 @@ ball_tick:
 :       clc
         adc th_x,y
         sta nx
-        sta th_x,y
         txa
         adc th_x + MAP_MAXTH,y
         sta nx + 1
-        sta th_x + MAP_MAXTH,y
         ldx #0
         lda bvy - MAP_NTHINGS,y
         bpl :+
@@ -1087,23 +1273,46 @@ ball_tick:
 :       clc
         adc th_y,y
         sta ny
-        sta th_y,y
         txa
         adc th_y + MAP_MAXTH,y
         sta ny + 1
-        sta th_y + MAP_MAXTH,y
-        jsr cell_at                     ; a wall or a closed door: out
+        jsr cell_at                     ; a wall or a closed door: out (where it was)
         ldx cellv
         cpx #$FF
-        beq @gone
+        beq @wall
         jsr sec_open
-        bcc @gone
-        jsr mon_delta                   ; the viewer: hit
+        bcc @wall
+        ldy thi
+        lda nx
+        sta th_x,y
+        lda nx + 1
+        sta th_x + MAP_MAXTH,y
+        lda ny
+        sta th_y,y
+        lda ny + 1
+        sta th_y + MAP_MAXTH,y
+        lda th_hp,y
+        cmp #OWN_VIEWER
+        bne @pl
+        jsr rk_hit                      ; the viewer's rocket: into a monster?
+        bcc @next
+        jsr rnd                         ; 20-147 to the one it hits, then the burst
+        and #127
+        adc #20
+        jsr mon_hurt
+        jmp @burst
+@pl:    jsr mon_delta                   ; the viewer: hit
         lda mdist + 1
-        bne :+
+        bne @next
         lda mdist
         cmp #24
-        bcs :+
+        bcs @next
+.ifndef DUME_PROF
+        ldy thi                         ; the cyberdemon's rocket bursts
+        lda th_hp,y
+        cmp #TK_CYBER
+        beq @burst
+.endif
         jsr rnd                         ; a fireball: 3-10, a baron's 8-64
         and #7
 .ifndef DUME_PROF
@@ -1120,14 +1329,174 @@ ball_tick:
         adc #3
         jsr player_hurt
         jmp @gone
-:       dec bstep
-        bne @sub
+@next:  dec bstep
+        beq :+
+        jmp @sub
+:       jmp th_locate
+@wall:  ldy thi
+        lda th_hp,y
+        cmp #OWN_VIEWER
+        beq @burst
+.ifndef DUME_PROF
+        cmp #TK_CYBER
+.endif
+        bne @gone
+@burst: jsr boom                        ; a rocket bursts where it is
+        ldy thi
+        lda #OWN_BOOM
+        sta th_hp,y
+        lda #11
+        sta th_tm,y
+        lda #FR_BOOM
+        sta th_frame,y
+        lda #SND_SHOTGN
+        jsr snd_play
         jmp th_locate
 @gone:  ldy thi
         jsr th_unlink
         ldy thi
         lda #TK_NONE
         sta th_kind,y
+        rts
+
+; --- rockets ------------------------------------------------------------------------------------
+OWN_VIEWER = 1                  ; a ball's th_hp: the viewer's rocket (else who threw it)
+OWN_BOOM   = 2                  ; a rocket's burst
+
+; The viewer fires a rocket: a spare thing at the viewer, 8 units a step
+; along the view.
+rocket_new:
+        jsr trig                        ; (the angle now: no frame has been drawn yet at a start)
+        jsr spare_find
+        bcs @out
+        lda px
+        sta th_x,x
+        lda px + 1
+        sta th_x + MAP_MAXTH,x
+        lda py
+        sta th_y,x
+        lda py + 1
+        sta th_y + MAP_MAXTH,x
+        lda #TK_BALL
+        sta th_kind,x
+        lda #OWN_VIEWER
+        sta th_hp,x
+        lda #240
+        sta th_tm,x
+        lda cosv + 1                    ; (64 units along the view) / 8
+        jsr @s8
+        sta bvx - MAP_NTHINGS,x
+        lda sinv + 1
+        jsr @s8
+        sta bvy - MAP_NTHINGS,x
+        stx thi
+        jmp th_locate
+@s8:    ldy #3
+:       cmp #$80
+        ror a
+        dey
+        bne :-
+@out:   rts
+
+; Carry set: a monster alive within 24 of thing thi (Y: it).
+rk_hit: ldy #MAP_NTHINGS - 1
+@l:     lda th_kind,y
+        cmp #TK_TROOPER
+        bcc @n
+        lda th_st,y
+        and #$7F
+        cmp #MO_DYING
+        bcs @n
+        jsr tdelta
+        jsr near128
+        bcs @n
+        cmp #24
+        bcs @n
+        sec
+        rts
+@n:     dey
+        cpy #$FF
+        bne @l
+        clc
+        rts
+
+; Thing thi bursts: each monster within 128 takes 128 less its distance
+; (about), and so does the viewer; not a cyberdemon.
+boom:   ldy #MAP_NTHINGS - 1
+@l:     lda th_kind,y
+        cmp #TK_TROOPER
+        bcc @n
+        cmp #TK_CYBER
+        beq @n
+        sty bi
+        jsr tdelta
+        jsr near128
+        bcs @n0
+        eor #$7F
+        jsr mon_hurt
+@n0:    ldy bi
+@n:     dey
+        cpy #$FF
+        bne @l
+        jsr mon_delta
+        lda mdist + 1
+        bne @out
+        lda mdist
+        bmi @out
+        eor #$7F
+        jmp player_hurt
+@out:   rts
+
+; t0-t3 = thing Y's place - thing thi's (x, y).
+tdelta: ldx thi
+        sec
+        lda th_x,y
+        sbc th_x,x
+        sta t0
+        lda th_x + MAP_MAXTH,y
+        sbc th_x + MAP_MAXTH,x
+        sta t1
+        sec
+        lda th_y,y
+        sbc th_y,x
+        sta t2
+        lda th_y + MAP_MAXTH,y
+        sbc th_y + MAP_MAXTH,x
+        sta t3
+        rts
+
+; Carry clear: (t0-t1, t2-t3) is within 128 on both axes, and A about its
+; length (the longer and half the shorter) is under 128.  Keeps Y.
+near128:
+        ldx #2
+@ax:    lda t1,x
+        bpl @p
+        cmp #$FF
+        bne @far
+        lda t0,x                        ; - d - 1
+        eor #$FF
+        bpl @s
+        bmi @far
+@p:     bne @far
+        lda t0,x
+        bmi @far
+@s:     sta t4,x
+        dex
+        dex
+        bpl @ax
+        lda t4
+        cmp t6
+        bcs :+
+        ldx t6                          ; t4 the longer
+        sta t6
+        stx t4
+:       lda t6
+        lsr
+        clc
+        adc t4
+        cmp #128
+        rts
+@far:   sec
         rts
 
 ; Carry set: sector X has room in it (32 units and more from floor to
@@ -1212,14 +1581,17 @@ aim_th:   .res 1                ; the monster under the middle of the view, $FF 
 aim_S:    .res 2                ; and its scale
 seed:     .res 1
 kills:    .res 1
-bossn:    .res 1                ; barons left before the boss lines (0: now, then 255)
+bossn:    .res 1                ; bosses left before the boss lines or the end (0: now, then 255)
 nmons:    .res 1
 flasht:   .res 1                ; frames until the border is black again
+suit:     .res 1                ; the radiation suit: floor_tick's steps left
+dmgt:     .res 1                ; frames to floor_tick's next step
 gclk:     .res 1                ; frames, for animations
 mvis:     .res 1
 mkind:    .res 1
 gatk:     .res 1                ; frames until the next attack from afar may start
 bstep:    .res 1                ; a fireball's steps left this frame
+bi:      .res 1                 ; boom's thing
 lq:       .res 4                ; los_short: a quarter of the way (x, y), places left
 lqn:      .res 1
 mdx:      .res 2                ; mon_delta's: viewer - thing, sizes, distance

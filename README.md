@@ -5,7 +5,7 @@ own for Doom-format maps. It plays the maps of the free Freedoom data
 (Phase 1), one after another: textured walls with upper and lower parts,
 sector heights, flat-coloured floors and ceilings, light levels; doors,
 lifts and the exit switch; the map's things and monsters as sprites; fist,
-pistol and shotgun; a status bar; sound effects on the SID's three voices.
+pistol, shotgun and chaingun, the backpack; a status bar; sound effects on the SID's three voices.
 
 It draws the way id Tech 1 does, front to back through the map's BSP tree,
 but every pixel is put down by VIC-X's DMA engine: the 6502 walks the BSP
@@ -100,7 +100,7 @@ REST (that needs the TRX64 tools' `c64u` module: `TRX64_TOOLS`).
 | Fire | shoot (the fist, when the ammunition is out) |
 | Space | use: doors, lifts, switches |
 | `,` and `.` | step sideways |
-| `1` `2` `3` | fist, pistol, shotgun (the shotgun has to be found) |
+| `1` - `5` | fist, pistol, shotgun, chaingun, rocket launcher (all but the first two have to be found) |
 | F1 | detail: automatic, high, low (low draws every second column two wide) |
 | F3 | window: narrow (128 of the 160 columns; it starts so) or full |
 | F5 | far walls: textured (it starts so), or flat, in their texture's average colour |

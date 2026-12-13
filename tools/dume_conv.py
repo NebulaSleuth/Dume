@@ -277,7 +277,7 @@ def grid(m, ox, oy, sh, gw, gh):
 
 
 # line specials.  Game line kinds: the action in bits 0-2, then flags.
-LN_DOOR, LN_STAY, LN_LIFT, LN_EXIT, LN_TELE = 0, 1, 2, 3, 4
+LN_DOOR, LN_STAY, LN_LIFT, LN_EXIT, LN_TELE, LN_STOP, LN_LOOP = 0, 1, 2, 3, 4, 5, 6
 LN_ONCE, LN_WALK, LN_BLUE, LN_YELLOW, LN_RED = 8, 16, 32, 64, 128
 W1, WR, S1, SR = LN_ONCE | LN_WALK, LN_WALK, LN_ONCE, 0        # walked over or used, once or again
 # special -> (trigger and key, action, what the mover's other end is, speed in
@@ -337,21 +337,38 @@ for _trig, _act, _end, _speed, _behind, _nums in (
         (S1, LN_STAY, "stairs8", 1, False, (7,)), (W1, LN_STAY, "stairs8", 1, False, (8,)),
         (W1, LN_STAY, "stairs16", 4, False, (100,)), (S1, LN_STAY, "stairs16", 4, False, (127,)),
         (S1, LN_EXIT, None, 0, False, (11, 51)), (W1, LN_EXIT, None, 0, False, (52, 124)),
-        (W1, LN_TELE, None, 0, False, (39,)), (WR, LN_TELE, None, 0, False, (97,))):
+        (W1, LN_TELE, None, 0, False, (39,)), (WR, LN_TELE, None, 0, False, (97,)),
+        # crushers (the ceiling down to 8 above the floor and up again, until stopped) and perpetual
+        # platforms (the floor down to the lowest around, a wait, and up again); their stops
+        (W1, LN_LOOP, "crush", 2, False, (6,)), (W1, LN_LOOP, "crush", 1, False, (25, 141)),
+        (WR, LN_LOOP, "crush", 2, False, (77,)), (WR, LN_LOOP, "crush", 1, False, (73,)),
+        (S1, LN_LOOP, "crush", 1, False, (49,)),
+        (W1, LN_LOOP, "lowest", 2, False, (53,)), (WR, LN_LOOP, "lowest", 2, False, (87,)),
+        (W1, LN_STOP, "stop", 0, False, (54, 57)), (WR, LN_STOP, "stop", 0, False, (74, 89)),
+        (W1, LN_STAY, "lowceil8", 1, False, (56,)),         # the floor up to crush
+        (S1, LN_STAY, "donut", 1, False, (9,)),
+        (W1, LN_LIFT, "shut", 1, False, (16,))):            # (shut, open again after the doors' wait, not 30 s)
     for _n in _nums:
         SPECIALS[_n] = (_trig | _act, _end, _speed, _behind)
 # specials that change nothing the game has (lights, scrolling walls, monsters' teleporters)
 SPECIALS_NONE = (12, 13, 17, 35, 48, 79, 80, 81, 104, 125, 126, 138, 139)
-CEILING_ENDS = ("open", "shut", "ceilhigh")
+CEILING_ENDS = ("open", "shut", "ceilhigh", "crush")
 MV_FLOOR = 1                     # mover kind: the floor moves (else the ceiling)
+
+
+# the levels whose boss's death does something: (its thing type, what): the floors tagged 666 go
+# down to the lowest around, or the level ends (those have no exit line)
+BOSSES = {"E1M8": (3003, "lower"), "E2M8": (16, "exit"), "E3M8": (7, "exit"), "E4M8": (7, "lower")}
 
 
 def specials(m):
     """The map's line specials as movers (a sector whose floor or ceiling
     travels between its height in the WAD and `act'), game lines (a line,
     what it does, the mover it starts or the place it teleports to) and
-    those places (x, y, angle, sector).  A sector has one mover: a second
-    special that wants another end for it is left out (-> skipped)."""
+    those places (x, y, angle, sector).  A sector may have several movers
+    (another end, or the other plane): the engine stops a sector's others of
+    the same plane when one starts.  Crushers and perpetual platforms are
+    LN_LOOP movers, which LN_STOP lines hold."""
     around = {}                                     # sector -> sectors across its two-sided lines
     for ld in m.lines:
         if ld.left != 0xFFFF and ld.right != 0xFFFF:
@@ -359,7 +376,7 @@ def specials(m):
             if a != b:
                 around.setdefault(a, set()).add(b)
                 around.setdefault(b, set()).add(a)
-    movers, index, lines, dests, skipped = [], {}, [], [], set()
+    movers, index, lines, dests, skipped, stops = [], {}, [], [], set(), []
 
     def end(si, what, step=0):
         sec = m.sectors[si]
@@ -374,6 +391,10 @@ def specials(m):
             return (max(k.floor for k in nb) if nb else sec.floor) + (8 if what == "highest8" else 0)
         if what == "lowceil":
             return min([sec.ceil] + [k.ceil for k in nb])
+        if what == "lowceil8":
+            return min([sec.ceil] + [k.ceil for k in nb]) - 8
+        if what == "crush":
+            return sec.floor + 8
         if what == "next":
             return min([k.floor for k in nb if k.floor > sec.floor], default=sec.floor)
         if what == "ceilhigh":
@@ -382,13 +403,30 @@ def specials(m):
             return sec.floor + int(what[2:])
         raise AssertionError(what)
 
-    def mover(si, floor, speed, act):
-        if si not in index:
+    def mover(si, floor, speed, act, loop=False):
+        key = (si, floor, act, loop)
+        if key not in index:
             sec = m.sectors[si]
-            index[si] = len(movers)
-            movers.append(dict(sector=si, floor=floor, rest=sec.floor if floor else sec.ceil, act=act, speed=speed))
-        mv = movers[index[si]]
-        return index[si] if mv["floor"] == floor and mv["act"] == act else None
+            index[key] = len(movers)
+            movers.append(dict(sector=si, floor=floor, rest=sec.floor if floor else sec.ceil, act=act, speed=speed,
+                               loop=loop))
+        return index[key]
+
+    def donut(si):
+        """the donut: the ring around si up to the floor outside it, si down to it"""
+        def other(s, besides):
+            for ld in m.lines:
+                if ld.left == 0xFFFF or ld.right == 0xFFFF:
+                    continue
+                a, b = m.sides[ld.right].sector, m.sides[ld.left].sector
+                if s in (a, b) and (b if a == s else a) not in (s, besides):
+                    return b if a == s else a
+            return None
+        ring = other(si, None)
+        out = other(ring, si) if ring is not None else None
+        if out is None:
+            return []
+        return [(ring, m.sectors[out].floor), (si, m.sectors[out].floor)]
 
     def stairs(si, step):
         """the sectors of a staircase from si and the height each rises to"""
@@ -432,8 +470,13 @@ def specials(m):
                 dests.append(d)
             lines.append(dict(rec, dest=dests.index(d)))
             continue
+        if what == "stop":
+            stops.append(rec | dict(tag=ld.tag))
+            continue
         floor = what not in CEILING_ENDS
-        if behind:
+        if what == "donut":
+            targets = [t for k, sec in enumerate(m.sectors) if sec.tag == ld.tag for t in donut(k)]
+        elif behind:
             targets = [(m.sides[ld.left].sector, end(m.sides[ld.left].sector, what))] if ld.left != 0xFFFF else []
         elif what.startswith("stairs"):
             targets = [t for k, sec in enumerate(m.sectors) if sec.tag == ld.tag
@@ -441,24 +484,22 @@ def specials(m):
         else:
             targets = [(k, end(k, what)) for k, sec in enumerate(m.sectors) if sec.tag == ld.tag]
         for si, h in targets:
-            t = mover(si, floor, speed, h)
-            if t is None:
-                skipped.add(ld.special)
-            else:
-                lines.append(dict(rec, mover=t))
-    # a level with barons and sectors tagged 666: the floors go down to the lowest around when
-    # the last baron dies (dume_ai.s boss_go): S1 lines first in every zone's list, at no place
+            lines.append(dict(rec, mover=mover(si, floor, speed, h, act == LN_LOOP)))
+    for rec in stops:                               # a stop: the loop movers of its tagged sectors
+        for k, mv in enumerate(movers):
+            if mv["loop"] and m.sectors[mv["sector"]].tag == rec["tag"]:
+                lines.append(dict(rec, mover=k))
+    # a level whose boss's death lowers the floors tagged 666 (BOSSES): they go down to the lowest
+    # around when the last one dies (dume_ai.s boss_go): S1 lines first in every zone's list, at no place
     boss = []
-    if any(t.type == 3003 for t in m.things if t.flags & 2 and not t.flags & 16):
+    if BOSSES.get(m.name, (0, ""))[1] == "lower":
         for si, sec in enumerate(m.sectors):
             if sec.tag != 666:
                 continue
             t = mover(si, True, 1, end(si, "lowest"))
             line = next(i for i, ld in enumerate(m.lines)
                         if si in (m.sides[s].sector for s in (ld.right, ld.left) if s != 0xFFFF))
-            if t is None:
-                skipped.add(666)
-            else:
+            if True:
                 boss.append(dict(line=line, x1=-32768, y1=-32768, x2=-32768, y2=-32768, kind=S1 | LN_STAY,
                                  mover=t, dest=None, boss=True))
     return movers, boss + lines, dests, sorted(skipped)
@@ -467,15 +508,19 @@ def specials(m):
 # --- things and their sprites ---------------------------------------------------
 # thing kinds (th_kind); the engine's TK_* constants come from here
 TK = dict(NONE=0, BONUS_H=1, BONUS_A=2, STIM=3, MEDI=4, CLIP=5, AMMO=6, SHELLS=7, SBOX=8, SHOTGUN=9,
-          ARMOUR1=10, ARMOUR2=11, BLUEKEY=12, SOUL=13, YELKEY=14, REDKEY=15, DECOR=20, CORPSE=21, BALL=24, PUFF=25,
-          TROOPER=32, SERGEANT=33, IMP=34, CACO=35, BARON=36, DEMON=37, SPECTRE=38, LOST=39)
+          ARMOUR1=10, ARMOUR2=11, BLUEKEY=12, SOUL=13, YELKEY=14, REDKEY=15, CHAINGUN=16, LAUNCHER=17,
+          ROCKET=18, RBOX=19, BACKPACK=20, SUIT=21, DECOR=22, CORPSE=23, BALL=24, PUFF=25,
+          TROOPER=32, SERGEANT=33, SPIDER=34, IMP=35, CACO=36, BARON=37, CYBER=38, DEMON=39, SPECTRE=40,
+          LOST=41)   # (shooters below IMP; IMP to DEMON throw; from DEMON they bite)
 # map thing type -> (kind, sprite lump)
 ITEMS = {2014: ("BONUS_H", "BON1A0"), 2015: ("BONUS_A", "BON2A0"), 2011: ("STIM", "STIMA0"),
          2012: ("MEDI", "MEDIA0"), 2007: ("CLIP", "CLIPA0"), 2048: ("AMMO", "AMMOA0"),
          2008: ("SHELLS", "SHELA0"), 2049: ("SBOX", "SBOXA0"), 2001: ("SHOTGUN", "SHOTA0"),
          2018: ("ARMOUR1", "ARM1A0"), 2019: ("ARMOUR2", "ARM2A0"), 5: ("BLUEKEY", "BKEYA0"), 40: ("BLUEKEY", "BSKUA0"), 6: ("YELKEY", "YKEYA0"),
          39: ("YELKEY", "YSKUA0"), 13: ("REDKEY", "RKEYA0"), 38: ("REDKEY", "RSKUA0"),
-         2013: ("SOUL", "SOULA0"),
+         2013: ("SOUL", "SOULA0"), 2002: ("CHAINGUN", "MGUNA0"), 8: ("BACKPACK", "BPAKA0"),
+         2025: ("SUIT", "SUITA0"), 2003: ("LAUNCHER", "LAUNA0"), 2010: ("ROCKET", "ROCKA0"),
+         2046: ("RBOX", "BROKA0"),
          2035: ("DECOR", "BAR1A0"), 47: ("DECOR", "SMITA0"), 54: ("DECOR", "TRE2A0"), 43: ("DECOR", "TRE1A0"),
          2028: ("DECOR", "COLUA0"), 48: ("DECOR", "ELECA0"), 15: ("DECOR", "PLAYN0"), 10: ("DECOR", "PLAYW0"),
          12: ("DECOR", "PLAYW0"), 24: ("DECOR", "POL5A0"), 26: ("DECOR", "POL6A0"),
@@ -485,13 +530,16 @@ MONSTERS = {3004: ("TROOPER", "POSS", 20), 9: ("SERGEANT", "SPOS", 30), 3001: ("
             3002: ("DEMON", "SARG", 150), 58: ("SPECTRE", "SARG", 150),
             3003: ("BARON", "BOSS", 125),   # (a baron's 1000 in eighths: what it takes is divided by 8)
             3005: ("CACO", "HEAD", 100),    # (a cacodemon's 400 in quarters)
-            3006: ("LOST", "SKUL", 100)}
+            3006: ("LOST", "SKUL", 100),
+            16: ("CYBER", "CYBR", 125),     # (4000 in 32nds)
+            7: ("SPIDER", "SPID", 94)}      # (3000 in 32nds)
 MFRAMES = {"POSS": ("ABCD", "EFE", "G", "HIJKL"), "SPOS": ("ABCD", "EFE", "G", "HIJKL"),
            "TROO": ("ABCD", "EFG", "H", "IJKLM"), "SARG": ("ABCD", "EFG", "H", "IJKMN"),
            "BOSS": ("ABCD", "EFG", "H", "IJKMO"), "HEAD": ("AAAA", "BCD", "E", "GHIJL"),
-           "SKUL": ("ABAB", "CDC", "E", "FGHIK")}
+           "SKUL": ("ABAB", "CDC", "E", "FGHIK"), "CYBR": ("ABCD", "EFE", "G", "HJLNP"),
+           "SPID": ("ABCD", "GHG", "I", "KLNPS")}
 FULLBRIGHT = {"SKUL"}            # drawn unshaded, as Freedoom has them
-MONSTER_ORDER = ("POSS", "SPOS", "TROO", "HEAD", "BOSS", "SARG", "SKUL")   # the engine's mon_fr (TK order)
+MONSTER_ORDER = ("POSS", "SPOS", "SPID", "TROO", "HEAD", "BOSS", "CYBR", "SARG", "SKUL")   # the engine's mon_fr (TK order)
 M_WALK, M_ATTACK, M_PAIN, M_DEATH, M_FRAMES = 0, 32, 35, 36, 41    # a monster's frames, from its first
 # other sprites the game draws: (symbol, lump, shaded)
 EXTRA = [("BALL", "BAL1A0", 0), ("BALL2", "BAL1B0", 0), ("BALLX", "BAL1C0", 0), ("BALLX2", "BAL1D0", 0),
@@ -501,8 +549,15 @@ EXTRA = [("BALL", "BAL1A0", 0), ("BALL2", "BAL1B0", 0), ("BALLX", "BAL1C0", 0), 
          ("PISTOL", "PISGA0", 0), ("PISTOL2", "PISGB0", 0), ("PISTOL3", "PISGC0", 0), ("PISTOLF", "PISFA0", 0),
          ("SHOTGUN", "SHTGA0", 0), ("SHOTGUN2", "SHTGB0", 0), ("SHOTGUN3", "SHTGC0", 0),
          ("SHOTGUN4", "SHTGD0", 0), ("SHOTGUNF", "SHTFA0", 0),
+         ("CHAIN", "CHGGA0", 0), ("CHAIN2", "CHGGB0", 0), ("CHAINF", "CHGFA0", 0),
+         ("LAUNCH", "MISGA0", 0), ("LAUNCH2", "MISGB0", 0), ("LAUNCHF", "MISFA0", 0),
+         ("ROCKET", "MISLA1", 0), ("ROCKETB", "MISLA5", 0),
+         ("BOOM", "MISLB0", 0), ("BOOM2", "MISLC0", 0), ("BOOM3", "MISLD0", 0),   # (in a row)
          ("DROP_SHOT", "SHOTA0", 1), ("DROP_CLIP", "CLIPA0", 1)]
 SPARE_THINGS = 16                # slots for fireballs and what dead monsters drop
+# sector special -> what its floor does to the viewer (sec_light's bits 4-5): 1 5 health, 2 10,
+# 3 20 (and through the radiation suit now and then); 4 also flickers, 11 ends E1M8 (not done)
+FLOOR_DAMAGE = {7: 1, 5: 2, 16: 3, 4: 3, 11: 3}
 
 
 class Sprites:
@@ -549,13 +604,18 @@ class Sprites:
         W, H, left, top = struct.unpack_from("<HHhh", d, 0)
         _, _, cols = self.w.picture(self.lumps[lump])
         w2, h2 = W, H
-        assert w2 < 256 and h2 < 256, lump
+        assert h2 < 256, lump
         base = []
         for x in range(w2):
             col = [None] * h2
             for row, v in cols[x]:
                 col[row] = v
             base.append(col)
+        if w2 > 255:                                # (the spider's frames: 256 wide, mostly empty)
+            used = [x for x in range(w2) if any(v is not None for v in base[x])]
+            base = base[used[0]:used[-1] + 1]
+            left -= used[0]
+            W = w2 = len(base)
         off = len(self.data)
         for lev in (self.levels if shaded else [0]):
             cm = self.cmaps[lev]
@@ -567,6 +627,7 @@ class Sprites:
                         v = cm[v]
                         self.data.append(self.swap if v == self.trans else v)
         clamp = lambda v: max(-128, min(127, v))    # noqa: E731
+        assert w2 < 256, lump
         return off, w2, h2, clamp(left // 2), clamp(top // 2), W
 
     def records(self, base):
@@ -1235,7 +1296,7 @@ def convert(wadpath, mapname, budget):
         sect_rows["fl_hi"].append((s.floor >> 8) & 255)
         sect_rows["ce_lo"].append(s.ceil & 255)
         sect_rows["ce_hi"].append((s.ceil >> 8) & 255)
-        sect_rows["sec_light"].append(min(15, s.light >> 4))
+        sect_rows["sec_light"].append(min(15, s.light >> 4) | FLOOR_DAMAGE.get(s.special, 0) << 4)
         fc = flat_colour(s.floorpic, s.light, False)
         cc = flat_colour(s.ceilpic, s.light, True)
         skycol = nearest(pal, (88, 96, 120))
@@ -1370,8 +1431,10 @@ def convert(wadpath, mapname, budget):
                  (z0["gx"], RAM_GAME, len(zinfo[zstart]["game"]))]
     nmons = sum(1 for t in thinglist if t["kind"] >= TK["TROOPER"])
     nboss = sum(1 for g in glines if g.get("boss"))
+    boss_tk = TK[MONSTERS[BOSSES[mapname][0]][0]] if mapname in BOSSES else 0
     consts = dict(SPRTAB_X=sprtab_x, MAP_NTHINGS=nth, MAP_MAXTH=nth + SPARE_THINGS, MAP_NMONS=min(255, nmons),
-                  BOSS_LINES=nboss, BOSS_N=sum(1 for t in thinglist if t["kind"] == TK["BARON"]) if nboss else 0,
+                  BOSS_LINES=nboss, BOSS_N=sum(1 for t in thinglist if t["kind"] == boss_tk),
+                  BOSS_TK=boss_tk, BOSS_EXIT=int(BOSSES.get(mapname, (0, ""))[1] == "exit"),
                   M_WALK=M_WALK, M_ATTACK=M_ATTACK, M_PAIN=M_PAIN, M_DEATH=M_DEATH)
     consts.update({"TK_" + k: v for k, v in TK.items()})
     consts.update({"FR_" + k: (v[0] if isinstance(v, list) else v) for k, v in frames.items()})

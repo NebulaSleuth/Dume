@@ -28,6 +28,8 @@ LN_STAY = 1
 LN_LIFT = 2
 LN_EXIT = 3
 LN_TELE = 4                     ; to a place: ln_mv is its number (tp_x, tp_y, tp_a, tp_z)
+LN_STOP = 5                     ; holds a crusher or a perpetual platform where it is
+LN_LOOP = 6                     ; starts one: its mover goes and comes back until stopped
 LN_ONCE = 8
 LN_WALK = 16
 LN_KEYS = $E0                   ; the keys it needs: blue 32, yellow 64, red 128 (pkeys has the same bits)
@@ -39,6 +41,8 @@ MS_WAIT = 2
 MS_BACK = 3
 MS_HELD = 4                     ; at the other end for good
 MS_GOST = 5                     ; to the other end, to stay
+MS_LOOP = $80                   ; (bit 7: a crusher or perpetual platform: at rest it goes again;
+                                ; a crusher turns at the other end at once)
 
 HUD_LINE = $0400 + 21 * 40      ; the status bar: a rule, values, weapons, messages
 HUD_VAL  = $0400 + 22 * 40
@@ -92,11 +96,13 @@ keys:   lda kdown
         bne @f5
 :       lda #0
 @f5:    sta kf5
-        lda #$FD                        ; column 1: 3
+        lda #$FD                        ; column 1: 3, and 4 (bit 3, for ktest)
         sta $DC00
         lda $DC01
+        eor #$FF
+        sta t2
         lsr
-        bcs :+
+        bcc :+
         lda kdown
         ora #K_3
         sta kdown
@@ -116,17 +122,22 @@ keys:   lda kdown
         lda kdown
         ora #K_RIGHT
         sta kdown
-:       lda t0                          ; the test keys: + and - (column 5), X (column 2)
-        and #$09
+:       lda t0                          ; ktest: the test keys + $02 and - $10 (column 5), X $80
+        and #$09                        ; (column 2); and 4 $08 (column 1), 5 $01 (column 2)
+        asl
+        sta t1
+        lda t2
+        and #$08
+        ora t1
         sta t1
         lda #$FB
         sta $DC00
         lda $DC01
-        bmi :+
-        lda t1
-        ora #$80
+        eor #$FF
+        and #$81
+        ora t1
         sta t1
-:       lda ktest
+        lda ktest
         eor #$FF
         and t1
         sta ktedge
@@ -140,115 +151,10 @@ keys:   lda kdown
         sta kedge
         rts
 
-; --- a new game --------------------------------------------------------------------
-game_init:
-        ldx #MAP_NMOVERS - 1
-        lda #MS_REST
-:       sta mv_st,x
-        dex
-        bpl :-
-        lda #100
-        sta health
-        lda #0
-        sta armour
-        sta shells
-        sta pkeys
-        sta gstate
-        sta msgt
-        sta gt_fr
-        sta gt_sec
-        sta gt_min
-        sta kdown
-        sta wtime
-        sta gatk
-        sta kf3
-        sta kf5
-        sta ktest
-        sta dcnt
-.ifdef DUME_LOW                         ; (builds that stay in low or in high detail: to time
-        lda #2                          ; and to look at them; VICE at 1 MHz is always "slow")
-        sta detail
-        lda #1
-.elseif .defined(DUME_HIGH)
-        lda #1
-        sta detail
-        lda #0
-.else
-        sta detail
-.endif
-        sta lowd_next
-        sta kills
-        sta flasht
-        sta $D020
-        lda #MAP_NMONS                  ; how many monsters there are
-        sta nmons
-.ifndef DUME_PROF
-.ifdef TEST_BOSS
-        lda #0                          ; (a test: the boss lines at once)
-.else
-        lda #BOSS_N
-.endif
-        sta bossn
-.endif
-        lda #50
-        sta bullets
-        lda #3                          ; fist and pistol
-        sta wowned
-        lda #1
-        sta weapon
-        lda carry_buf                   ; brought from the level before: health, armour,
-        cmp #CARRY_MAGIC                ; ammunition, weapons (not the key)
-        bne :++
-        ldx #6
-:       lda carry_buf + 1,x
-        sta health,x
-        dex
-        bpl :-
-:
-        ; the status bar
-        ldx #39
-:       lda #$43                        ; a rule
-        sta HUD_LINE,x
-        lda #11
-        sta HUD_LINE + HUD_COL,x
-        lda hud_val,x
-        and #$3F
-        sta HUD_VAL,x
-        lda hud_wpn,x
-        and #$3F
-        sta HUD_WPN,x
-        lda #$20
-        sta HUD_MSG,x
-        lda #15
-        sta HUD_VAL + HUD_COL,x
-        lda #7
-        sta HUD_MSG + HUD_COL,x
-        dex
-        bpl :-
-        ldx #2
-:       lda #10                         ; health red, armour green, ammo yellow
-        sta HUD_VAL + HUD_COL + 8,x
-        lda #13
-        sta HUD_VAL + HUD_COL + 20,x
-        lda #7
-        sta HUD_VAL + HUD_COL + 30,x
-        dex
-        bpl :-
-        lda #<msg_hint                  ; what nobody guesses
-        ldy #>msg_hint
-        jsr message
-        jmp hud
-
-.ifdef DUME_PROF                        ; (a profiling build is short of room: no texts)
-msg_hint: .byte 0
-.else
-msg_hint: .byte "SPACE OPENS DOORS AND WORKS SWITCHES", 0
-.endif
-hud_val: .byte " HEALTH      ARMOUR      AMMO     KEY   "
-hud_wpn: .byte " 1 FIST   2 PISTOL   3 SHOTGUN          "
-WPN_COL = 1                     ; columns of the weapon names: 1, 10, 21
-wpn_col: .byte 1, 10, 21
-wpn_len: .byte 6, 8, 9
+wpn_col: .byte 0, 6, 14, 23, 33        ; the weapon names' columns and lengths (dume_level.s)
+wpn_len: .byte 5, 7, 8, 9, 7
+wkey:    .byte K_1, K_2, K_3, 0, 0      ; the weapons' keys: in kedge, in ktedge
+wkey2:   .byte 0, 0, 0, $08, $01
 
 ; --- once a frame, after the move ------------------------------------------------------
 game_tick:
@@ -266,6 +172,7 @@ game_tick:
         bne :+
         sta $D020
 :       jsr pickups
+        jsr floor_tick
         jsr weapon_tick
         jsr things_tick
         jsr detail_tick
@@ -285,23 +192,17 @@ game_tick:
         lda #0
         sta gt_sec
         inc gt_min
-:       ; weapons by number
-        lda kedge
-        and #K_1
-        beq :+
-        ldx #0
-        jsr wpn_pick
-:       lda kedge
-        and #K_2
-        beq :+
-        ldx #1
-        jsr wpn_pick
-:       lda kedge
-        and #K_3
-        beq :+
-        ldx #2
-        jsr wpn_pick
-:       ; lines walked over: the step from (opx, opy) to here
+:       ldx #4                          ; weapons by number (1-3 in kedge, 4 and 5 in ktedge)
+@wk:    lda kedge
+        and wkey,x
+        bne @wp
+        lda ktedge
+        and wkey2,x
+        beq @wn
+@wp:    jsr wpn_pick
+@wn:    dex
+        bpl @wk
+        ; lines walked over: the step from (opx, opy) to here
         sec
         lda px
         sbc opx
@@ -347,7 +248,7 @@ game_tick:
         jsr lines_hit
 @mv:
 .ifndef DUME_PROF
-        lda bossn                       ; the last baron is dead: once, the boss lines
+        lda bossn                       ; the last boss is dead: once, boss_go
         bne :+
         dec bossn
         jsr boss_go
@@ -380,86 +281,18 @@ game_tick:
 ; ten now, low at 6 a second and under and high again at 8.5: the engine has
 ; got faster since, and low detail is for the heaviest views only.
 detail_tick:
-        lda ktedge                      ; X: monsters in full detail always, or as the walls
-        bpl :+
-        lda sprfull
-        eor #1
-        sta sprfull
-        tax
-        lda smsg_lo,x
-        ldy smsg_hi,x
-        jsr message
-:       lda ktedge                      ; + and -: the frame rate automatic detail goes low at
-        and #$09
-        beq @nodl
-        ldx dlow
-        and #1
-        beq @dminus
-        cpx #20                         ; +: high detail down to a lower rate
-        bcs @dshow
-        inx
-        bne @dshow
-@dminus:
-        cpx #4
-        bcc @dshow
-        dex
-@dshow: stx dlow
-        stx t0                          ; in frames a second: 60 / dlow
-        lda #60
-        ldx #0
-:       cmp t0
-        bcc :+
-        sbc t0
-        inx
-        bne :-
-:       txa
-        ldx #$30
-:       cmp #10
-        bcc :+
-        sbc #10
-        inx
-        bne :-
-:       ora #$30
-        sta rmsg_n + 1
-        stx rmsg_n
-        lda #<rmsg
-        ldy #>rmsg
-        jsr message
-@nodl:
-        lda kf3                         ; F3: the window, narrow or full
+        lda ktedge                      ; the keys (X, + and -, F3, F5, F1): in the overlay
+        and #$92
+        bne @k
+        lda kf3
+        ora kf5
         and #2
-        beq :+
-        lda narrow
-        eor #1
-        sta narrow
-        tax
-        lda wmsg_lo,x
-        ldy wmsg_hi,x
-        jsr message
-:       lda kf5                         ; F5: far walls, flat or textured
-        and #2
-        beq :+
-        lda farflat
-        eor #1
-        sta farflat
-        tax
-        lda fmsg_lo,x
-        ldy fmsg_hi,x
-        jsr message
-:       lda kedge
+        bne @k
+        lda kedge
         and #K_F1
         beq @auto
-        ldx detail
-        inx
-        cpx #3
-        bcc :+
-        ldx #0
-:       stx detail
-        lda #0
-        sta dcnt
-        lda dmsg_lo,x
-        ldy dmsg_hi,x
-        jsr message
+@k:     jsr ovl_fetch
+        jsr ovl_keys
 @auto:  ldx detail
         beq :+
         dex                             ; 1 high, 2 low
@@ -491,46 +324,8 @@ detail_tick:
         sta dcnt
 @out:   rts
 
-wmsg_lo: .byte <wmsg_full, <wmsg_narrow
-wmsg_hi: .byte >wmsg_full, >wmsg_narrow
-fmsg_lo: .byte <fmsg_tex, <fmsg_flat
-fmsg_hi: .byte >fmsg_tex, >fmsg_flat
-.ifdef DUME_PROF
-fmsg_tex:
-fmsg_flat:
-wmsg_full:
-wmsg_narrow:
-dmsg_auto:
-dmsg_high:
-dmsg_low: .byte 0
-.else
-fmsg_tex:    .byte "FAR WALLS: TEXTURED", 0
-fmsg_flat:   .byte "FAR WALLS: FLAT", 0
-wmsg_full:   .byte "WINDOW: FULL", 0
-wmsg_narrow: .byte "WINDOW: NARROW", 0
-.endif
-smsg_lo: .byte <smsg_wall, <smsg_full
-smsg_hi: .byte >smsg_wall, >smsg_full
-.ifdef DUME_PROF
-smsg_wall:
-smsg_full:
-rmsg:
-rmsg_n:  .byte 0, 0, 0
-.else
-smsg_wall: .byte "MONSTERS: DETAIL AS THE WALLS", 0
-smsg_full: .byte "MONSTERS: FULL DETAIL", 0
-rmsg:    .byte "LOW DETAIL UNDER "
-rmsg_n:  .byte "00 FRAMES A SECOND", 0
-.endif
-dmsg_lo: .byte <dmsg_auto, <dmsg_high, <dmsg_low
-dmsg_hi: .byte >dmsg_auto, >dmsg_high, >dmsg_low
-.ifndef DUME_PROF
-dmsg_auto: .byte "DETAIL: AUTOMATIC", 0
-dmsg_high: .byte "DETAIL: HIGH", 0
-dmsg_low:  .byte "DETAIL: LOW", 0
-.endif
 
-; Weapon X (0-2), if owned.
+; Weapon X (0-4), if owned.
 wpn_pick:
         lda bits,x
         and wowned
@@ -565,10 +360,15 @@ lines_hit:
         bpl @l
         rts
 
-; The boss lines (the first BOSS_LINES of every zone, at no place) do what
-; they do: the floors tagged 666 go down.
+; The last boss is dead: the level ends (E2M8, E3M8), or the boss lines (the
+; first BOSS_LINES of every zone, at no place) do what they do: the floors
+; tagged 666 go down.
 .ifndef DUME_PROF
 boss_go:
+.if BOSS_EXIT
+        lda #1
+        sta gstate
+.endif
         ldx #BOSS_LINES
 @l:     dex
         bmi @out
@@ -657,8 +457,9 @@ activate:
         jmp snd_play
 :       ldy ln_mv,x
         ldx mv_hit,y
-        bne @out
-        tax
+        beq @new
+        rts
+@new:   tax
         lda #1
         sta mv_hit,y
         txa
@@ -675,7 +476,27 @@ activate:
         bne @set
 @back:  lda #MS_BACK
         bne @set
-@other: cmp #LN_STAY
+@other:
+.ifndef DUME_PROF
+        cmp #LN_STOP
+        bne :+
+        lda mv_st,y                     ; a stop: held where it is (its loop line starts it again)
+        and #MS_LOOP
+        ora #MS_HELD
+        sta mv_st,y
+        rts
+:       cmp #LN_LOOP
+        bne :+
+        lda mv_st,y                     ; a crusher or perpetual platform: from rest, or held
+        and #$7F
+        beq @lp
+        cmp #MS_HELD
+        bne @out
+@lp:    lda #MS_GO | MS_LOOP
+        bne @set
+:
+.endif
+        cmp #LN_STAY
         beq :+
         lda #MS_GO                      ; a lift
         bne @rest
@@ -683,6 +504,23 @@ activate:
 @rest:  ldx mv_st,y                     ; only from rest
         bne @out
 @set:   sta mv_st,y
+.ifndef DUME_PROF
+        sty t1                          ; the sector's other movers of this plane stop: one line
+        ldx #MAP_NMOVERS - 1            ; opens a door, another shuts it
+@o:     cpx t1
+        beq @on
+        lda mv_sec,x
+        cmp #MAP_SCRATCH
+        beq @on
+        cmp mv_sec,y
+        bne @on
+        lda mv_kind,x
+        eor mv_kind,y
+        bne @on
+        sta mv_st,x                     ; (MS_REST)
+@on:    dex
+        bpl @o
+.endif
         lda t0                          ; a door's sound, or a lift's
         and #7
         cmp #LN_DOOR
@@ -693,51 +531,18 @@ activate:
         jsr snd_play
 @out:   rts
 
-; The message "YOU HAVE THE" (A = 0) or "YOU NEED THE" (A = kp_need - kp_have) and key X's name.
-keymsg: stx t2
-        tay
-        ldx #0
-:       lda kp_have,y
-        beq :+
-        and #$3F
-        sta HUD_MSG + 1,x
-        iny
-        inx
-        bne :-
-:       ldy t2
-        lda kn_at,y
-        tay
-:       lda kn_blue,y
-        beq :+
-        and #$3F
-        sta HUD_MSG + 1,x
-        iny
-        inx
-        bne :-
-:       lda #$20
-:       cpx #38
-        bcs :+
-        sta HUD_MSG + 1,x
-        inx
-        bne :-
-:       lda #200
-        sta msgt
-        rts
-.ifdef DUME_PROF                        ; (a profiling build is short of room: no texts)
-kp_have:
-kp_need:
-kn_blue:
-kn_yellow:
-kn_red:  .byte 0
-kn_at:   .byte 0, 0, 0
-.else
-kp_have: .byte "YOU HAVE THE ", 0
-kp_need: .byte "YOU NEED THE ", 0
-kn_at:   .byte 0, kn_yellow - kn_blue, kn_red - kn_blue
-kn_blue:   .byte "BLUE KEY", 0
-kn_yellow: .byte "YELLOW KEY", 0
-kn_red:    .byte "RED KEY", 0
-.endif
+; The message "YOU HAVE THE" (A = 0) or "YOU NEED THE" (A = kp_need - kp_have)
+; and name X: in the overlay with its texts (dume_level.s), as it is wanted
+; only at a pick-up or a locked door.
+keymsg: pha
+        txa
+        pha
+        jsr ovl_fetch
+        pla
+        tax
+        pla
+        jmp ovl_keymsg
+
 kbits:   .byte $20, $40, $80
 kch:     .byte $02, $19, $12             ; B, Y, R
 kcol:    .byte 6, 7, 2
@@ -885,6 +690,9 @@ lside:  MOV16 lvy, ma
 ; Each mover on its way goes speed * dt map units towards its end.
 movers: ldx #MAP_NMOVERS - 1
 @l:     lda mv_st,x
+.ifndef DUME_PROF                       ; (no loop bit there: its loop lines are lifts)
+        and #$7F
+.endif
         beq @next
         cmp #MS_HELD
         beq @next
@@ -895,7 +703,8 @@ movers: ldx #MAP_NMOVERS - 1
         sbc dt
         sta mv_tm,x
         bcs @next
-        lda #MS_BACK
+        lda mv_st,x                     ; back (MS_WAIT to MS_BACK, bit 7 kept)
+        eor #MS_WAIT ^ MS_BACK
         sta mv_st,x
         bne @next
 @move:  stx mvi
@@ -920,6 +729,9 @@ mv_step:
         sta mv_st,x
 :       ; where to, and where from
         lda mv_st,x
+.ifndef DUME_PROF
+        and #$7F
+.endif
         cmp #MS_BACK
         beq :+
         lda mv_act,x
@@ -991,20 +803,41 @@ mv_step:
         lda t3
         sta t1
         lda mv_st,x                     ; arrived: what next
+.ifndef DUME_PROF
+        and #$7F
+.endif
         cmp #MS_GO
         bne :+
+.ifndef DUME_PROF
+        lda mv_st,x                     ; a crusher turns at once
+        bpl @wt
+        ldy mvk
+        bne @wt
+        lda #MS_BACK | MS_LOOP
+        bne @st
+@wt:
+.endif
         lda #250                        ; a door waits 4 s, a lift 3
         ldy mvk
         beq @w
         lda #180
 @w:     sta mv_tm,x
-        lda #MS_WAIT
+        lda mv_st,x                     ; MS_GO to MS_WAIT, bit 7 kept
+        eor #MS_GO ^ MS_WAIT
         bne @st
 :       cmp #MS_GOST
         bne :+
         lda #MS_HELD
         bne @st
-:       lda #MS_REST
+:
+.ifndef DUME_PROF
+        lda mv_st,x                     ; back at rest; a crusher or a perpetual platform goes again
+        and #MS_LOOP
+        beq @st
+        ora #MS_GO
+.else
+        lda #MS_REST
+.endif
 @st:    sta mv_st,x
 @put:   ldy mv_sec,x
         lda mvk
@@ -1165,11 +998,9 @@ hud:    lda health
         sta HUD_VAL + 31
         sta HUD_VAL + 32
         beq @keys
-:       lda bullets
-        cpy #1
-        beq :+
-        lda shells
-:       ldx #30
+:       ldx wammo,y
+        lda pstat,x
+        ldx #30
         jsr put3
 @keys:  ldx #2                          ; the keys: B, Y, R in their colours
 @kl:    lda kbits,x
@@ -1186,7 +1017,7 @@ hud:    lda health
         dex
         bpl @kl
         ; the weapons: in hand yellow, owned white, the others dark
-        ldx #2
+        ldx #4
 @w:     lda #11
         sta t0
         lda bits,x
@@ -1233,135 +1064,21 @@ put3:   ldy #$30
         sta HUD_VAL + 1,x
         rts
 
-; --- the end of the level ---------------------------------------------------------------------
-; The exit switch: the lists run out, the picture goes, the time comes up;
-; fire starts the level again.
-level_done:
-        jsr dma_drain
-        sei
-        lda #0
-        sta VICX_IRQ_EN
-        lda #VICX_CTRL_BGTRANS          ; no layer: the text screen on black
-        sta VICX_CTRL
-        ldx #0
-        lda #$20
-:       sta $0400,x
-        sta $0500,x
-        sta $0600,x
-        sta $06E8,x
-        inx
-        bne :-
-        lda #<msg_done
-        ldy #>msg_done
-        ldx gstate
-        cpx #2
-        bne :+
-        lda #<msg_dead
-        ldy #>msg_dead
-:       sta t0
-        sty t1
-        ldy #0
-:       lda (t0),y
-        beq :+
-        and #$3F
-        sta $0400 + 9 * 40 + 13,y
-        iny
-        bne :-
-:       ldx #0
-:       lda msg_kills,x
-        beq :+
-        and #$3F
-        sta $0400 + 14 * 40 + 13,x
-        inx
-        bne :-
-:       lda kills                       ; (a level may have 100 monsters and more)
-        ldx #80
-        jsr put2h
-        lda #$2F
-        sta $0400 + 14 * 40 + 22
-        lda nmons
-        ldx #84
-        jsr put2h
-        lda #0
-        sta $D020
-        ldx #0
-:       lda msg_time,x
-        beq :+
-        and #$3F
-        sta $0400 + 12 * 40 + 13,x
-        inx
-        bne :-
-:       ldx #0
-:       lda msg_fire,x
-        beq :+
-        and #$3F
-        sta $0400 + 16 * 40 + 13,x
-        inx
-        bne :-
-:       lda gt_min
-        ldx #0
-        jsr put2
-        lda #$3A
-        sta $0400 + 12 * 40 + 22
-        lda gt_sec
-        ldx #3
-        jsr put2
-:       lda $DC00                       ; fire up, then down
-        and #$10
-        beq :-
-:       lda $DC00
-        and #$10
-        bne :-
-        rts
-
-; A as two digits at column 20 + X of the time's row (X + 80: two rows down);
-; at put2h the hundreds before them, if any.
-put2h:
-.ifndef DUME_PROF                       ; (a profiling build is short of room)
-        ldy #$20
-        cmp #100
-        bcc @lt
-        ldy #$30
-:       iny
-        sbc #100
-        cmp #100
-        bcs :-
-@lt:    pha
-        tya
-        sta $0400 + 12 * 40 + 19,x
-        pla
-.endif
-put2:   ldy #$30
-:       cmp #10
-        bcc :+
-        sbc #10
-        iny
-        bne :-
-:       ora #$30
-        sta $0400 + 12 * 40 + 21,x
-        tya
-        sta $0400 + 12 * 40 + 20,x
-        rts
-
-msg_done: .byte "LEVEL COMPLETE", 0
-msg_dead: .byte "YOU DIED", 0
-msg_kills: .byte "KILLS", 0
-msg_time: .byte "TIME", 0
-msg_fire: .byte "PRESS FIRE", 0
 
 .bss
 kdown:    .res 1
 kprev:    .res 1
 kedge:    .res 1
 gstate:   .res 1                ; 1: the level is done
-pstat:                          ; the counts pickups add to: health, armour, bullets, shells
+pstat:                          ; the counts pickups add to: health, armour, bullets, shells, rockets (+7)
 health:   .res 1
 armour:   .res 1
 bullets:  .res 1
 shells:   .res 1
 pkeys:    .res 1                ; the keys held: blue $20, yellow $40, red $80
-wowned:   .res 1                ; bit 0 fist, 1 pistol, 2 shotgun
+wowned:   .res 1                ; bit 0 fist, 1 pistol, 2 shotgun, 3 chaingun, 4 launcher; 7 the backpack
 weapon:   .res 1
+rockets:  .res 1                ; (carried with the 7 before it: CARRY + 8)
 msgt:     .res 1
 detail:   .res 1                ; 0 automatic, 1 high, 2 low
 kf3:      .res 1                ; F3: bit 0 held, bit 1 newly pressed

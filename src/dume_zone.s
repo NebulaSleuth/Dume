@@ -38,17 +38,22 @@
 ; weapons in CARRY.  Without the command interface (VICE) the level starts
 ; again.
 
-CARRY       = $02A7             ; what the player brings to the next level: a magic byte, then pstat's 7
+CARRY       = $02A7             ; what the player brings to the next level: a magic byte, then pstat's 8
+                                ; (health, armour, bullets, shells, keys, weapons, weapon, rockets)
 CARRY_MAGIC = $A5
 OVL_LOAD    = $6880             ; where the overlay lands when the program is loaded (dume.cfg)
 OVL_RUN     = PREC              ; where it runs
-OVL_ROOM    = $0B00
+OVL_ROOM    = $0D80             ; (dume.cfg's OVLMEM; up to OVL_RUN - OVL_LOAD)
 .import __OVL_SIZE__
 .assert OVL_LOAD + OVL_ROOM <= OVL_RUN, error, "the overlay loads over where it runs"
 
 ovl_zone  = OVL_RUN             ; A = a zone: save this one's state, load that one
 ovl_level = OVL_RUN + 3         ; the level from the start
 ovl_next  = OVL_RUN + 6         ; the next level, if there is one to load
+ovl_init  = OVL_RUN + 9         ; a new game (dume_level.s)
+ovl_done  = OVL_RUN + 12        ; the end screen (dume_level.s)
+ovl_keys  = OVL_RUN + 15        ; the detail keys (dume_level.s)
+ovl_keymsg = OVL_RUN + 18       ; a key's, weapon's or power-up's message (dume_level.s)
 
 ; --- resident ------------------------------------------------------------------
 ; The viewer is in a sector the zone is not home to: A = the zone to load + 1.
@@ -56,8 +61,7 @@ zone_go:
         sec
         sbc #1
         pha
-        jsr dma_drain                   ; (the lists use the records' room)
-        jsr ovl_get
+        jsr ovl_fetch
         pla
 .ifdef DUME_JOYTEST                     ; (a test build shows the zone, top row)
         pha
@@ -70,6 +74,9 @@ zone_go:
         jmp ovl_zone
 .endif
 
+; The overlay, once the lists in the records' room have run out.
+ovl_fetch:
+        jsr dma_drain
 ; The overlay from XRAM into the records' room, by the REU.
 ovl_get:
         lda #<OVL_RUN
@@ -114,7 +121,7 @@ zone_once:
         sta REU_CTRL
         lda #$90                        ; C64 to REU
         sta REU_CMD
-        ldx #7
+        ldx #8
 :       lda CARRY,x
         sta carry_buf,x
         dex
@@ -128,6 +135,13 @@ zone_once:
         jmp zn_switch
         jmp zn_level
         jmp zn_next
+        jmp game_init
+        jmp level_done
+        jmp detail_keys
+        jmp keymsg_ovl
+
+.include "dume_level.s"
+.segment "OVL"
 
 SCR     = OVL_RUN + OVL_ROOM    ; its buffers and variables, in the records' room too
 zhdr    = SCR                   ; the zone's entry in the zone table (32)
@@ -751,7 +765,7 @@ zn_next:
 :
         lda #CARRY_MAGIC                ; what the player brings: health, armour, ammunition,
         sta CARRY                       ; the weapons (not the key)
-        ldx #6
+        ldx #7
 :       lda health,x
         sta CARRY + 1,x
         dex
@@ -861,5 +875,5 @@ zbase:     .res 2               ; its base in XRAM, bits 8-23 (node and subsecto
 zroot:     .res 2               ; its root node
 zgrid:     .res 3               ; its collision grid
 zthn:      .res 1               ; things it took from the level's
-carry_buf: .res 8               ; CARRY, as the program found it
+carry_buf: .res 9               ; CARRY, as the program found it
 .code

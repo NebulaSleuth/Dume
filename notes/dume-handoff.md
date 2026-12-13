@@ -65,9 +65,9 @@ From the repository's top:
 
 | Area | Use | Free now |
 |---|---|---|
-| `$0801-$62FF` MAIN | program | about 410 bytes (normal build); 40 in `DUME_BENCH DUME_PROF` |
+| `$0801-$62FF` MAIN | program | see "Gameplay additions" below for the figures after each step |
 | `$6300-$687F` ONCE | once-only start-up code and texts, then the node cache | about 120 bytes |
-| `$7600` overlay (`OVL`, $B00 room) | zone switch and level load, fetched from XRAM when needed | about 960 bytes |
+| `$7600` overlay (`OVL`, $D80 room) | zone switch, level load, `game_init`, the end screen and the detail keys (`src/dume_level.s`), fetched from XRAM when needed | see below |
 | `$C000-$CEFF` BSS | variables | 13 bytes below `PROF` (`$CE40`) in profiling builds, 200 otherwise |
 
 - Profiling and benchmark builds leave out texts and the sounds to fit;
@@ -87,9 +87,9 @@ From the repository's top:
 VICE has no turbo and no command interface, so use `DUME_SLOW` builds.
 Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
 
-    D:/Repos/vice-vicx-frac/vice/build-headless/src/x64sc.exe -default -warp \
+    D:/Repos/vice-vicx/vice/build-headless/src/x64sc.exe -default -warp \
       -sounddev dummy -autostartprgmode 1 \
-      -directory D:/Repos/vice-vicx-frac/vice/data -vicx -reu -reusize 16384 \
+      -directory D:/Repos/vice-vicx/vice/data -vicx -reu -reusize 16384 \
       -reuimage dume.reu -limitcycles 150000000 -exitscreenshot shot.png \
       -autostart dume.prg
 
@@ -121,7 +121,8 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   it loads that level's image through the command interface (`dume-hd.reu`
   for E1M1, else `dume-eXmY.reu`, from the folder on show, home or
   `DUME_DIR`) and starts its program with a full kit (200 health and
-  armour, 200 bullets, 50 shells, every weapon), kept through restarts.
+  armour, the backpack, 250 bullets, 100 shells, 100 rockets, every
+  weapon), kept through restarts.
   Without the command interface (VICE) it starts the level the REU holds.
   Played on the board by the user (E1M8, 2026-12-12).
 - Upload by FTP to `/SD/vicx-demos/` under your own file names. This
@@ -222,6 +223,140 @@ Verified on the board by the user unless marked.
 - Start-up checks with instructions: VIC-X features, a 16 MB REU, the data
   in the REU, a 6502 faster than 1 MHz, the command interface on.
 
+### Gameplay additions (2026-12-13, branch `claude/gameplay-features-a1d6e4`)
+
+- **Room.** `game_init` and `level_done` (with their texts) run once a
+  level, so they moved to the overlay (`src/dume_level.s`; `ovl_init`,
+  `ovl_done`, called after `ovl_get` / `ovl_fetch` = `dma_drain` +
+  `ovl_get`). MAIN free went 138 -> 706 bytes (normal), 106 -> 674
+  (`DUME_BENCH`), 51 -> 557 (`DUME_BENCH DUME_PROF`). (The 410 in the
+  table above was out of date: other changes had used it.)
+- **Chaingun and backpack** (VICE, E1M3). Weapon 3 (key `4`): bullets,
+  a shot every 8 frames (7.5 a second), and because a shot starts only on
+  a drawn frame each shot is a burst of 1 + dt / 8 bullets (3 at most),
+  damage 8-15 each, summed (`wburst`). Freedoom's `CHGG`/`CHGF` frames,
+  raised 16 rows (`wraise`: they sit low in Freedoom). The pickup
+  (`MGUN`) gives 20 bullets. Phase 1 has no chaingunner (type 65 is in
+  no level). The backpack (`BPAK`) sets bit 7 of `wowned`, doubles the
+  ammunition maximums (250 at most for bullets: a byte) and gives a clip,
+  4 shells and a rocket. `pick` was rewritten around `pgive` (one count,
+  to its most) and `keymsg`'s name table (keys, weapons, backpack, suit).
+  Seen in VICE: the chaingun taken, fired (ammunition down two a frame at
+  dt 8), the burst falling back to the fist when the bullets ran out;
+  the backpack taken (bullets 60, shells 4, rockets 1, `wowned` $83).
+- **Kinds.** Items 16-21: chaingun, launcher, rocket, box of rockets,
+  backpack, suit; `TK_DECOR` and `TK_CORPSE` moved to 22 and 23.
+- **Weapons row and keys.** `1FIST 2PISTOL 3SHOTGUN 4CHAINGUN 5ROCKET`
+  (`wpn_col`, `wpn_len`). Keys `4` (column 1 bit 3) and `5` (column 2
+  bit 0) are read into `ktest` with the test keys, which moved: `+` $02,
+  `-` $10, `X` $80, `4` $08, `5` $01; `wkey`/`wkey2` map them. Not
+  pressed in VICE (headless VICE cannot hold a matrix key here).
+- **CARRY is 9 bytes now**: magic, health, armour, bullets, shells, keys,
+  weapons, weapon, rockets (`$02A7-$02AF`). The first 8 are as before;
+  `dume_go.s` writes all 9. A program from before reads the first 8.
+- **Damaging floors and the radiation suit** (VICE, E1M4). The
+  converter puts what a sector's floor does in bits 4-5 of `sec_light`
+  (`FLOOR_DAMAGE`: special 7 -> 1, 5 -> 2, 16, 4 and 11 -> 3); the two
+  readers of the light (`dume.s`, `dume_spr.s`) and `dume_model.py` mask
+  it off. `floor_tick` (once a frame): every 55 frames (32 tics) the
+  viewer's sector hurts 5, 10 or 20, through armour as any damage. The
+  suit (`SUIT`) gives 66 of those steps (a minute); the 20 floors burn
+  through it one step in twenty; the border is green while it is on.
+  Special 4's flicker and 11's end of the level are not done (11 is in
+  no Phase 1 level). Seen in VICE: standing in E1M4's sector 178
+  (special 5) took health 100 -> 40; with the suit taken first, walking
+  into it kept 100, border green. Not seen: the suit running out.
+- **Rocket launcher** (VICE, E1M3). Weapon 4 (key `5`): rockets
+  (`ROCK` 1, box `BROK` 5, the launcher `LAUN` 2), 0.57 s a rocket,
+  `MISG`/`MISF` frames. `rocket_new` takes a spare thing (`spare_find`,
+  split out of `spare_new`) at the viewer, 8 units a step along the view,
+  `th_hp` = `OWN_VIEWER`. `ball_tick` now moves a ball only into an open
+  cell (so a burst is drawn on the near side of the wall); the viewer's
+  rocket looks for a live monster within 24 (`rk_hit`) instead of the
+  viewer: 20-147 to it, then `boom`: every monster within 128 takes
+  128 less the distance (`near128`: the longer axis and half the
+  shorter), and so does the viewer. The burst (`OWN_BOOM`) shows `MISL`
+  B-D for 11 frames. The sine and cosine were inline in `render`; they
+  are `trig` now, which `rocket_new` calls: at a level's start no frame
+  has been drawn yet, and a rocket fired then went off at a wrong angle.
+  Seen in VICE (`TEST_KIT`): a rocket fired west along E1M3's room at
+  (-738, 334) hit the trooper at (-995, 334) and killed it, the burst
+  drawn on it, then the corpse; rockets that hit a wall next to the
+  viewer took 7 health from it.
+- **Cyberdemon and spider mastermind** (VICE, E2M8 and E3M8). The
+  monster kinds are renumbered so the ranges still say what a monster
+  does: trooper 32, sergeant 33, **spider 34** (shooters: below the
+  imp), imp 35, cacodemon 36, baron 37, **cyberdemon 38** (throwers),
+  demon 39, spectre 40, lost soul 41 (biters); every table by kind
+  (`ssnd`, `dsnd`, `asnd`, `mon_speed`, `mon_fr`/`frh`/`fc`, and the new
+  `mshift` and `mpain`) follows, and `MONSTER_ORDER` in the converter.
+  Health in 32nds (4000 -> 125, 3000 -> 94), the shift by `mshift`
+  (cacodemon 2, baron 3, bosses 5) instead of the cacodemon and baron
+  tests; flinching by `mpain` (spider 40 in 256, baron 50, cyberdemon
+  20). The cyberdemon fires a rocket instead of a claw or fireball (a
+  ball with `th_hp` = `TK_CYBER`: drawn as `MISL` A1, bursts with
+  `boom` on the viewer or a wall; it takes no splash itself). The spider
+  shoots like a sergeant but always hits, 10-25. Frames: `CYBR` ABCD
+  EFE G HJLNP, `SPID` ABCD GHG I KLNPS. Freedoom's spider frames are 256
+  wide canvases; the converter trims empty columns of any frame 256 wide
+  or more (a byte holds the width).
+  **The boss's death** (`BOSSES` in `dume_conv.py`, by map): E1M8's
+  barons and E4M8's spider lower the floors tagged 666 (boss lines, as
+  before); E2M8's two cyberdemons and E3M8's spider end the level
+  (`BOSS_EXIT`: `boss_go` sets `gstate`). `BOSS_TK` is the kind that
+  counts (`bossn`). E4M6 (cyberdemon opens the 666 doors) is not done:
+  Phase 1's E4M6 has no cyberdemon.
+  Seen in VICE (`TEST_KIT`, from where nothing is in the way: the
+  first start points chosen had a pillar between): E2M8's cyberdemons
+  drawn, walking, firing rockets (health 100 -> 68), rockets hitting
+  them; with their health poked to 1 (monitor `>`), two rockets killed
+  them and the level ended (LEVEL COMPLETE, kills 2/2). E3M8's spider
+  drawn, hit by rockets (94 -> 92 after one), hitting the viewer (100 ->
+  69); with its health poked to 1, LEVEL COMPLETE. Not seen: a whole
+  fight at full health, E4M8.
+- **Map mechanics** (VICE, E1M7, E2M3, E1M6). The converter gives a
+  sector as many movers as its specials want (another end or the other
+  plane); `activate` stops (to rest) the sector's other movers of the
+  same plane when one starts, so a door one line opens and another shuts
+  works both ways. Bit 7 of `mv_st` (`MS_LOOP`) marks a crusher or a
+  perpetual platform (`LN_LOOP` lines, kind 6): back at rest it goes
+  again; a crusher (a ceiling mover, down to 8 above the floor) turns at
+  the bottom at once, a platform (floor, down to the lowest around) waits
+  3 s there. `LN_STOP` lines (kind 5: 54, 57, 74, 89) hold it, its loop
+  bit kept, so its line starts it again. 56 raises the floor to 8 under
+  the lowest ceiling; the donut (9: the ring up to the floor outside, the
+  middle down to it) is converter-only; 16 is a ceiling lift to shut.
+  `floor_tick` crushes the viewer (dt a frame) when its sector has less
+  than 48 from floor to ceiling. Profiling builds leave the loop bit, the
+  stop and loop lines, the others' stop and the crushing out.
+  Seen in VICE: E1M7's 53 line walked over (from the high side): the
+  platform went 216 -> 136, waited, back up, down again; E2M3's crushers
+  (their movers poked to GO + loop: walled off by impassable lines, so the
+  viewer cannot stand in them) went -8 -> -120 and back, again and again;
+  a ceiling poked to 40 over the viewer on E1M1 took 8 health a frame;
+  E1M6's 107 line walked over: the door held open shut (44 -> -24) and its
+  open mover went back to rest. Not seen: a stop line (none in Phase 1),
+  the donut (none), 56, 16, a crusher with the viewer in it in a real
+  level.
+- **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
+  stub that keeps A and X): MAIN free after all five features: 289 bytes
+  (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay
+  has $D80 - $BC3 = 445 left; BSS is 5 bytes under `PROF` in profiling
+  builds.
+- **Overlay room** grew from $B00 to $D80 (`OVL_ROOM`, `dume.cfg`,
+  `dume_go.s`'s `PRG_END`): its buffers (`SCR`, up to $8CBC now) still end
+  below the node cache ($9200), and it still loads below $7600. The F-key
+  and test-key part of `detail_tick` moved there with its texts
+  (`detail_keys`, `ovl_keys`): it runs on a key press only.
+- **Test switches**: `TEST_KIT` starts with every weapon, 100 of each
+  ammunition and the launcher in hand; `DUME_JOYTEST=14` stands 3 frames,
+  then holds fire.
+- **Tests in VICE**: `TEST_Z` is the zone the place is home in:
+  `dume_map.json`'s `primary[sector]` of the build of that map (the
+  top row of a `DUME_JOYTEST` build shows a digit when it switched).
+  Memory can be read with `-moncommands` and a breakpoint whose
+  `command` does `bsave "file" 0 start end ; del 1`.
+
 ### Controls added in this stretch
 
 F1 detail (automatic, high, low); F3 window (narrow at start, or full);
@@ -244,13 +379,12 @@ keys. The F7 benchmark at start is gone.
 
 ## Known problems and gaps
 
-- Many levels cannot be finished yet. Left out: cyberdemon, spider mastermind; chaingun, rocket launcher, plasma
-  gun, BFG, chainsaw; crushers, perpetual platforms, the stop specials, the
-  donut, and specials whose sector already has a mover with another end
-  (reported per level as "not done"). E2M8 and E3M8 have no boss, and
-  they end only at a boss's death.
-- A sector has one mover. A door that one line opens and another shuts
-  gets only the first.
+- Left out (2026-12-13, see "Gameplay additions"): plasma gun, BFG,
+  chainsaw, cells, berserk, invisibility, invulnerability, computer map,
+  light amplification; E4M6's cyberdemon trigger (no cyberdemon there).
+  Special 16 reopens after 4 s, not 30; special 4's flicker and 11's end
+  of the level are not done. Crushers hurt the viewer but not monsters,
+  and a crusher stops (saved at rest) when its zone is left.
 - The collision grid gives a cell the sector at its centre, so the player
   can step into a sliver behind a pit's wall (seen on E1M7 at -760, 1808).
 - E4M8's `DUME_BENCH DUME_PROF` build does not link ("the variables run
@@ -273,9 +407,12 @@ keys. The F7 benchmark at start is gone.
    stops each level; `tools/dume_levels.py` remakes its table.)
 3. (Done 2026-12-12: the lost soul and cacodemon. Play an episode 2 to 4
    level on the board with `dume-go.prg`.)
-4. A second mover per sector, or a mover with more than one end, for doors
-   that are opened and shut by different lines.
-5. Crushers and perpetual platforms.
+4. (Done 2026-12-13 on `claude/gameplay-features-a1d6e4`: a second mover
+   per sector, crushers, perpetual platforms; also the chaingun, backpack,
+   damaging floors, radiation suit, rocket launcher and both bosses. None
+   is played on the board yet.)
+5. Play E2M8 and E3M8 on the board to the boss's death; a crusher level
+   (E2M5, E3M3, E3M6, E4M5).
 6. Smaller: the collision grid's slivers;
    a message when a level is the last one.
 7. If card space or load time matters: trim each image to its used length
