@@ -277,7 +277,7 @@ def grid(m, ox, oy, sh, gw, gh):
 
 
 # line specials.  Game line kinds: the action in bits 0-2, then flags.
-LN_DOOR, LN_STAY, LN_LIFT, LN_EXIT, LN_TELE = 0, 1, 2, 3, 4
+LN_DOOR, LN_STAY, LN_LIFT, LN_EXIT, LN_TELE, LN_STOP, LN_LOOP = 0, 1, 2, 3, 4, 5, 6
 LN_ONCE, LN_WALK, LN_BLUE, LN_YELLOW, LN_RED = 8, 16, 32, 64, 128
 W1, WR, S1, SR = LN_ONCE | LN_WALK, LN_WALK, LN_ONCE, 0        # walked over or used, once or again
 # special -> (trigger and key, action, what the mover's other end is, speed in
@@ -337,12 +337,22 @@ for _trig, _act, _end, _speed, _behind, _nums in (
         (S1, LN_STAY, "stairs8", 1, False, (7,)), (W1, LN_STAY, "stairs8", 1, False, (8,)),
         (W1, LN_STAY, "stairs16", 4, False, (100,)), (S1, LN_STAY, "stairs16", 4, False, (127,)),
         (S1, LN_EXIT, None, 0, False, (11, 51)), (W1, LN_EXIT, None, 0, False, (52, 124)),
-        (W1, LN_TELE, None, 0, False, (39,)), (WR, LN_TELE, None, 0, False, (97,))):
+        (W1, LN_TELE, None, 0, False, (39,)), (WR, LN_TELE, None, 0, False, (97,)),
+        # crushers (the ceiling down to 8 above the floor and up again, until stopped) and perpetual
+        # platforms (the floor down to the lowest around, a wait, and up again); their stops
+        (W1, LN_LOOP, "crush", 2, False, (6,)), (W1, LN_LOOP, "crush", 1, False, (25, 141)),
+        (WR, LN_LOOP, "crush", 2, False, (77,)), (WR, LN_LOOP, "crush", 1, False, (73,)),
+        (S1, LN_LOOP, "crush", 1, False, (49,)),
+        (W1, LN_LOOP, "lowest", 2, False, (53,)), (WR, LN_LOOP, "lowest", 2, False, (87,)),
+        (W1, LN_STOP, "stop", 0, False, (54, 57)), (WR, LN_STOP, "stop", 0, False, (74, 89)),
+        (W1, LN_STAY, "lowceil8", 1, False, (56,)),         # the floor up to crush
+        (S1, LN_STAY, "donut", 1, False, (9,)),
+        (W1, LN_LIFT, "shut", 1, False, (16,))):            # (shut, open again after the doors' wait, not 30 s)
     for _n in _nums:
         SPECIALS[_n] = (_trig | _act, _end, _speed, _behind)
 # specials that change nothing the game has (lights, scrolling walls, monsters' teleporters)
 SPECIALS_NONE = (12, 13, 17, 35, 48, 79, 80, 81, 104, 125, 126, 138, 139)
-CEILING_ENDS = ("open", "shut", "ceilhigh")
+CEILING_ENDS = ("open", "shut", "ceilhigh", "crush")
 MV_FLOOR = 1                     # mover kind: the floor moves (else the ceiling)
 
 
@@ -355,8 +365,10 @@ def specials(m):
     """The map's line specials as movers (a sector whose floor or ceiling
     travels between its height in the WAD and `act'), game lines (a line,
     what it does, the mover it starts or the place it teleports to) and
-    those places (x, y, angle, sector).  A sector has one mover: a second
-    special that wants another end for it is left out (-> skipped)."""
+    those places (x, y, angle, sector).  A sector may have several movers
+    (another end, or the other plane): the engine stops a sector's others of
+    the same plane when one starts.  Crushers and perpetual platforms are
+    LN_LOOP movers, which LN_STOP lines hold."""
     around = {}                                     # sector -> sectors across its two-sided lines
     for ld in m.lines:
         if ld.left != 0xFFFF and ld.right != 0xFFFF:
@@ -364,7 +376,7 @@ def specials(m):
             if a != b:
                 around.setdefault(a, set()).add(b)
                 around.setdefault(b, set()).add(a)
-    movers, index, lines, dests, skipped = [], {}, [], [], set()
+    movers, index, lines, dests, skipped, stops = [], {}, [], [], set(), []
 
     def end(si, what, step=0):
         sec = m.sectors[si]
@@ -379,6 +391,10 @@ def specials(m):
             return (max(k.floor for k in nb) if nb else sec.floor) + (8 if what == "highest8" else 0)
         if what == "lowceil":
             return min([sec.ceil] + [k.ceil for k in nb])
+        if what == "lowceil8":
+            return min([sec.ceil] + [k.ceil for k in nb]) - 8
+        if what == "crush":
+            return sec.floor + 8
         if what == "next":
             return min([k.floor for k in nb if k.floor > sec.floor], default=sec.floor)
         if what == "ceilhigh":
@@ -387,13 +403,30 @@ def specials(m):
             return sec.floor + int(what[2:])
         raise AssertionError(what)
 
-    def mover(si, floor, speed, act):
-        if si not in index:
+    def mover(si, floor, speed, act, loop=False):
+        key = (si, floor, act, loop)
+        if key not in index:
             sec = m.sectors[si]
-            index[si] = len(movers)
-            movers.append(dict(sector=si, floor=floor, rest=sec.floor if floor else sec.ceil, act=act, speed=speed))
-        mv = movers[index[si]]
-        return index[si] if mv["floor"] == floor and mv["act"] == act else None
+            index[key] = len(movers)
+            movers.append(dict(sector=si, floor=floor, rest=sec.floor if floor else sec.ceil, act=act, speed=speed,
+                               loop=loop))
+        return index[key]
+
+    def donut(si):
+        """the donut: the ring around si up to the floor outside it, si down to it"""
+        def other(s, besides):
+            for ld in m.lines:
+                if ld.left == 0xFFFF or ld.right == 0xFFFF:
+                    continue
+                a, b = m.sides[ld.right].sector, m.sides[ld.left].sector
+                if s in (a, b) and (b if a == s else a) not in (s, besides):
+                    return b if a == s else a
+            return None
+        ring = other(si, None)
+        out = other(ring, si) if ring is not None else None
+        if out is None:
+            return []
+        return [(ring, m.sectors[out].floor), (si, m.sectors[out].floor)]
 
     def stairs(si, step):
         """the sectors of a staircase from si and the height each rises to"""
@@ -437,8 +470,13 @@ def specials(m):
                 dests.append(d)
             lines.append(dict(rec, dest=dests.index(d)))
             continue
+        if what == "stop":
+            stops.append(rec | dict(tag=ld.tag))
+            continue
         floor = what not in CEILING_ENDS
-        if behind:
+        if what == "donut":
+            targets = [t for k, sec in enumerate(m.sectors) if sec.tag == ld.tag for t in donut(k)]
+        elif behind:
             targets = [(m.sides[ld.left].sector, end(m.sides[ld.left].sector, what))] if ld.left != 0xFFFF else []
         elif what.startswith("stairs"):
             targets = [t for k, sec in enumerate(m.sectors) if sec.tag == ld.tag
@@ -446,11 +484,11 @@ def specials(m):
         else:
             targets = [(k, end(k, what)) for k, sec in enumerate(m.sectors) if sec.tag == ld.tag]
         for si, h in targets:
-            t = mover(si, floor, speed, h)
-            if t is None:
-                skipped.add(ld.special)
-            else:
-                lines.append(dict(rec, mover=t))
+            lines.append(dict(rec, mover=mover(si, floor, speed, h, act == LN_LOOP)))
+    for rec in stops:                               # a stop: the loop movers of its tagged sectors
+        for k, mv in enumerate(movers):
+            if mv["loop"] and m.sectors[mv["sector"]].tag == rec["tag"]:
+                lines.append(dict(rec, mover=k))
     # a level whose boss's death lowers the floors tagged 666 (BOSSES): they go down to the lowest
     # around when the last one dies (dume_ai.s boss_go): S1 lines first in every zone's list, at no place
     boss = []
@@ -461,9 +499,7 @@ def specials(m):
             t = mover(si, True, 1, end(si, "lowest"))
             line = next(i for i, ld in enumerate(m.lines)
                         if si in (m.sides[s].sector for s in (ld.right, ld.left) if s != 0xFFFF))
-            if t is None:
-                skipped.add(666)
-            else:
+            if True:
                 boss.append(dict(line=line, x1=-32768, y1=-32768, x2=-32768, y2=-32768, kind=S1 | LN_STAY,
                                  mover=t, dest=None, boss=True))
     return movers, boss + lines, dests, sorted(skipped)

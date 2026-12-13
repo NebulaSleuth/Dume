@@ -307,6 +307,35 @@ Verified on the board by the user unless marked.
   drawn, hit by rockets (94 -> 92 after one), hitting the viewer (100 ->
   69); with its health poked to 1, LEVEL COMPLETE. Not seen: a whole
   fight at full health, E4M8.
+- **Map mechanics** (VICE, E1M7, E2M3, E1M6). The converter gives a
+  sector as many movers as its specials want (another end or the other
+  plane); `activate` stops (to rest) the sector's other movers of the
+  same plane when one starts, so a door one line opens and another shuts
+  works both ways. Bit 7 of `mv_st` (`MS_LOOP`) marks a crusher or a
+  perpetual platform (`LN_LOOP` lines, kind 6): back at rest it goes
+  again; a crusher (a ceiling mover, down to 8 above the floor) turns at
+  the bottom at once, a platform (floor, down to the lowest around) waits
+  3 s there. `LN_STOP` lines (kind 5: 54, 57, 74, 89) hold it, its loop
+  bit kept, so its line starts it again. 56 raises the floor to 8 under
+  the lowest ceiling; the donut (9: the ring up to the floor outside, the
+  middle down to it) is converter-only; 16 is a ceiling lift to shut.
+  `floor_tick` crushes the viewer (dt a frame) when its sector has less
+  than 48 from floor to ceiling. Profiling builds leave the loop bit, the
+  stop and loop lines, the others' stop and the crushing out.
+  Seen in VICE: E1M7's 53 line walked over (from the high side): the
+  platform went 216 -> 136, waited, back up, down again; E2M3's crushers
+  (their movers poked to GO + loop: walled off by impassable lines, so the
+  viewer cannot stand in them) went -8 -> -120 and back, again and again;
+  a ceiling poked to 40 over the viewer on E1M1 took 8 health a frame;
+  E1M6's 107 line walked over: the door held open shut (44 -> -24) and its
+  open mover went back to rest. Not seen: a stop line (none in Phase 1),
+  the donut (none), 56, 16, a crusher with the viewer in it in a real
+  level.
+- **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
+  stub that keeps A and X): MAIN free after all five features: 289 bytes
+  (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay
+  has $D80 - $BC3 = 445 left; BSS is 5 bytes under `PROF` in profiling
+  builds.
 - **Overlay room** grew from $B00 to $D80 (`OVL_ROOM`, `dume.cfg`,
   `dume_go.s`'s `PRG_END`): its buffers (`SCR`, up to $8CBC now) still end
   below the node cache ($9200), and it still loads below $7600. The F-key
@@ -343,13 +372,12 @@ keys. The F7 benchmark at start is gone.
 
 ## Known problems and gaps
 
-- Many levels cannot be finished yet. Left out: cyberdemon, spider mastermind; rocket launcher, plasma
-  gun, BFG, chainsaw; crushers, perpetual platforms, the stop specials, the
-  donut, and specials whose sector already has a mover with another end
-  (reported per level as "not done"). E2M8 and E3M8 have no boss, and
-  they end only at a boss's death.
-- A sector has one mover. A door that one line opens and another shuts
-  gets only the first.
+- Left out (2026-12-13, see "Gameplay additions"): plasma gun, BFG,
+  chainsaw, cells, berserk, invisibility, invulnerability, computer map,
+  light amplification; E4M6's cyberdemon trigger (no cyberdemon there).
+  Special 16 reopens after 4 s, not 30; special 4's flicker and 11's end
+  of the level are not done. Crushers hurt the viewer but not monsters,
+  and a crusher stops (saved at rest) when its zone is left.
 - The collision grid gives a cell the sector at its centre, so the player
   can step into a sliver behind a pit's wall (seen on E1M7 at -760, 1808).
 - E4M8's `DUME_BENCH DUME_PROF` build does not link ("the variables run
@@ -372,9 +400,12 @@ keys. The F7 benchmark at start is gone.
    stops each level; `tools/dume_levels.py` remakes its table.)
 3. (Done 2026-12-12: the lost soul and cacodemon. Play an episode 2 to 4
    level on the board with `dume-go.prg`.)
-4. A second mover per sector, or a mover with more than one end, for doors
-   that are opened and shut by different lines.
-5. Crushers and perpetual platforms.
+4. (Done 2026-12-13 on `claude/gameplay-features-a1d6e4`: a second mover
+   per sector, crushers, perpetual platforms; also the chaingun, backpack,
+   damaging floors, radiation suit, rocket launcher and both bosses. None
+   is played on the board yet.)
+5. Play E2M8 and E3M8 on the board to the boss's death; a crusher level
+   (E2M5, E3M3, E3M6, E4M5).
 6. Smaller: the collision grid's slivers;
    a message when a level is the last one.
 7. If card space or load time matters: trim each image to its used length

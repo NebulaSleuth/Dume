@@ -529,7 +529,23 @@ floor_tick:
         bcs @out
 @hurt:  lda fdmg - 1,x
         jmp player_hurt
-@out:   rts
+@out:
+.ifndef DUME_PROF
+        ldx vsec                        ; a crusher or a rising floor on the viewer: crushed, dt a frame
+        sec
+        lda ce_lo,x
+        sbc fl_lo,x
+        tay
+        lda ce_hi,x
+        sbc fl_hi,x
+        bne :+
+        cpy #48
+        bcs :+
+        lda dt
+        jmp player_hurt
+:
+.endif
+        rts
 fdmg:   .byte 5, 10, 20
 
 ; --- monsters and fireballs, once a frame ---------------------------------------------------

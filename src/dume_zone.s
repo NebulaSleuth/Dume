@@ -53,6 +53,7 @@ ovl_next  = OVL_RUN + 6         ; the next level, if there is one to load
 ovl_init  = OVL_RUN + 9         ; a new game (dume_level.s)
 ovl_done  = OVL_RUN + 12        ; the end screen (dume_level.s)
 ovl_keys  = OVL_RUN + 15        ; the detail keys (dume_level.s)
+ovl_keymsg = OVL_RUN + 18       ; a key's, weapon's or power-up's message (dume_level.s)
 
 ; --- resident ------------------------------------------------------------------
 ; The viewer is in a sector the zone is not home to: A = the zone to load + 1.
@@ -137,6 +138,7 @@ zone_once:
         jmp game_init
         jmp level_done
         jmp detail_keys
+        jmp keymsg_ovl
 
 .include "dume_level.s"
 .segment "OVL"

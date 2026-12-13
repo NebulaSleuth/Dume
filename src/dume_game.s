@@ -28,6 +28,8 @@ LN_STAY = 1
 LN_LIFT = 2
 LN_EXIT = 3
 LN_TELE = 4                     ; to a place: ln_mv is its number (tp_x, tp_y, tp_a, tp_z)
+LN_STOP = 5                     ; holds a crusher or a perpetual platform where it is
+LN_LOOP = 6                     ; starts one: its mover goes and comes back until stopped
 LN_ONCE = 8
 LN_WALK = 16
 LN_KEYS = $E0                   ; the keys it needs: blue 32, yellow 64, red 128 (pkeys has the same bits)
@@ -39,6 +41,8 @@ MS_WAIT = 2
 MS_BACK = 3
 MS_HELD = 4                     ; at the other end for good
 MS_GOST = 5                     ; to the other end, to stay
+MS_LOOP = $80                   ; (bit 7: a crusher or perpetual platform: at rest it goes again;
+                                ; a crusher turns at the other end at once)
 
 HUD_LINE = $0400 + 21 * 40      ; the status bar: a rule, values, weapons, messages
 HUD_VAL  = $0400 + 22 * 40
@@ -453,8 +457,9 @@ activate:
         jmp snd_play
 :       ldy ln_mv,x
         ldx mv_hit,y
-        bne @out
-        tax
+        beq @new
+        rts
+@new:   tax
         lda #1
         sta mv_hit,y
         txa
@@ -471,7 +476,27 @@ activate:
         bne @set
 @back:  lda #MS_BACK
         bne @set
-@other: cmp #LN_STAY
+@other:
+.ifndef DUME_PROF
+        cmp #LN_STOP
+        bne :+
+        lda mv_st,y                     ; a stop: held where it is (its loop line starts it again)
+        and #MS_LOOP
+        ora #MS_HELD
+        sta mv_st,y
+        rts
+:       cmp #LN_LOOP
+        bne :+
+        lda mv_st,y                     ; a crusher or perpetual platform: from rest, or held
+        and #$7F
+        beq @lp
+        cmp #MS_HELD
+        bne @out
+@lp:    lda #MS_GO | MS_LOOP
+        bne @set
+:
+.endif
+        cmp #LN_STAY
         beq :+
         lda #MS_GO                      ; a lift
         bne @rest
@@ -479,6 +504,23 @@ activate:
 @rest:  ldx mv_st,y                     ; only from rest
         bne @out
 @set:   sta mv_st,y
+.ifndef DUME_PROF
+        sty t1                          ; the sector's other movers of this plane stop: one line
+        ldx #MAP_NMOVERS - 1            ; opens a door, another shuts it
+@o:     cpx t1
+        beq @on
+        lda mv_sec,x
+        cmp #MAP_SCRATCH
+        beq @on
+        cmp mv_sec,y
+        bne @on
+        lda mv_kind,x
+        eor mv_kind,y
+        bne @on
+        sta mv_st,x                     ; (MS_REST)
+@on:    dex
+        bpl @o
+.endif
         lda t0                          ; a door's sound, or a lift's
         and #7
         cmp #LN_DOOR
@@ -489,58 +531,18 @@ activate:
         jsr snd_play
 @out:   rts
 
-; The message "YOU HAVE THE" (A = 0) or "YOU NEED THE" (A = kp_need - kp_have) and name X
-; (kn_at: keys, weapons, power-ups).
-keymsg: stx t2
-        tay
-        ldx #0
-:       lda kp_have,y
-        beq :+
-        and #$3F
-        sta HUD_MSG + 1,x
-        iny
-        inx
-        bne :-
-:       ldy t2
-        lda kn_at,y
-        tay
-:       lda kn_blue,y
-        beq :+
-        and #$3F
-        sta HUD_MSG + 1,x
-        iny
-        inx
-        bne :-
-:       lda #$20
-:       cpx #38
-        bcs :+
-        sta HUD_MSG + 1,x
-        inx
-        bne :-
-:       lda #200
-        sta msgt
-        rts
-.ifdef DUME_PROF                        ; (a profiling build is short of room: no texts)
-kp_have:
-kp_need:
-kn_blue:
-kn_yellow:
-kn_red:  .byte 0
-kn_at:   .res 8, 0
-.else
-kp_have: .byte "YOU HAVE THE ", 0
-kp_need: .byte "YOU NEED THE ", 0
-kn_at:   .byte 0, kn_yellow - kn_blue, kn_red - kn_blue, kn_shot - kn_blue, kn_chain - kn_blue
-         .byte kn_rl - kn_blue, kn_pack - kn_blue, kn_suit - kn_blue
-kn_blue:   .byte "BLUE KEY", 0          ; keys 0-2, weapons 2-4 at 3-5, the backpack, the suit
-kn_yellow: .byte "YELLOW KEY", 0
-kn_red:    .byte "RED KEY", 0
-kn_shot:   .byte "SHOTGUN", 0
-kn_chain:  .byte "CHAINGUN", 0
-kn_rl:     .byte "ROCKET LAUNCHER", 0
-kn_pack:   .byte "BACKPACK", 0
-kn_suit:   .byte "RADIATION SUIT", 0
-.endif
+; The message "YOU HAVE THE" (A = 0) or "YOU NEED THE" (A = kp_need - kp_have)
+; and name X: in the overlay with its texts (dume_level.s), as it is wanted
+; only at a pick-up or a locked door.
+keymsg: pha
+        txa
+        pha
+        jsr ovl_fetch
+        pla
+        tax
+        pla
+        jmp ovl_keymsg
+
 kbits:   .byte $20, $40, $80
 kch:     .byte $02, $19, $12             ; B, Y, R
 kcol:    .byte 6, 7, 2
@@ -688,6 +690,9 @@ lside:  MOV16 lvy, ma
 ; Each mover on its way goes speed * dt map units towards its end.
 movers: ldx #MAP_NMOVERS - 1
 @l:     lda mv_st,x
+.ifndef DUME_PROF                       ; (no loop bit there: its loop lines are lifts)
+        and #$7F
+.endif
         beq @next
         cmp #MS_HELD
         beq @next
@@ -698,7 +703,8 @@ movers: ldx #MAP_NMOVERS - 1
         sbc dt
         sta mv_tm,x
         bcs @next
-        lda #MS_BACK
+        lda mv_st,x                     ; back (MS_WAIT to MS_BACK, bit 7 kept)
+        eor #MS_WAIT ^ MS_BACK
         sta mv_st,x
         bne @next
 @move:  stx mvi
@@ -723,6 +729,9 @@ mv_step:
         sta mv_st,x
 :       ; where to, and where from
         lda mv_st,x
+.ifndef DUME_PROF
+        and #$7F
+.endif
         cmp #MS_BACK
         beq :+
         lda mv_act,x
@@ -794,20 +803,41 @@ mv_step:
         lda t3
         sta t1
         lda mv_st,x                     ; arrived: what next
+.ifndef DUME_PROF
+        and #$7F
+.endif
         cmp #MS_GO
         bne :+
+.ifndef DUME_PROF
+        lda mv_st,x                     ; a crusher turns at once
+        bpl @wt
+        ldy mvk
+        bne @wt
+        lda #MS_BACK | MS_LOOP
+        bne @st
+@wt:
+.endif
         lda #250                        ; a door waits 4 s, a lift 3
         ldy mvk
         beq @w
         lda #180
 @w:     sta mv_tm,x
-        lda #MS_WAIT
+        lda mv_st,x                     ; MS_GO to MS_WAIT, bit 7 kept
+        eor #MS_GO ^ MS_WAIT
         bne @st
 :       cmp #MS_GOST
         bne :+
         lda #MS_HELD
         bne @st
-:       lda #MS_REST
+:
+.ifndef DUME_PROF
+        lda mv_st,x                     ; back at rest; a crusher or a perpetual platform goes again
+        and #MS_LOOP
+        beq @st
+        ora #MS_GO
+.else
+        lda #MS_REST
+.endif
 @st:    sta mv_st,x
 @put:   ldy mv_sec,x
         lda mvk

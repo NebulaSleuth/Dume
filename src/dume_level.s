@@ -362,3 +362,58 @@ dmsg_auto: .byte "DETAIL: AUTOMATIC", 0
 dmsg_high: .byte "DETAIL: HIGH", 0
 dmsg_low:  .byte "DETAIL: LOW", 0
 .endif
+
+; --- names (dume_game.s, keymsg) -------------------------------------------------------------
+; The message "YOU HAVE THE" (A = 0) or "YOU NEED THE" (A = kp_need - kp_have) and name X
+; (kn_at: keys, weapons, power-ups).
+keymsg_ovl:
+        stx t2
+        tay
+        ldx #0
+:       lda kp_have,y
+        beq :+
+        and #$3F
+        sta HUD_MSG + 1,x
+        iny
+        inx
+        bne :-
+:       ldy t2
+        lda kn_at,y
+        tay
+:       lda kn_blue,y
+        beq :+
+        and #$3F
+        sta HUD_MSG + 1,x
+        iny
+        inx
+        bne :-
+:       lda #$20
+:       cpx #38
+        bcs :+
+        sta HUD_MSG + 1,x
+        inx
+        bne :-
+:       lda #200
+        sta msgt
+        rts
+.ifdef DUME_PROF                        ; (a profiling build is short of room: no texts)
+kp_have:
+kp_need:
+kn_blue:
+kn_yellow:
+kn_red:  .byte 0
+kn_at:   .res 8, 0
+.else
+kp_have: .byte "YOU HAVE THE ", 0
+kp_need: .byte "YOU NEED THE ", 0
+kn_at:   .byte 0, kn_yellow - kn_blue, kn_red - kn_blue, kn_shot - kn_blue, kn_chain - kn_blue
+         .byte kn_rl - kn_blue, kn_pack - kn_blue, kn_suit - kn_blue
+kn_blue:   .byte "BLUE KEY", 0          ; keys 0-2, weapons 2-4 at 3-5, the backpack, the suit
+kn_yellow: .byte "YELLOW KEY", 0
+kn_red:    .byte "RED KEY", 0
+kn_shot:   .byte "SHOTGUN", 0
+kn_chain:  .byte "CHAINGUN", 0
+kn_rl:     .byte "ROCKET LAUNCHER", 0
+kn_pack:   .byte "BACKPACK", 0
+kn_suit:   .byte "RADIATION SUIT", 0
+.endif
