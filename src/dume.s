@@ -321,7 +321,8 @@ main:
         sta fars + 1
         lda #FAR_START                  ; far walls textured (F5 makes them flat)
         sta farflat
-        jsr game_init
+        jsr ovl_get                     ; a new game (in the overlay)
+        jsr ovl_init
 .ifdef DUME_BENCH                       ; (the benchmark is a build of its own: no room for both)
         jsr bench
         jsr to_start
@@ -5558,7 +5559,8 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         lda VICX_FRAME
         sta vflast
         jsr turbo_on
-        jsr game_init
+        jsr ovl_get                     ; a new game (in the overlay)
+        jsr ovl_init
 @loop:  jsr keys
         MOV16 px, opx
         MOV16 py, opy
@@ -5574,11 +5576,11 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         jsr zero_stats
         jsr frame
         jmp @loop
-:       jsr level_done                  ; the exit: the next level, where there is one to load
-        lda gstate
+:       jsr ovl_fetch                   ; the end screen (in the overlay)
+        jsr ovl_done
+        lda gstate                      ; the exit: the next level, where there is one to load
         cmp #1
         bne :+
-        jsr ovl_get
         jsr ovl_next
 :       jsr setup                       ; dead, or no next level: this one again, from the start
         jmp play

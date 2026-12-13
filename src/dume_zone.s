@@ -49,6 +49,8 @@ OVL_ROOM    = $0B00
 ovl_zone  = OVL_RUN             ; A = a zone: save this one's state, load that one
 ovl_level = OVL_RUN + 3         ; the level from the start
 ovl_next  = OVL_RUN + 6         ; the next level, if there is one to load
+ovl_init  = OVL_RUN + 9         ; a new game (dume_level.s)
+ovl_done  = OVL_RUN + 12        ; the end screen (dume_level.s)
 
 ; --- resident ------------------------------------------------------------------
 ; The viewer is in a sector the zone is not home to: A = the zone to load + 1.
@@ -56,8 +58,7 @@ zone_go:
         sec
         sbc #1
         pha
-        jsr dma_drain                   ; (the lists use the records' room)
-        jsr ovl_get
+        jsr ovl_fetch
         pla
 .ifdef DUME_JOYTEST                     ; (a test build shows the zone, top row)
         pha
@@ -70,6 +71,9 @@ zone_go:
         jmp ovl_zone
 .endif
 
+; The overlay, once the lists in the records' room have run out.
+ovl_fetch:
+        jsr dma_drain
 ; The overlay from XRAM into the records' room, by the REU.
 ovl_get:
         lda #<OVL_RUN
@@ -128,6 +132,11 @@ zone_once:
         jmp zn_switch
         jmp zn_level
         jmp zn_next
+        jmp game_init
+        jmp level_done
+
+.include "dume_level.s"
+.segment "OVL"
 
 SCR     = OVL_RUN + OVL_ROOM    ; its buffers and variables, in the records' room too
 zhdr    = SCR                   ; the zone's entry in the zone table (32)

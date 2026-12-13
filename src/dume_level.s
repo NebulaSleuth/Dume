@@ -1,0 +1,228 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Michael Hartman
+;
+; dume_level.s - the start and the end of a level (included by dume_zone.s,
+; in the overlay): run once a level, so they are kept out of program space
+; and fetched from XRAM with the zone code (ovl_init, ovl_done).
+
+; --- a new game --------------------------------------------------------------------
+game_init:
+        ldx #MAP_NMOVERS - 1
+        lda #MS_REST
+:       sta mv_st,x
+        dex
+        bpl :-
+        lda #100
+        sta health
+        lda #0
+        sta armour
+        sta shells
+        sta pkeys
+        sta gstate
+        sta msgt
+        sta gt_fr
+        sta gt_sec
+        sta gt_min
+        sta kdown
+        sta wtime
+        sta gatk
+        sta kf3
+        sta kf5
+        sta ktest
+        sta dcnt
+.ifdef DUME_LOW                         ; (builds that stay in low or in high detail: to time
+        lda #2                          ; and to look at them; VICE at 1 MHz is always "slow")
+        sta detail
+        lda #1
+.elseif .defined(DUME_HIGH)
+        lda #1
+        sta detail
+        lda #0
+.else
+        sta detail
+.endif
+        sta lowd_next
+        sta kills
+        sta flasht
+        sta $D020
+        lda #MAP_NMONS                  ; how many monsters there are
+        sta nmons
+.ifndef DUME_PROF
+.ifdef TEST_BOSS
+        lda #0                          ; (a test: the boss lines at once)
+.else
+        lda #BOSS_N
+.endif
+        sta bossn
+.endif
+        lda #50
+        sta bullets
+        lda #3                          ; fist and pistol
+        sta wowned
+        lda #1
+        sta weapon
+        lda carry_buf                   ; brought from the level before: health, armour,
+        cmp #CARRY_MAGIC                ; ammunition, weapons (not the key)
+        bne :++
+        ldx #6
+:       lda carry_buf + 1,x
+        sta health,x
+        dex
+        bpl :-
+:
+        ; the status bar
+        ldx #39
+:       lda #$43                        ; a rule
+        sta HUD_LINE,x
+        lda #11
+        sta HUD_LINE + HUD_COL,x
+        lda hud_val,x
+        and #$3F
+        sta HUD_VAL,x
+        lda hud_wpn,x
+        and #$3F
+        sta HUD_WPN,x
+        lda #$20
+        sta HUD_MSG,x
+        lda #15
+        sta HUD_VAL + HUD_COL,x
+        lda #7
+        sta HUD_MSG + HUD_COL,x
+        dex
+        bpl :-
+        ldx #2
+:       lda #10                         ; health red, armour green, ammo yellow
+        sta HUD_VAL + HUD_COL + 8,x
+        lda #13
+        sta HUD_VAL + HUD_COL + 20,x
+        lda #7
+        sta HUD_VAL + HUD_COL + 30,x
+        dex
+        bpl :-
+        lda #<msg_hint                  ; what nobody guesses
+        ldy #>msg_hint
+        jsr message
+        jmp hud
+
+.ifdef DUME_PROF                        ; (a profiling build is short of room: no texts)
+msg_hint: .byte 0
+.else
+msg_hint: .byte "SPACE OPENS DOORS AND WORKS SWITCHES", 0
+.endif
+hud_val: .byte " HEALTH      ARMOUR      AMMO     KEY   "
+hud_wpn: .byte " 1 FIST   2 PISTOL   3 SHOTGUN          "
+
+; --- the end of the level ---------------------------------------------------------------------
+; The exit switch: the lists run out, the picture goes, the time comes up;
+; fire starts the level again.
+level_done:
+        sei
+        lda #0
+        sta VICX_IRQ_EN
+        lda #VICX_CTRL_BGTRANS          ; no layer: the text screen on black
+        sta VICX_CTRL
+        ldx #0
+        lda #$20
+:       sta $0400,x
+        sta $0500,x
+        sta $0600,x
+        sta $06E8,x
+        inx
+        bne :-
+        lda #<msg_done
+        ldy #>msg_done
+        ldx gstate
+        cpx #2
+        bne :+
+        lda #<msg_dead
+        ldy #>msg_dead
+:       sta t0
+        sty t1
+        ldy #0
+:       lda (t0),y
+        beq :+
+        and #$3F
+        sta $0400 + 9 * 40 + 13,y
+        iny
+        bne :-
+:       ldx #0
+:       lda msg_kills,x
+        beq :+
+        and #$3F
+        sta $0400 + 14 * 40 + 13,x
+        inx
+        bne :-
+:       lda kills                       ; (a level may have 100 monsters and more)
+        ldx #80
+        jsr put2h
+        lda #$2F
+        sta $0400 + 14 * 40 + 22
+        lda nmons
+        ldx #84
+        jsr put2h
+        lda #0
+        sta $D020
+        ldx #0
+:       lda msg_time,x
+        beq :+
+        and #$3F
+        sta $0400 + 12 * 40 + 13,x
+        inx
+        bne :-
+:       ldx #0
+:       lda msg_fire,x
+        beq :+
+        and #$3F
+        sta $0400 + 16 * 40 + 13,x
+        inx
+        bne :-
+:       lda gt_min
+        ldx #0
+        jsr put2
+        lda #$3A
+        sta $0400 + 12 * 40 + 22
+        lda gt_sec
+        ldx #3
+        jsr put2
+:       lda $DC00                       ; fire up, then down
+        and #$10
+        beq :-
+:       lda $DC00
+        and #$10
+        bne :-
+        rts
+
+; A as two digits at column 20 + X of the time's row (X + 80: two rows down);
+; at put2h the hundreds before them, if any.
+put2h:
+.ifndef DUME_PROF                       ; (a profiling build is short of room)
+        ldy #$20
+        cmp #100
+        bcc @lt
+        ldy #$30
+:       iny
+        sbc #100
+        cmp #100
+        bcs :-
+@lt:    pha
+        tya
+        sta $0400 + 12 * 40 + 19,x
+        pla
+.endif
+put2:   ldy #$30
+:       cmp #10
+        bcc :+
+        sbc #10
+        iny
+        bne :-
+:       ora #$30
+        sta $0400 + 12 * 40 + 21,x
+        tya
+        sta $0400 + 12 * 40 + 20,x
+        rts
+
+msg_done: .byte "LEVEL COMPLETE", 0
+msg_dead: .byte "YOU DIED", 0
+msg_kills: .byte "KILLS", 0
+msg_time: .byte "TIME", 0
+msg_fire: .byte "PRESS FIRE", 0
