@@ -1386,6 +1386,10 @@ render2:
         cpx #$FF
         bne :-
         jsr vc_clear                    ; the viewer has moved: no cached vertex
+.ifndef DUME_PROF
+        lda #$FF                        ; and no sector's height logs
+        sta lgh_sec
+.endif
         lda #0
         sta nsolid
         sta wx0
@@ -2418,6 +2422,15 @@ seg:
         dex
         bne :-
 :       stx c2
+        inc st_drawn
+        bne :+
+        inc st_drawn + 1
+:       jsr seg_prep                    ; (first: it says whether the seg has a wall texture)
+        lda has_mid
+        ora has_up
+        ora has_lo
+        sta hastex
+        beq @nous                       ; none: no u, and no step of it
         ; u * S at each end
         lda u1
         ldx u1 + 1
@@ -2439,11 +2452,7 @@ seg:
         sta US2 + 1
         lda er + 2
         sta US2 + 2
-        jsr steps                       ; dS, dUS, Sacc, USacc
-        inc st_drawn
-        bne :+
-        inc st_drawn + 1
-:       jsr seg_prep
+@nous:  jsr steps                       ; dS, dUS, Sacc, USacc
         jsr rows_init
         ; the columns
         PS 4
@@ -3221,6 +3230,8 @@ steps:
         ldx #dS
         lda #>(24 * 1024)
         jsr dstep
+        lda hastex
+        beq :+
         ; dUS
         sec
         lda US2
@@ -3235,7 +3246,7 @@ steps:
         ldx #dUS
         lda #>(16 * 1024)
         jsr dstep
-        ; x0 = c1 * 256 + 128 - sx1 (>= 0)
+:       ; x0 = c1 * 256 + 128 - sx1 (>= 0)
         sec
         lda #128
         sbc sx1
@@ -3280,7 +3291,10 @@ steps:
         adc er + I
         sta Sacc + I
         .endrepeat
-        ; USacc = US1 << 8 + dUS * x0 / 256
+        lda hastex
+        bne :+
+        rts
+:       ; USacc = US1 << 8 + dUS * x0 / 256
         lda #0
         sta USacc
         lda US1
@@ -3667,11 +3681,17 @@ seg_prep:
         bpl :+
         inc drawf
 :       ; logs of the heights
+.ifndef DUME_PROF                       ; (a profiling build is short of room)
+        lda fsec                        ; (the front sector's are kept from seg to seg)
+        cmp lgh_sec
+        beq :+
+        sta lgh_sec
+.endif
         ldx #0
         jsr lg_height
         ldx #2
         jsr lg_height
-        lda bsec
+:       lda bsec
         cmp #$FF
         beq :+
         ldx #4
@@ -3794,25 +3814,9 @@ column:
         sbc fars + 1
         bcs @near
         inc far
-        bne @rows
-@near:  ; S (16 bits), its log
-        lda Sacc + 2
-        sta lv
-        lda Sacc + 3
-        sta lv + 1
-        ora lv
-        bne :+
-        lda #1
-        sta lv
-:       lda #0
-        sta lv + 2
-        sta lv + 3
-        jsr lg
-        lda lr
-        sta lgS
-        lda lr + 1
-        sta lgS + 1
-@rows:  ldx cc
+@near:  lda #0                          ; the texture step and column are worked out when the
+        sta texok                       ; column's first piece is drawn (col_tex): most have none
+        ldx cc
         lda ccbuf,x
         sta ccB
         lda fcbuf,x
@@ -3895,65 +3899,7 @@ column:
         PS 7
         jsr fill
         PE 7
-@noff:  ; the texture step, column and shade
-        lda far
-        beq :+
-        jmp @shd
-:       sec                             ; istep = 2^20 / S: texels a row, 8.8
-        lda #<(20 * 1024)
-        sbc lgS
-        sta ex
-        lda #>(20 * 1024)
-        sbc lgS + 1
-        sta ex + 1
-        jsr exp
-        lda er + 2
-        ora er + 3
-        beq :+
-        lda #$FF
-        sta er
-        sta er + 1
-:       lda er
-        sta istep
-        lda er + 1
-        sta istep + 1
-        ; u = US * 16 / S
-        lda USacc + 3
-        bmi @u0
-        sta lv + 2
-        lda USacc + 2
-        sta lv + 1
-        lda USacc + 1
-        sta lv
-        ora lv + 1
-        ora lv + 2
-        beq @u0
-        lda #0
-        sta lv + 3
-        jsr lg
-        clc
-        lda lr
-        adc #<4096
-        sta ex
-        lda lr + 1
-        adc #>4096
-        sta ex + 1
-        sec
-        lda ex
-        sbc lgS
-        sta ex
-        lda ex + 1
-        sbc lgS + 1
-        sta ex + 1
-        jsr exp
-        lda er
-        sta ucol
-        lda er + 1
-        sta ucol + 1
-        jmp @shd
-@u0:    lda #0
-        sta ucol
-        sta ucol + 1
+@noff:
 @shd:   lda Sacc + 3                    ; shade: lighttab[light][min(63, S >> 8)]
         cmp #64
         bcc :+
@@ -4068,6 +4014,83 @@ mark_solid:
         inc nsolid
 :       rts
 
+; This column's texture step (istep), texture column (ucol) and the log of
+; its scale, once a column, and only for a column that has a piece to draw.
+col_tex:
+        inc texok
+        lda Sacc + 2                    ; S (16 bits), its log
+        sta lv
+        lda Sacc + 3
+        sta lv + 1
+        ora lv
+        bne :+
+        lda #1
+        sta lv
+:       lda #0
+        sta lv + 2
+        sta lv + 3
+        jsr lg
+        lda lr
+        sta lgS
+        lda lr + 1
+        sta lgS + 1
+        sec                             ; istep = 2^20 / S: texels a row, 8.8
+        lda #<(20 * 1024)
+        sbc lgS
+        sta ex
+        lda #>(20 * 1024)
+        sbc lgS + 1
+        sta ex + 1
+        jsr exp
+        lda er + 2
+        ora er + 3
+        beq :+
+        lda #$FF
+        sta er
+        sta er + 1
+:       lda er
+        sta istep
+        lda er + 1
+        sta istep + 1
+        ; u = US * 16 / S
+        lda USacc + 3
+        bmi @u0
+        sta lv + 2
+        lda USacc + 2
+        sta lv + 1
+        lda USacc + 1
+        sta lv
+        ora lv + 1
+        ora lv + 2
+        beq @u0
+        lda #0
+        sta lv + 3
+        jsr lg
+        clc
+        lda lr
+        adc #<4096
+        sta ex
+        lda lr + 1
+        adc #>4096
+        sta ex + 1
+        sec
+        lda ex
+        sbc lgS
+        sta ex
+        lda ex + 1
+        sbc lgS + 1
+        sta ex + 1
+        jsr exp
+        lda er
+        sta ucol
+        lda er + 1
+        sta ucol + 1
+        rts
+@u0:    lda #0
+        sta ucol
+        sta ucol + 1
+        rts
+
 ; Row of height X (0 top, 2 bottom, 4 high, 6 low) at this column's scale,
 ; 8.8, into t2:t1 (t2 sign); then the row biased by one and held to 0-202.
 ; row_ceil rounds up, row_floor down.
@@ -4145,6 +4168,15 @@ rows_init:
         lda lr + 1
         sbc #>12288
         sta lgSa + 1
+.ifndef DUME_PROF
+        lda c1                          ; one column: nothing is stepped
+        cmp c2
+        bne :+
+        lda #$40
+        sta dsg
+        bne @k
+:
+.endif
         lda dS + 3                      ; |dS|, its sign, its log
         and #$80
         sta dsg
@@ -4426,7 +4458,10 @@ piece:  PCOUNT 4
         bcc :+
         jsr flush
 :       stx pk
-        dec py1                         ; actual rows
+        lda texok
+        bne :+
+        jsr col_tex
+:       dec py1                         ; actual rows
         dec py2
         ; t0 = (tm * 256 + (y1 - centre) * istep) >> 8, held to 0 .. collen - 1
         lda py1
@@ -4681,25 +4716,29 @@ mul8x16:
 :       rts
 
 ; mr (4 bytes) = ma * mb, 16x16 unsigned
+; (a seg's or a partition line's dx and dy are mostly under 256: a high
+; byte that is 0 has no products)
 mul16:  lda ma
         jsr mset
         ldy mb
         jsr mby
         stx mr
         sta mr + 1
-        ldy mb + 1
-        jsr mby
-        stx mt                          ; a0 b1
-        sta mr + 2
         lda #0
+        sta mr + 2
         sta mr + 3
+        ldy mb + 1
+        beq :+
+        jsr mby                         ; a0 b1
+        sta mr + 2
         clc
-        lda mt
+        txa
         adc mr + 1
         sta mr + 1
         bcc :+
         inc mr + 2
 :       lda ma + 1
+        beq @out
         jsr mset
         ldy mb
         jsr mby                         ; a1 b0
@@ -4715,6 +4754,7 @@ mul16:  lda ma
         bcc :+
         inc mr + 3
 :       ldy mb + 1
+        beq @out
         jsr mby                         ; a1 b1
         stx mt
         clc
@@ -4724,9 +4764,9 @@ mul16:  lda ma
         lda mt
         adc mr + 2
         sta mr + 2
-        bcc :+
+        bcc @out
         inc mr + 3
-:       rts
+@out:   rts
 
 ; mr = ma * mb, signed 16x16 -> 32
 .ifdef DUME_PROF
@@ -6265,6 +6305,8 @@ drawf:    .res 1
 has_mid:  .res 1
 has_up:   .res 1
 has_lo:   .res 1
+lgh_sec:  .res 1                ; the sector lg_h and hsg hold the top and bottom of
+hastex:   .res 1                ; the seg has a wall texture (so u is worked out)
 h_top:    .res 2                ; heights from the eye: top, bottom, high, low
 h_bot:    .res 2
 h_high:   .res 2
@@ -6323,6 +6365,7 @@ farflat:  .res 1                ; 1: far walls are drawn flat
 fars:     .res 2                ; under this scale
 sprfull:  .res 1                ; 1: monsters in every column in low detail too (X)
 far:      .res 1                ; this column is a far wall's
+texok:    .res 1                ; this column's texture step and column are worked out
 wx0:      .res 1                ; the window's first column and its width
 wxw:      .res 1
 lowd:     .res 1                ; 1: this frame is in low detail
