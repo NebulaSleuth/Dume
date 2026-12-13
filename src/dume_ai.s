@@ -184,14 +184,31 @@ weapon_draw:
         jmp spr_screen
 :       rts
 
-; Once a frame: the sequence runs down; fire starts one.
+; Once a frame: the sequence runs down; fire starts one.  The time it ran
+; over is owed to the next shot, so that slow frames do not slow the fire.
 weapon_tick:
+.ifndef DUME_PROF
+        ldx #0
+        sec
+        lda wtime
+        beq @rest                       ; at rest already: nothing owed
+        sbc dt
+        bcs @set
+        eor #$FF                        ; ran over: by dt - wtime
+        tax
+        inx
+        lda #0
+@set:   sta wtime
+@rest:  stx wlate
+        lda wtime
+.else
         sec
         lda wtime
         sbc dt
         bcs :+
         lda #0
 :       sta wtime
+.endif
         bne @out
         lda joy
         and #$10
@@ -218,6 +235,14 @@ weapon_tick:
         sta t1
         ldy #0
         lda (t0),y
+.ifndef DUME_PROF
+        sec                             ; less what is owed (one frame at least)
+        sbc wlate
+        beq :+
+        bcs :++
+:       lda #1
+:
+.endif
         sta wtime
         ; what is under the middle of the view
         ldy aim_th
@@ -450,6 +475,15 @@ mon_tick:
         cmp #M_DEATH + 4
         bcc @out
         ldx th_kind,y                   ; a thing like any other now
+.ifndef DUME_PROF
+        cpx #TK_LOST                    ; (a lost soul leaves nothing: its burst is gone)
+        bne @body
+        jsr th_unlink
+        lda #TK_NONE
+        sta th_kind,y
+        rts
+@body:
+.endif
         stx mkind
         lda mon_fc - TK_TROOPER,x
         sta th_frame,y
@@ -674,12 +708,18 @@ mon_delta:
 mon_dir:
         sta t0
         lda mabs + 1,x
-        bne :+
+        bne :++
         lda mabs,x
         cmp #12
         bcs :+
         lda #0
         rts
+:
+.ifndef DUME_PROF
+        cmp t0                          ; no further than the viewer is: a long step at a slow
+        bcs :+                          ; frame went past and turned it round (front, back, front)
+        sta t0
+.endif
 :       lda mdx + 1,x
         bmi :+
         lda t0
@@ -745,6 +785,17 @@ mon_walk:
         dey
         bne :-
         sta t4
+.ifndef DUME_PROF
+        lda mdist + 1                   ; and stop 40 short of the viewer
+        bne :+
+        lda mdist
+        sec
+        sbc #40
+        cmp t4
+        bcs :+
+        sta t4
+:
+.endif
         ldx #0
         jsr mon_dir
         sta msx
@@ -1152,6 +1203,7 @@ los_short:
 
 .bss
 wtime:    .res 1                ; the weapon's firing sequence, frames left
+wlate:    .res 1                ; the time the last sequence ran over by
 aim_th:   .res 1                ; the monster under the middle of the view, $FF none
 aim_S:    .res 2                ; and its scale
 seed:     .res 1

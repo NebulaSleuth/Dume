@@ -74,7 +74,8 @@ From the repository's top:
   profiling builds also the baron's and cacodemon's own damage, the
   baron's flinching and the boss lines (a baron there acts as an imp with
   125 health, a cacodemon with 100), the key texts, the floating, and the
-  end screen's hundreds. Their monster sound tables point at `mon_speed`.
+  end screen's hundreds, the step limits, the weapon's owed time and the
+  lost soul's vanishing. Their monster sound tables point at `mon_speed`.
 - `setup` runs again at every level restart. Anything moved into `ONCE`
   must not be needed then (missing this once left stale list end markers
   and gave missing walls after a restart).
@@ -186,11 +187,22 @@ Verified on the board by the user unless marked.
   health in quarters) and `TK_LOST` (after the spectre: bites for 4-18 like
   a demon, at the demon's speed, 100 health, drawn unshaded as Freedoom has
   it, no charge). Both are drawn 32 units up, as a fireball is (they float
-  in Freedoom; they still walk the floor's heights). A lost soul leaves its
-  last death frame, scattered pieces, where Freedoom leaves nothing. Seen
-  in VICE: a cacodemon drawn, closing in and biting (E3M1); a lost soul
-  drawn, biting, killed, its pieces left (E1M6); lost souls whose frames
-  are numbered over 255 (E2M4). Not seen: a cacodemon killed.
+  in Freedoom; they still walk the floor's heights). A lost soul leaves
+  nothing once its burst is over (its last frame hung in the air on the
+  board). Seen in VICE: a cacodemon drawn, closing in and biting (E3M1); a
+  lost soul drawn, biting, killed (E1M6); lost souls whose frames are
+  numbered over 255 (E2M4). On the board (the user, 2026-12-12): cacodemons
+  killed (E3M1), lost souls killed (E2M4).
+- Monster steps (2026-12-12): a step is speed * dt, 16 to 48 units at a slow
+  frame. Taken whole on each axis it went past the viewer's line, so the
+  monster turned round every other frame: rotation 1, then 5, then 1 (the
+  user saw them "going backward and firing away"). `mon_dir` now steps no
+  further than the viewer is along that axis, and `mon_walk` stops 40 short
+  of the viewer. Built and run in VICE (E1M6); not yet seen on the board.
+- Weapon timing (2026-12-12): a shot starts only on a drawn frame, and the
+  time a sequence ran over by was lost, so slow frames slowed the fire (the
+  pistol's 0.4 s near 0.7 s at 3 frames a second). `wlate` keeps it, and the
+  next sequence is that much shorter (one frame at least).
 - Sprite frames (2026-12-12): a level holds only its own monsters' frames.
   Items', corpses' (`FR_C_*`, `mon_fc`) and the other sprites' frames come
   first and stay below 256 (a thing's frame is a byte); the monsters'
