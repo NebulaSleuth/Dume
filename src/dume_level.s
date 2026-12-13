@@ -18,6 +18,7 @@ game_init:
         sta armour
         sta shells
         sta rockets
+        sta suit
         sta pkeys
         sta gstate
         sta msgt

@@ -359,6 +359,7 @@ spr_world:
         bcc @sh
         ldx sp_sec
         lda sec_light,x
+        and #$0F                        ; (bits 4-5: the floor's damage)
         ldx #0
         stx t1
         lsr                             ; * 64

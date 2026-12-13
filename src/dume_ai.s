@@ -90,7 +90,13 @@ pick:   ldx th_kind,y
         ora pkeys
         sta pkeys
         jmp @msg
-@nokey: cpx #TK_BACKPACK
+@nokey: cpx #TK_SUIT
+        bne :+
+        lda #SUIT_T                     ; the radiation suit: a minute
+        sta suit
+        ldx #7
+        bne @msg
+:       cpx #TK_BACKPACK
         bne @wpn
         lda wowned                      ; the backpack: twice the ammunition, and some of each
         ora #$80
@@ -474,6 +480,51 @@ player_hurt:
         lda #2
         sta $D020
         rts
+
+; --- the floor --------------------------------------------------------------------------------
+; Once a frame.  Every 55 frames (32 of Freedoom's tics) a damaging floor
+; hurts the viewer, unless the radiation suit is on (it lasts SUIT_T of
+; those, and the 20 floors burn through it one time in twenty); the border
+; is green while it is on.
+SUIT_T = 66
+floor_tick:
+        lda flasht
+        bne :+
+        ldx #0
+        lda suit
+        beq @b
+        ldx #5
+@b:     stx $D020
+:       sec
+        lda dmgt
+        sbc dt
+        sta dmgt
+        bcs @out
+        adc #55
+        sta dmgt
+        lda suit
+        beq :+
+        dec suit
+:       ldx vsec
+        lda sec_light,x
+        and #$30
+        beq @out
+        lsr
+        lsr
+        lsr
+        lsr
+        tax
+        lda suit
+        beq @hurt
+        cpx #3
+        bne @out
+        jsr rnd
+        cmp #13
+        bcs @out
+@hurt:  lda fdmg - 1,x
+        jmp player_hurt
+@out:   rts
+fdmg:   .byte 5, 10, 20
 
 ; --- monsters and fireballs, once a frame ---------------------------------------------------
 things_tick:
@@ -1282,6 +1333,8 @@ kills:    .res 1
 bossn:    .res 1                ; barons left before the boss lines (0: now, then 255)
 nmons:    .res 1
 flasht:   .res 1                ; frames until the border is black again
+suit:     .res 1                ; the radiation suit: floor_tick's steps left
+dmgt:     .res 1                ; frames to floor_tick's next step
 gclk:     .res 1                ; frames, for animations
 mvis:     .res 1
 mkind:    .res 1

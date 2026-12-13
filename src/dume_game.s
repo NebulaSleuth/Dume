@@ -168,6 +168,7 @@ game_tick:
         bne :+
         sta $D020
 :       jsr pickups
+        jsr floor_tick
         jsr weapon_tick
         jsr things_tick
         jsr detail_tick

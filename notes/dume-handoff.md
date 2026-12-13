@@ -247,6 +247,18 @@ Verified on the board by the user unless marked.
 - **CARRY is 9 bytes now**: magic, health, armour, bullets, shells, keys,
   weapons, weapon, rockets (`$02A7-$02AF`). The first 8 are as before;
   `dume_go.s` writes all 9. A program from before reads the first 8.
+- **Damaging floors and the radiation suit** (VICE, E1M4). The
+  converter puts what a sector's floor does in bits 4-5 of `sec_light`
+  (`FLOOR_DAMAGE`: special 7 -> 1, 5 -> 2, 16, 4 and 11 -> 3); the two
+  readers of the light (`dume.s`, `dume_spr.s`) and `dume_model.py` mask
+  it off. `floor_tick` (once a frame): every 55 frames (32 tics) the
+  viewer's sector hurts 5, 10 or 20, through armour as any damage. The
+  suit (`SUIT`) gives 66 of those steps (a minute); the 20 floors burn
+  through it one step in twenty; the border is green while it is on.
+  Special 4's flicker and 11's end of the level are not done (11 is in
+  no Phase 1 level). Seen in VICE: standing in E1M4's sector 178
+  (special 5) took health 100 -> 40; with the suit taken first, walking
+  into it kept 100, border green. Not seen: the suit running out.
 - **Tests in VICE**: `TEST_Z` is the zone the place is home in:
   `dume_map.json`'s `primary[sector]` of the build of that map (the
   top row of a `DUME_JOYTEST` build shows a digit when it switched).

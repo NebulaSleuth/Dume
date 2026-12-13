@@ -3457,6 +3457,7 @@ seg_prep:
         sta h_bot + 1
         ; light: the sector's, one darker along x, one lighter along y
         lda sec_light,x
+        and #$0F                        ; (bits 4-5: what the floor does to the viewer)
         ldy #SG_FL
         sta t0
         lda (ssp),y

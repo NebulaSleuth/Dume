@@ -477,6 +477,7 @@ ITEMS = {2014: ("BONUS_H", "BON1A0"), 2015: ("BONUS_A", "BON2A0"), 2011: ("STIM"
          2018: ("ARMOUR1", "ARM1A0"), 2019: ("ARMOUR2", "ARM2A0"), 5: ("BLUEKEY", "BKEYA0"), 40: ("BLUEKEY", "BSKUA0"), 6: ("YELKEY", "YKEYA0"),
          39: ("YELKEY", "YSKUA0"), 13: ("REDKEY", "RKEYA0"), 38: ("REDKEY", "RSKUA0"),
          2013: ("SOUL", "SOULA0"), 2002: ("CHAINGUN", "MGUNA0"), 8: ("BACKPACK", "BPAKA0"),
+         2025: ("SUIT", "SUITA0"),
          2035: ("DECOR", "BAR1A0"), 47: ("DECOR", "SMITA0"), 54: ("DECOR", "TRE2A0"), 43: ("DECOR", "TRE1A0"),
          2028: ("DECOR", "COLUA0"), 48: ("DECOR", "ELECA0"), 15: ("DECOR", "PLAYN0"), 10: ("DECOR", "PLAYW0"),
          12: ("DECOR", "PLAYW0"), 24: ("DECOR", "POL5A0"), 26: ("DECOR", "POL6A0"),
@@ -505,6 +506,9 @@ EXTRA = [("BALL", "BAL1A0", 0), ("BALL2", "BAL1B0", 0), ("BALLX", "BAL1C0", 0), 
          ("CHAIN", "CHGGA0", 0), ("CHAIN2", "CHGGB0", 0), ("CHAINF", "CHGFA0", 0),
          ("DROP_SHOT", "SHOTA0", 1), ("DROP_CLIP", "CLIPA0", 1)]
 SPARE_THINGS = 16                # slots for fireballs and what dead monsters drop
+# sector special -> what its floor does to the viewer (sec_light's bits 4-5): 1 5 health, 2 10,
+# 3 20 (and through the radiation suit now and then); 4 also flickers, 11 ends E1M8 (not done)
+FLOOR_DAMAGE = {7: 1, 5: 2, 16: 3, 4: 3, 11: 3}
 
 
 class Sprites:
@@ -1237,7 +1241,7 @@ def convert(wadpath, mapname, budget):
         sect_rows["fl_hi"].append((s.floor >> 8) & 255)
         sect_rows["ce_lo"].append(s.ceil & 255)
         sect_rows["ce_hi"].append((s.ceil >> 8) & 255)
-        sect_rows["sec_light"].append(min(15, s.light >> 4))
+        sect_rows["sec_light"].append(min(15, s.light >> 4) | FLOOR_DAMAGE.get(s.special, 0) << 4)
         fc = flat_colour(s.floorpic, s.light, False)
         cc = flat_colour(s.ceilpic, s.light, True)
         skycol = nearest(pal, (88, 96, 120))
