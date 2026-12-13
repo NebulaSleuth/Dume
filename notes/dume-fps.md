@@ -25,6 +25,11 @@ session and quoted, or **(e)** estimated from the measured profile.
   view goes from 189.1 ms to 169.7 ms with the code changes and to
   133.8 ms with low detail and flat far walls as well: 5.3, 5.9 and 7.5
   frames a second. E1M1's start: 84.6, 75.9 and 58.0 ms.
+- On the board (m, 2026-12-13, `$D031` = `$0F`) the two code changes take
+  the benchmark's camera path from 52.2 to 46.8 ms a frame (10.3% less)
+  and the heavy view from 201.5 to 176.4 ms (12.5% less), both in the
+  full window; E1M1's start as played goes from 80.2 ms to 71 to 76 ms,
+  12.5 to 13 or 14 frames a second. See "On the board" below.
 - Done on this branch, with the same draw records in every view checked:
   ideas 2 and 5. A frame at 1 MHz is 13% to 18% shorter (m): the heavy
   view 8,500,276 to 7,241,961 cycles, the camera path 2393 to 2075 ms.
@@ -42,7 +47,7 @@ Gain is the share of the frame's time removed in the heavy view (E1M1 at
 | 1 | **Turbo at 64 MHz** instead of 48 (Turbo Control "U64 Turbo Registers": Dume then writes `$D031` = `$0F` itself). **Already so on the board** (the user, 2026-12-13): nothing to gain | 19% to 20% less time, 1.24 times the rate (m, VICE's emulation: 233.8 to 189.1 ms heavy, 105.3 to 84.6 ms E1M1's start). On the board the camera path ran 56 times faster than 1 MHz at `$0F` and 40 times at Manual 48 MHz (m, earlier, different builds and days): 1.39 times | A menu setting. It is the user's setting: not changed here | None in the code. Not measured on the board with today's build |
 | 2 | **Texture maths only for columns that draw a piece** | 10.8% heavy, 10.2% E1M1's start, 10.3% the camera path (m, 1 MHz); 7.8% in emulated turbo (m) | Done: commit `76891f3`, 30 lines moved in `src/dume.s` | Low: the draw records of the heavy view are byte for byte the same (m) |
 | 3 | **Low detail and flat far walls sooner** (they exist: F1, F5, and `+` `-` for the rate at which detail drops) | Low detail 18.8%, flat far walls 9.3%, both 23.4% (m, 1 MHz); low detail 21.8% in emulated turbo (m) | A default: `dlow` (now 6 frames a second) and `FAR_START` | Picture: walls two columns wide, far walls one colour |
-| 4 | **No badline stalls** | 4.4% (m, emulated turbo at 48 MHz: 233.8 to 223.5 ms; 3.6% at 64). At 1 MHz 6.3% of a frame's cycles are badline stalls (m) | Small: set bit 7 of `$D031` again and give every one-byte REU fetch a spare byte after its target (the board wrote two bytes, see `turbo_on`). Or: no VIC-II screen, the status bar drawn by VIC-X (medium) | Medium: the REU fault was seen on the board only; needs a board test |
+| 4 | **No badline stalls** | 4.4% (m, emulated turbo at 48 MHz: 233.8 to 223.5 ms; 3.6% at 64). At 1 MHz 6.3% of a frame's cycles are badline stalls (m) | Small: set bit 7 of `$D031` again and give every one-byte REU fetch a spare byte after its target (the board wrote two bytes, see `turbo_on`). Or: no VIC-II screen, the status bar drawn by VIC-X (medium) | Medium: the REU fault was seen on the board only; needs a board test. On the board `$8F` is 4.5% to 4.8% under `$0F` in the benchmark (m) |
 | 5 | **Seg set-up trims** (four small changes, below) | 4.4% heavy, 4.3% E1M1's start, 3.4% the camera path (m, 1 MHz); 3.5% in emulated turbo (m). The estimate was 6% to 9% | Done: commit `799ec69`, 59 bytes of MAIN | Low: the draw records are the same in four views (m) |
 | 6 | **Game time in fixed steps**: run `move` and `game_tick` several times a drawn frame, each with `dt` of 4 or less | No frame rate. Removes the slow motion under 7.5 frames a second, the long monster steps and the fire rate tied to drawn frames. Each extra step costs 0.5% of a frame in ordinary play (m: the game's work is 27,000 to 35,000 cycles of 4.9 M) | Small to medium, in `play` and `dume_ai.s` (the main session's files) | Low. With every monster of a zone awake a step is 13% of a frame (m): hold the steps to 2 then |
 | 7 | **Keep the walls when the viewer has not moved** (standing and firing): run last frame's wall lists again and draw only the things | A still frame would be things, weapon and lists: 4% to 8% of a frame (m), so about 10 times shorter (e) | Large: the clip rows at each subsector with things must be kept (480 bytes each, to XRAM by the REU), and every mover, door and zone change must cancel it | High: stale pictures. Helps only while standing |
@@ -81,8 +86,9 @@ a frame in emulated turbo, m).
   than the absolute times.
 - Switches were set with `--poke` (for example `detail=02,farflat=01`),
   monsters woken by writing `th_st`.
-- Nothing was run on the board. It was not running Dume when looked at
-  (memory read over REST), and its turbo setting could not be read.
+- The board was used once, at the end, for the builds before and after
+  the code changes: see "On the board". Its turbo setting cannot be read
+  over REST; it is as the user gave it.
 
 ## Where a frame goes
 
@@ -119,8 +125,10 @@ On the board the camera path ran 56 times faster than 1 MHz at `$D031` =
 `$0F` (m, earlier, an older build), which is the setting the game is
 played at. By that ratio the heavy view was about 150 ms, 6.6 frames a
 second, and E1M1's start about 70 ms before this branch. VICE's emulated
-64 MHz gives 189 ms and 85 ms (m); it is slow on the scatter. The 3 a
-second the user sees must come from views heavier than this one.
+64 MHz gives 189 ms and 85 ms (m), and that is the better guide: on the
+board E1M1's start took 80.2 ms and the heavy view, in the full window,
+201.5 ms (m, "On the board"). The 3 a second the user sees must come
+from views heavier than this one.
 
 By routine, heavy view, 1 MHz, before idea 2 (m): `lg` 16.6% (9,551 calls
 at 147 cycles), `exp` 13.7% (8,458 at 137), `column`'s own code 10.8%,
@@ -294,10 +302,66 @@ again for each extra step: 0.5% of a frame in ordinary play (m).
 `poll_dma` once a node was looked at as a cost and is not one: 241 calls,
 0.3 ms in emulated turbo.
 
+## On the board (2026-12-13)
+
+Eight E1M1 builds, the tree before this branch (`2525431`) and with
+ideas 2 and 5, run from a folder of their own on the card (removed
+after) with the in-use marker held. Turbo Control as the user has it.
+
+The benchmark (`DUME_BENCH`: 64 frames, the full window, timed by the
+CIA), ms a frame, all four timed parts (m):
+
+| | `$0F` before | `$0F` after | `$8F` before | `$8F` after |
+|---|---|---|---|---|
+| Camera path | 52.16 | 46.77 (-10.3%) | 49.68 | 44.64 |
+| Heavy view (`DUME_BENCHFIX`) | 201.51 | 176.41 (-12.5%) | 192.16 | 168.50 |
+
+- The counters are the same before and after in both (path: 136 segs,
+  624 columns, 152 fills, 284 pieces a frame; heavy view: 534, 2284, 432,
+  845).
+- The 1 MHz pass was left out: the test programs had the first byte of
+  `speeds` changed to `$0F` (in the uploaded file only). That first pass
+  took 1.35 s longer than the second in every run, the end of the 4.2 s
+  the Ultimate holds the C64 at 1 MHz after a reset, so the `$0F` column
+  is the second pass.
+- `$8F` (no badline stalls) is 4.5% to 4.8% under `$0F` (m): idea 4's
+  gain on the board. The counters of the `$8F` pass match the `$0F`
+  pass. That does not clear the REU fault `turbo_on` describes: it was
+  not looked for.
+- VICE's emulated 64 MHz had 10.3% for the heavy view and for E1M1's
+  start in the narrow window; the board gives 10.3% for the path and
+  12.5% for the heavy view in the full one.
+
+As played (a normal build, the narrow window, `turbo_on` writes `$0F`),
+standing at E1M1's start, frames counted for 15 s twice by reading
+`vflast` over REST every 22 ms (m):
+
+| | ms a frame | Frames a second | The screen's own FPS |
+|---|---|---|---|
+| Before | 80.3, 80.2 | 12.5 | 12 |
+| After | 71.1, 75.8 | 14.1, 13.2 | 14 |
+
+- VICE's emulated 64 MHz had 84.6 and 75.9 ms for this view: within 6%
+  of the board.
+- VIC-X's frames come at 60 a second on the board (59.4 to 60.0 against
+  the PC's clock, m), so `tools/dume_results.py` wants `--hz 60` there.
+- Whether a REST memory read stops the 6502 for a moment is not known;
+  both builds were read the same way.
+- The two play runs at the heavy view give no figure: the joystick was in
+  use and the view did not hold (positions read back had moved).
+- In the narrow window the heavy view is about 0.90 of the full one by
+  the 1 MHz cycle counts (8.50 against 9.41 million): about 182 ms before
+  and 159 ms after, 5.5 and 6.3 frames a second (e).
+- The results were read one run late: the first check of `$CF00` after a
+  start found the run before's finished results still in memory. Which
+  figures belong to which build is certain all the same (the path's
+  counters against the fixed view's, and the last build's results read
+  from memory afterwards), and the table has them by build.
+
 ## Not measured
 
-- Anything on the board: today's build at 48 and 64 MHz, the REU's byte
-  rate in turbo, badline stalls with bit 7 of `$D031`.
+- On the board: the REU's byte rate in turbo, the REU fault with bit 7
+  of `$D031`, low detail and flat far walls, the heavy view as played.
 - A fight with gunfire and fireballs (VICE had no input here): monsters
   were woken by writing their state.
 - Ideas 7, 8, 9 and 10 are estimates from the profile; none was written.
