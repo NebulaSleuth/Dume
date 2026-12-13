@@ -836,7 +836,11 @@ mon_walk:
         sta msx
         jsr mon_try
         bcs @moved
+.ifndef DUME_PROF
+        jmp mon_face                    ; nowhere to go: it faces the viewer (not the way it last went)
+.else
         rts
+.endif
 @moved: ldy thi
         lda nx
         sta th_x,y

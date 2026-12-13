@@ -198,7 +198,10 @@ Verified on the board by the user unless marked.
   monster turned round every other frame: rotation 1, then 5, then 1 (the
   user saw them "going backward and firing away"). `mon_dir` now steps no
   further than the viewer is along that axis, and `mon_walk` stops 40 short
-  of the viewer. Built and run in VICE (E1M6); not yet seen on the board.
+  of the viewer. A monster with nowhere to go faces the viewer: a trooper
+  behind a ledge kept the sideways facing of its last step between shots.
+  Built and run in VICE (E1M6). On the board (the user, 2026-12-13): "some
+  are better"; the ledge trooper led to the last change.
 - Weapon timing (2026-12-12): a shot starts only on a drawn frame, and the
   time a sequence ran over by was lost, so slow frames slowed the fire (the
   pistol's 0.4 s near 0.7 s at 3 frames a second). `wlate` keeps it, and the
