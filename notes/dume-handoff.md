@@ -210,6 +210,16 @@ Verified on the board by the user unless marked.
   down, then up again. It is now drawn on the higher of the two floors (as
   Freedoom keeps a monster on a ledge its body overlaps). VICE: drawn on
   flat floor as before (E1M3); not seen at a ledge, nor on the board.
+- Monsters outside the map (2026-12-13): the grid took each cell's sector
+  from the BSP, which names a sector for a point outside the map too, and
+  only a band 16 units from a wall was solid. A long step at a slow frame
+  could clear the band, so a monster walked out behind a wall; drawn from
+  the subsector the BSP gave it, it showed through the wall, small and far
+  (the board: a corpse on E1M1's exit switch). `dume_conv.grid` now makes a
+  cell solid when no line crosses it and its centre is in no sector's
+  outline. All 36 maps: no thing's cell turned solid, no open cell changed
+  sector. Still open: a step can clear a thin wall's band between two
+  rooms; no case seen.
 - Weapon timing (2026-12-12): a shot starts only on a drawn frame, and the
   time a sequence ran over by was lost, so slow frames slowed the fire (the
   pistol's 0.4 s near 0.7 s at 3 frames a second). `wlate` keeps it, and the

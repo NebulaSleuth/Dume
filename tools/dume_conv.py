@@ -252,12 +252,51 @@ def locate(m, x, y):
         n = c
 
 
+def sector_edges(m):
+    """each sector's outline: the lines with it on one side only"""
+    edges = {}
+    for ld in m.lines:
+        ss = [m.sides[s].sector for s in (ld.right, ld.left) if s != 0xFFFF]
+        if len(ss) == 2 and ss[0] == ss[1]:
+            continue
+        a, b = m.vertices[ld.v1], m.vertices[ld.v2]
+        for s in set(ss):
+            edges.setdefault(s, []).append((a.x, a.y, b.x, b.y))
+    return edges
+
+
+def inside(edges, s, x, y):
+    """(x, y) in sector s's outline, by the crossings of a ray to the east"""
+    n = False
+    for x0, y0, x1, y1 in edges.get(s, ()):
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+            n = not n
+    return n
+
+
 def grid(m, ox, oy, sh, gw, gh):
     cell = 1 << sh
     g = [0] * (gw * gh)
+    # the BSP gives a sector for a point outside the map too: a cell wholly out
+    # there is solid, or a monster stepping over a wall's band walks into it.  A
+    # cell no line crosses is wholly in or wholly out, as its centre is.
+    edges = sector_edges(m)
+    crossed = set()
+    for ld in m.lines:
+        a, b = m.vertices[ld.v1], m.vertices[ld.v2]
+        n = int(max(abs(b.x - a.x), abs(b.y - a.y)) * 8 // cell) + 1
+        for k in range(n + 1):
+            x, y = a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n
+            for ex in (-1, 1):                  # a point on a cell's edge: both cells
+                for ey in (-1, 1):
+                    crossed.add((int((x + ex - ox) // cell), int((y + ey - oy) // cell)))
     for gy in range(gh):
         for gx in range(gw):
-            g[gy * gw + gx] = locate(m, ox + gx * cell + cell // 2, oy + gy * cell + cell // 2)
+            cx, cy = ox + gx * cell + cell // 2, oy + gy * cell + cell // 2
+            s = locate(m, cx, cy)
+            if (gx, gy) not in crossed and not inside(edges, s, cx, cy):
+                s = 0xFFFF
+            g[gy * gw + gx] = s
     for ld in m.lines:
         blocking = ld.left == 0xFFFF or not (ld.flags & wadlib.ML_TWOSIDED) or (ld.flags & 1)
         if not blocking:
