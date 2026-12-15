@@ -164,7 +164,7 @@ would make different games. In order of cost:
   Finding that room is a task of its own; candidates are the `ONCE` area
   after start-up and moving more of the frame code to the overlay.
 - The lobby (name, group, waiting) runs before a level and can be a
-  program of its own, like `dume-go.prg`, if the Ultimate keeps the UDP
+  part of the menu (`dume-menu.prg`, which has a line for it), if the Ultimate keeps the UDP
   socket open across the load. Check that first; otherwise the lobby goes
   in the overlay.
 

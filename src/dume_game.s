@@ -123,7 +123,7 @@ keys:   lda kdown
         ora #K_RIGHT
         sta kdown
 :       lda t0                          ; ktest: the test keys + $02 and - $10 (column 5), X $80
-        and #$09                        ; (column 2); and 4 $08 (column 1), 5 $01 (column 2)
+        and #$09                        ; (column 2); and 4 $08 (column 1), 5 $01 (column 2); run/stop $40 (column 7)
         asl
         sta t1
         lda t2
@@ -137,6 +137,26 @@ keys:   lda kdown
         and #$81
         ora t1
         sta t1
+.ifndef DUME_PROF                       ; (no room in a profiling build: no quit there)
+        lda #$7F                        ; run/stop (column 7) $40: quit to the menu
+        sta $DC00
+        lda $DC01
+        eor #$FF
+        lsr
+        and #$40
+        ora t1
+        sta t1
+.endif
+.ifdef DUME_QUITTEST                    ; (a test build presses it on its 20th frame)
+        inc qt_n
+        lda qt_n
+        cmp #20
+        bne :+
+        lda t1
+        ora #$40
+        sta t1
+:
+.endif
         lda ktest
         eor #$FF
         and t1
@@ -274,8 +294,8 @@ game_tick:
 ; ten now, low at 6 a second and under and high again at 8.5: the engine has
 ; got faster since, and low detail is for the heaviest views only.
 detail_tick:
-        lda ktedge                      ; the keys (X, + and -, F3, F5, F1): in the overlay
-        and #$92
+        lda ktedge                      ; the keys (X, + and -, run/stop, F3, F5, F1): in the overlay
+        and #$D2
         bne @k
         lda kf3
         ora kf5
@@ -1088,8 +1108,11 @@ detail:   .res 1                ; 0 automatic, 1 high, 2 low
 kf3:      .res 1                ; F3: bit 0 held, bit 1 newly pressed
 kf5:      .res 1                ; F5 the same
 dlow:     .res 1                ; automatic detail: low at this many VIC-X frames a frame (+ and -)
-ktest:    .res 1                ; the test keys held: 1 +, 8 -, $80 X
+ktest:    .res 1                ; the test keys held (keys in dume_game.s), run/stop $40
 ktedge:   .res 1                ; and newly pressed
+.ifdef DUME_QUITTEST
+qt_n:     .res 1
+.endif
 dcnt:     .res 1                ; frames in a row that say "change"
 gt_fr:    .res 1                ; the clock: frames, seconds, minutes
 gt_sec:   .res 1

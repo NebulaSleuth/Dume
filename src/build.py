@@ -42,7 +42,8 @@ ASSETS = [("DUME_DATA", "dume_xram.bin")]    # first: the converter's addresses 
 # src/freedoom/ (git-ignored) or point DUME_WAD at it.  DUME_MAP picks the
 # map (E1M1).  Each map's REU image holds its own program (at PRG_X), which
 # the level before loads at its exit on an Ultimate: dume.reu for E1M1,
-# dume-e1m2.reu and so on for the others (written next to dume.reu).
+# dume-e1m2.reu and so on for the others (written next to dume.reu), and
+# the menu (at MENU_X), which run/stop's quit starts.
 DUME_WAD = Path(os.environ.get("DUME_WAD", HERE / "freedoom" / "freedoom1.wad"))
 DUME_MAP = os.environ.get("DUME_MAP", "E1M1").upper()
 sys.path.insert(0, str(TOOLS))
@@ -73,28 +74,32 @@ def pack():
                   reu_name=reu_file(), lines=dume_files())
 
 
-def dume_program(prg):
-    """The program into its REU image at PRG_X (its length, then its bytes
-    from $0801), for the level before to start; a copy under the map's name."""
+def dume_program(prg, menu):
+    """The program into its REU image at PRG_X and the menu at MENU_X (each
+    its length, then its bytes from $0801): the level before starts the
+    one, run/stop's quit the other.  A copy under the map's name."""
     image = bytearray((BUILD / "dume.reu").read_bytes())
-    code = prg.read_bytes()[2:]
-    image[dume_conv.PRG_X:dume_conv.PRG_X + 2 + len(code)] = len(code).to_bytes(2, "little") + code
+    for at, p in ((dume_conv.PRG_X, prg), (dume_conv.MENU_X, menu)):
+        code = p.read_bytes()[2:]
+        assert at + 2 + len(code) <= at + 0x10000 and len(code) < 0x7600 - 0x0801, p
+        image[at:at + 2 + len(code)] = len(code).to_bytes(2, "little") + code
     (BUILD / "dume.reu").write_bytes(image)
     if reu_file() != "dume.reu":
         (BUILD / reu_file()).write_bytes(image)
 
 
-def go_program():
-    """build/dume-go.prg: starts any level on an Ultimate (dume_go.s), with
-    the images' names as on the board: E1M1's GO_E1M1, the others
-    dume-eXmY.reu, looked for in DUME_DIR when not in the folder on show."""
+def menu_program():
+    """build/dume-menu.prg: the menu (dume_menu.s), which starts any level on
+    an Ultimate, with the images' names as on the board: E1M1's DUME_MENU_E1M1
+    (dume-hd.reu), the others dume-eXmY.reu, looked for in DUME_DIR when not
+    in the folder on show."""
     inc = BUILD / "dume"
     inc.mkdir(exist_ok=True)
-    e1m1 = os.environ.get("DUME_GO_E1M1", "dume-hd.reu")
-    (inc / "dume_go.inc").write_bytes(
+    e1m1 = os.environ.get("DUME_MENU_E1M1", "dume-hd.reu")
+    (inc / "dume_menu.inc").write_bytes(
         (f'GO_DIR:     .byte "{dume_conv.NEXT_DIR}"\nGO_DIR_LEN = {len(dume_conv.NEXT_DIR)}\n'
          f'GO_E1M1:    .byte "{e1m1}"\nGO_E1M1_LEN = {len(e1m1)}\n').encode())
-    return K.assemble(HERE / "dume_go.s", BUILD / "dume-go.prg", None, include=(inc,), defs=[])
+    return K.assemble(HERE / "dume_menu.s", BUILD / "dume-menu.prg", None, include=(inc,), defs=[])
 
 
 def main():
@@ -109,12 +114,12 @@ def main():
     used = pack()
     prg = K.assemble(HERE / "dume.s", BUILD / "dume.prg", HW, include=(HERE / "lib", BUILD / "dume"),
                      cfg=HERE / "lib" / "dume.cfg")
-    dume_program(prg)
-    go = go_program()
+    menu = menu_program()
+    dume_program(prg, menu)
     K.mgl("dume", BUILD)
     print(f"dume: {prg.name}, {prg.stat().st_size} bytes; dume.reu uses {used} bytes; "
           "no disk image: the data is more than a disk holds")
-    print(f"dume: {go.name}, {go.stat().st_size} bytes: starts any level on an Ultimate")
+    print(f"dume: {menu.name}, {menu.stat().st_size} bytes: the menu, which starts any level on an Ultimate")
     if args.check:
         print(f"  screenshot: {K.check('dume', prg, BUILD, args.cycles, args.ntsc, reu_size=K.REU_16MB)}")
 

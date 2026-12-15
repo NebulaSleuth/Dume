@@ -46,17 +46,20 @@ From the repository's top:
 - `DUME_MAP` picks the level (default E1M1). The WAD is git-ignored:
   `src/freedoom/freedoom1.wad`, or set `DUME_WAD`.
 - Output: `src/build/dume.prg`, `src/build/dume.reu` (16 MB), and for any level but
-  E1M1 a copy `src/build/dume-eXmY.reu`. `src/build/dume.lbl` has the labels.
+  E1M1 a copy `src/build/dume-eXmY.reu`; `src/build/dume-menu.prg`, the
+  menu. `src/build/dume.lbl` has the labels.
 - `VICX_DEMO_DEFS` switches: `DUME_SLOW` (runs at 1 MHz and without the
   command interface: for VICE), `DUME_BENCH` (the benchmark; a build of its
   own), `DUME_PROF` (profiling), `DUME_BENCHFIX`, `DUME_JOYTEST`,
   `TEST_X=` `TEST_Y=` `TEST_A=` (start position; angle is 65536 a turn),
   `TEST_Z=` (start zone), `FAR_S=n` (flat far walls from the start),
-  `TEST_BOSS` (the boss lines at once: E1M8's 666 block lowers at start).
+  `TEST_BOSS` (the boss lines at once: E1M8's 666 block lowers at start),
+  `DUME_QUITTEST` (presses run/stop on the 20th frame and answers Y: the
+  quit to the menu, in VICE).
 - `DUME_DIR` (default `/SD/vicx-demos`): the folder on the Ultimate the game
   falls back to when looking for the next level's image.
 - **Each level's image holds its own copy of the program** (at `PRG_X`,
-  `$FE0000`), because the map's addresses and counts are assemble-time
+  `$FE0000`), and a copy of the menu (at `MENU_X`, `$FF0000`), because the map's addresses and counts are assemble-time
   constants. A change to the game code therefore means rebuilding every
   level you want to chain through: 36 builds take about 40 minutes.
 - After any engine change run all three builds and see each still links:
@@ -117,15 +120,32 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
 - Tools: `D:\Repos\TRX64-Ultimate-vicx\tools`, with `C64U_HOST=192.168.1.141`.
   `python tools/run_demo.py dume-hd` loads `/SD/vicx-demos/dume-hd.reu`,
   runs `dume-hd.prg` and prints the screen's text.
-- **Starting at any level:** run `dume-go.prg` (built with every level, from
-  `src/dume_go.s`) from the Ultimate's menu, type the episode and the map:
-  it loads that level's image through the command interface (`dume-hd.reu`
-  for E1M1, else `dume-eXmY.reu`, from the folder on show, home or
-  `DUME_DIR`) and starts its program with a full kit (200 health and
-  armour, the backpack, 250 bullets, 100 shells, 100 rockets, every
-  weapon), kept through restarts.
-  Without the command interface (VICE) it starts the level the REU holds.
-  Played on the board by the user (E1M8, 2026-12-12).
+- **The menu (2026-12-15):** run `dume-menu.prg` (from `src/dume_menu.s`;
+  it replaced `dume-go.prg`, which the card still has) from the Ultimate's
+  menu. Up and down (cursor keys or a joystick in port 2) choose a line:
+  play, episode, map, full kit; left and right change it; fire, return or
+  space plays. It loads that level's image through the command interface
+  (`dume-hd.reu` for E1M1, else `dume-eXmY.reu`, from the folder on show,
+  home or `DUME_DIR`) and starts its program, with the full kit (200
+  health and armour, the backpack, 250 bullets, 100 shells, 100 rockets,
+  every weapon) if chosen, kept through restarts. Before it starts a
+  program it checks the REU holds a Dume level (the signature's "DUME", a
+  program of the right size beginning with SYS 2061); otherwise it says
+  so and stays. Without the command interface (VICE) it plays the level
+  the REU holds. It sets the machine up again itself (VIC-X off, the SID
+  quiet, the KERNAL's IOINIT, RESTOR and CINT), as the game starts it.
+- **Run/stop in the game** asks "QUIT TO THE MENU? Y OR N" in the status
+  bar, the game waiting and quiet. Y copies the menu from `MENU_X` over the
+  program (from the overlay, which the menu does not reach) and starts it;
+  N or run/stop again goes on, the time waited not played. Run/stop is
+  `ktest`'s $40 (column 7), and reaches `detail_keys` in the overlay like
+  the other test keys. Checked in VICE (E1M2: the menu's keys, play from
+  the menu, and `DUME_QUITTEST`'s quit back to it); not yet on the board.
+  The command interface must be on for the game too: any level with a next
+  one stops at start without it (E4M8 does not check).
+  Room after it: MAIN has 41 bytes free (normal), 26 (`DUME_BENCH`), 4
+  (`DUME_BENCH DUME_PROF`, which leaves run/stop out); the overlay
+  $D80 - $CB2 = 206. The menu is 1905 bytes.
 - Upload by FTP to `/SD/vicx-demos/` under your own file names. This
   session's are `dume-hd.prg`, `dume-hd.reu` (E1M1) and `dume-e1m2.reu` ...
   `dume-e4m9.reu`. `dume.prg` / `dume.reu` there belong to an older session.
@@ -264,7 +284,7 @@ Verified on the board by the user unless marked.
   pressed in VICE (headless VICE cannot hold a matrix key here).
 - **CARRY is 9 bytes now**: magic, health, armour, bullets, shells, keys,
   weapons, weapon, rockets (`$02A7-$02AF`). The first 8 are as before;
-  `dume_go.s` writes all 9. A program from before reads the first 8.
+  `dume_menu.s` writes all 9. A program from before reads the first 8.
 - **Damaging floors and the radiation suit** (VICE, E1M4). The
   converter puts what a sector's floor does in bits 4-5 of `sec_light`
   (`FLOOR_DAMAGE`: special 7 -> 1, 5 -> 2, 16, 4 and 11 -> 3); the two
@@ -369,7 +389,7 @@ Verified on the board by the user unless marked.
   has $D80 - $BC3 = 445 left; BSS is 5 bytes under `PROF` in profiling
   builds.
 - **Overlay room** grew from $B00 to $D80 (`OVL_ROOM`, `dume.cfg`,
-  `dume_go.s`'s `PRG_END`): its buffers (`SCR`, up to $8CBC now) still end
+  `dume_menu.s`'s `PRG_END`): its buffers (`SCR`, up to $8CBC now) still end
   below the node cache ($9200), and it still loads below $7600. The F-key
   and test-key part of `detail_tick` moved there with its texts
   (`detail_keys`, `ovl_keys`): it runs on a key press only.
@@ -431,7 +451,7 @@ keys. The F7 benchmark at start is gone.
 2. (Done 2026-12-12: `notes/dume-levels.md` regenerated, with what still
    stops each level; `tools/dume_levels.py` remakes its table.)
 3. (Done 2026-12-12: the lost soul and cacodemon. Play an episode 2 to 4
-   level on the board with `dume-go.prg`.)
+   level on the board with `dume-go.prg`, now `dume-menu.prg`.)
 4. (Done 2026-12-13 on `claude/gameplay-features-a1d6e4`: a second mover
    per sector, crushers, perpetual platforms; also the chaingun, backpack,
    damaging floors, radiation suit, rocket launcher and both bosses. None

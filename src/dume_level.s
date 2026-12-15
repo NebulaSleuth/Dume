@@ -242,7 +242,10 @@ msg_fire: .byte "PRESS FIRE", 0
 ; --- the detail keys ---------------------------------------------------------------------------
 ; X, + and -, F3, F5 and F1, when one is pressed (dume_game.s, detail_tick).
 detail_keys:
-        lda ktedge                      ; X: monsters in full detail always, or as the walls
+        bit ktedge                      ; run/stop: quit to the menu?
+        bvc :+
+        jmp quit_ask
+:       lda ktedge                      ; X: monsters in full detail always, or as the walls
         bpl :+
         lda sprfull
         eor #1
@@ -417,3 +420,98 @@ kn_rl:     .byte "ROCKET LAUNCHER", 0
 kn_pack:   .byte "BACKPACK", 0
 kn_suit:   .byte "RADIATION SUIT", 0
 .endif
+
+; --- run/stop ----------------------------------------------------------------------
+; The game waits, quiet, and asks.  Y starts the menu, which each level's
+; image holds at MENU_X (its length, then its bytes from $0801, as at
+; PRG_X): copied over the program from here, the overlay, which it does not
+; reach.  N or run/stop again goes on where it was, the time spent waiting
+; not played.
+quit_ask:
+        lda #0
+        sta $D418
+        lda #<q_ask
+        ldy #>q_ask
+        jsr message
+.ifdef DUME_QUITTEST                    ; (a test build quits at once: VICE has no one at the keys)
+        jmp @yes
+.endif
+        jsr @up                         ; run/stop let go first
+@key:   lda #$F7                        ; Y: column 3, row 1
+        sta $DC00
+        lda $DC01
+        and #$02
+        beq @yes
+        lda #$EF                        ; N: column 4, row 7
+        sta $DC00
+        lda $DC01
+        bpl @no
+        lda #$7F                        ; run/stop: column 7, row 7
+        sta $DC00
+        lda $DC01
+        bmi @key
+@no:    jsr @up
+        lda #$FF
+        sta $DC00
+        lda #$1F
+        sta $D418
+        lda #<q_none
+        ldy #>q_none
+        jsr message
+        jmp time_now
+@up:    lda #$7F
+        sta $DC00
+:       lda $DC01
+        bpl :-
+        rts
+@yes:   lda #<recb                      ; its length: none, or too long, and the game goes on
+        sta REU_C64
+        lda #>recb
+        sta REU_C64 + 1
+        lda #<MENU_X
+        sta REU_ADDR
+        lda #>MENU_X
+        sta REU_ADDR + 1
+        lda #^MENU_X
+        sta REU_ADDR + 2
+        lda #2
+        sta REU_LEN
+        lda #0
+        sta REU_LEN + 1
+        sta REU_CTRL
+        lda #$91
+        sta REU_CMD
+        lda recb
+        ora recb + 1
+        beq @no
+        lda recb
+        cmp #<(OVL_RUN - $0801)
+        lda recb + 1
+        sbc #>(OVL_RUN - $0801)
+        bcs @no
+        lda #0                          ; a new game: no kit carried
+        sta CARRY
+        sei
+        lda #$37
+        sta $01
+        lda #<$0801
+        sta REU_C64
+        lda #>$0801
+        sta REU_C64 + 1
+        lda #<(MENU_X + 2)
+        sta REU_ADDR
+        lda #>(MENU_X + 2)
+        sta REU_ADDR + 1
+        lda #^(MENU_X + 2)
+        sta REU_ADDR + 2
+        lda recb
+        sta REU_LEN
+        lda recb + 1
+        sta REU_LEN + 1
+        lda #0
+        sta REU_CTRL
+        lda #$91
+        sta REU_CMD
+        jmp $080D                       ; its start-up, as from SYS 2061
+q_ask:  .byte "QUIT TO THE MENU?  Y OR N", 0
+q_none: .byte 0
