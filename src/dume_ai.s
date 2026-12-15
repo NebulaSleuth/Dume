@@ -225,17 +225,18 @@ weapon_draw:
         jmp spr_screen
 :       rts
 
-; Once a frame: the sequence runs down; fire starts one.  The time it ran
-; over is owed to the next shot, so that slow frames do not slow the fire.
+; Once a step: the sequence runs down; fire starts one.  The time it ran
+; over is owed to the next shot, so that a sequence that is not a whole
+; number of steps does not slow the fire.
 weapon_tick:
 .ifndef DUME_PROF
         ldx #0
         sec
         lda wtime
         beq @rest                       ; at rest already: nothing owed
-        sbc dt
+        sbc #STEP_DT
         bcs @set
-        eor #$FF                        ; ran over: by dt - wtime
+        eor #$FF                        ; ran over: by STEP_DT - wtime
         tax
         inx
         lda #0
@@ -245,7 +246,7 @@ weapon_tick:
 .else
         sec
         lda wtime
-        sbc dt
+        sbc #STEP_DT
         bcs :+
         lda #0
 :       sta wtime
@@ -256,7 +257,7 @@ weapon_tick:
         bne @ret
         ldx weapon
         beq @go                         ; the fist needs nothing
-        jsr wburst
+        ldy #1                          ; (a round a shot)
         lda wammo,x
         tax
         lda pstat,x
@@ -283,7 +284,7 @@ weapon_tick:
         ldy #0
         lda (t0),y
 .ifndef DUME_PROF
-        sec                             ; less what is owed (one frame at least)
+        sec                             ; less what is owed (one VIC-X frame at least)
         sbc wlate
         beq :+
         bcs :++
@@ -306,7 +307,7 @@ weapon_tick:
         bcc @out
         lda #SND_PUNCH
         jsr snd_play
-:       jsr wburst                      ; each shot of the burst
+:       ldy #1                          ; (one shot: the damage loop is for a burst)
         lda #0
         sta t3
 @dm:    jsr rnd
@@ -323,22 +324,9 @@ weapon_tick:
         jmp mon_hurt
 @out:   rts
 
-; Y = the shots of weapon X's burst: 1, the chaingun's one and one more for
-; each 8 frames the frame took (3 at most), so that slow frames do not slow
-; its fire (a shot starts only on a drawn frame).
-wburst: ldy #1
-        cpx #3
-        bne @one
-        lda dt
-        lsr
-        lsr
-        lsr
-        cmp #2
-        bcc :+
-        lda #2
-:       tay
-        iny
-@one:   rts
+; (A shot starts in a step, and a step is shorter than the chaingun's 8
+; VIC-X frames a shot: no weapon fires more than once a step.)
+.assert STEP_DT <= 8, error, "a step longer than the chaingun's shot: it needs bursts again"
 
 wdmg_and: .byte 15, 7, 31, 7    ; fist 2-17, pistol 8-15, shotgun 60-91 (an imp has 60), chaingun 8-15
 wdmg_add: .byte 2, 8, 60, 8
@@ -503,7 +491,7 @@ floor_tick:
 @b:     stx $D020
 :       sec
         lda dmgt
-        sbc dt
+        sbc #STEP_DT
         sta dmgt
         bcs @out
         adc #55
@@ -531,7 +519,7 @@ floor_tick:
         jmp player_hurt
 @out:
 .ifndef DUME_PROF
-        ldx vsec                        ; a crusher or a rising floor on the viewer: crushed, dt a frame
+        ldx vsec                        ; a crusher or a rising floor on the viewer: crushed, 1 a VIC-X frame
         sec
         lda ce_lo,x
         sbc fl_lo,x
@@ -541,18 +529,18 @@ floor_tick:
         bne :+
         cpy #48
         bcs :+
-        lda dt
+        lda #STEP_DT
         jmp player_hurt
 :
 .endif
         rts
 fdmg:   .byte 5, 10, 20
 
-; --- monsters and fireballs, once a frame ---------------------------------------------------
+; --- monsters and fireballs, once a step ----------------------------------------------------
 things_tick:
         sec
         lda gatk
-        sbc dt
+        sbc #STEP_DT
         bcs :+
         lda #0
 :       sta gatk
@@ -567,16 +555,23 @@ things_tick:
 :       cmp #TK_TROOPER
         bcc @n
         jsr mon_tick
+.ifndef DUME_PROF                       ; (there: it sees the viewer in the first step after a frame only)
+        ldy thi                         ; drawn: it sees the viewer until the next frame (seen_clear)
+        lda mvis
+        and #$80
+        ora th_st,y
+        sta th_st,y
+.endif
 @b:     ldy thi
 @n:     dey
         cpy #$FF
         bne @l
         rts
 
-; th_tm of thing Y runs down by dt; Z set when it is out.
+; th_tm of thing Y runs down by a step; Z set when it is out.
 tm_dec: sec
         lda th_tm,y
-        sbc dt
+        sbc #STEP_DT
         bcs :+
         lda #0
 :       sta th_tm,y
@@ -584,7 +579,7 @@ tm_dec: sec
 
 mon_tick:
         lda th_st,y
-        sta mvis                        ; bit 7: it was drawn, so it sees the viewer
+        sta mvis                        ; bit 7: it was drawn in the last frame, so it sees the viewer
         and #$7F
         sta th_st,y
         bne :+
@@ -920,7 +915,7 @@ mon_face2:                              ; ... or the way (msx, msy) points
 ; by (y sign + 1) * 3 + (x sign + 1): angle / 256
 face8:  .byte 160, 192, 224, 128, 1, 0, 96, 64, 32
 
-mon_speed: .byte 1, 1, 1, 1, 1, 1, 1, 3, 3, 3   ; map units a frame (in TK order: trooper ... lost soul)
+mon_speed: .byte 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 3 * STEP_DT, 3 * STEP_DT, 3 * STEP_DT ; map units a step (in TK order: trooper ... lost soul)
 .ifndef DUME_PROF
 mshift:    .byte 0, 0, 5, 0, 2, 3, 5, 0, 0, 0   ; health kept in 2^n ths (cacodemon 4, baron 8, bosses 32)
 mpain:     .byte 0, 0, 40, 0, 0, 50, 20, 0, 0, 0 ; flinches when rnd is under this (0: always)
@@ -936,12 +931,7 @@ mon_walk:
         bcs :+
         jmp mon_face
 :       ldx th_kind,y
-        lda #0                          ; speed * dt
-        ldy dt
-        clc
-:       adc mon_speed - TK_TROOPER,x
-        dey
-        bne :-
+        lda mon_speed - TK_TROOPER,x    ; a step's
         sta t4
 .ifndef DUME_PROF
         lda mdist + 1                   ; and stop 40 short of the viewer
@@ -1253,7 +1243,7 @@ ball_tick:
         jsr tm_dec
         bne :+
         jmp @gone
-:       lda dt                          ; a frame's step at a time: a long step would cross a door
+:       lda #STEP_DT                    ; a VIC-X frame's move at a time: a long one would cross a door
         sta bstep
 @sub:   ldy thi
         ldx #0

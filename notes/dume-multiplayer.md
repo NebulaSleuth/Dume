@@ -1,6 +1,7 @@
 # Dume multiplayer over the relay: a design note
 
-Written 2026-12-14. Nothing here is built. It says how Dume could play
+Written 2026-12-14. Stage 1 (fixed steps) is built: see "Stage 1, fixed
+steps" near the end; the rest is not. It says how Dume could play
 co-op (and later deathmatch) between C64 Ultimates through the relay in
 `D:\Repos\relay`, what has to change in Dume first, and in what order.
 Freedoom remains the only data: its maps already have the co-op and
@@ -39,7 +40,7 @@ through the Ultimate's command interface.
 
 ## What Dume does now, and why it does not fit yet
 
-1. **Time is the frame's `dt`.** `move` (`src/dume.s`) sets `dt` to the
+1. **Time is the frame's `dt`** (before stage 1; now fixed steps). `move` (`src/dume.s`) sets `dt` to the
    VIC-X frames since the last drawn frame (60 a second on the board, at
    most 8), and the player, `game_tick`, `mon_tick`, `weapon_tick`,
    `things_tick` and `movers` all advance by it. A shot starts only on a
@@ -193,7 +194,7 @@ screen and ends the match.
 ## The order of the work
 
 1. **Fixed steps in single player** (`dt` = 4 a step, drawing between),
-   with the step's cost measured. Playable on its own; the game should
+   with the step's cost measured. (Done 2026-12-14: "Stage 1" below.) Playable on its own; the game should
    feel the same. The biggest change, and needed for everything after.
 2. **Determinism**: the seeded generator, the audit, the replay test in
    VICE. Done when two replays with different drawing match.
@@ -215,9 +216,118 @@ Steps 1 and 2 are worth having even without the network: a fixed step
 makes the game play the same at every frame rate, which is the kind of
 problem (fire rate, monster steps) seen on the board this month.
 
+## Stage 1, fixed steps: done (2026-12-14)
+
+Branch `claude/gameplay-features-a1d6e4`. Single player, no network.
+
+**What it does.** `play` (`src/dume.s`) waits in `steps_due` until a step
+(`STEP_DT` = 4 VIC-X frames, 15 a second at the board's 60 Hz) is due,
+reads the keys and the stick once (`keys`, `inp_read`) into the input byte
+`inp`, runs `move` + `game_tick` + the zone check once for each step due
+(`nstep`, at most `STEP_MAX` = 8; time beyond that is dropped, so under
+1.9 frames a second the game slows rather than spirals), then
+`detail_tick`, `hud` and the frame. `dt` is gone: every timer and speed
+uses the constant `STEP_DT`, so they keep their units (VIC-X frames).
+- `inp` has the bits of the table above (bit set: pressed). Use is set
+  only when space is newly pressed; a weapon key gives the pick command
+  (up + down, the number in bits 2-4). Both go to the first step of a
+  frame only; the others get the stick and fire again. `move` turns `inp`
+  into `joy` (as `$DC00` has it), which `weapon_tick` and `game_tick` read.
+  `,` and `.` are now "sideways + left/right", the same as C= with the
+  stick (holding `,` and pushing left steps sideways instead of also
+  turning).
+- A drawn frame is waited for until a step is due, so no frame is drawn
+  above 15 a second (E1M1's start on the board was 13 to 14 a second).
+- Weapon: a shot starts in a step; `wlate` still carries the time a
+  sequence runs over a whole step (the launcher's 34 frames). The
+  chaingun's bursts (`wburst`) are gone: no weapon fires more than once a
+  step while `STEP_DT` is at most 8 (asserted).
+- Monsters see the viewer (th_st bit 7, set by the drawing) in every step
+  until the next frame: `things_tick` puts the bit back after `mon_tick`
+  clears it, `seen_clear` clears all before the frame.
+- `detail_tick` (once a frame) has `fdt`, the frame's VIC-X frames held
+  to 8 as `dt` was.
+- After `zone_go` the clock restarts (`time_now`): the load is not played.
+- `DUME_SLOW` and `DUME_JOYTEST` builds run `STEP_SLOW` = 2 steps a drawn
+  frame whatever the time (8 VIC-X frames, what `dt` always was at 1 MHz),
+  so VICE runs compare with older ones; `joy_script` advances once a frame
+  and logs `nstep` where it logged `dt`.
+- `STEP_DT` and `STEP_SLOW` can be set by a build (`VICX_DEMO_DEFS=
+  "STEP_DT=6"`): `STEP_MAX` = 32 / `STEP_DT`, `STEP_SLOW` = 8 / `STEP_DT`.
+  `STEP_DT=6` builds link (all three).
+- Room (E1M1): MAIN free 157 -> 70 (normal), 131 -> 44 (`DUME_BENCH`),
+  24 -> 5 (`DUME_BENCH DUME_PROF`); four new zero-page bytes `$E5-$E8`
+  (`nstep`, `vfdraw`, `fdt`, `inp`), one BSS byte back (`dt`). To fit,
+  profiling builds leave out the level clock (the end screen shows 0:00)
+  and the seen bit's keeping (a monster sees the viewer in the first step
+  after a frame only).
+
+**What a step costs** (m: `tools/dume_prof.py`, `--start inp_read --end
+detail_tick` times the steps exactly; 1 MHz cycles unless "64 MHz", which
+is VICE's emulated turbo, real time):
+
+| Case | A frame's drawing | A step |
+|---|---|---|
+| E1M1 heavy view, 1 MHz | 7.31 M cycles | 56 k (0.8%) |
+| E1M1 heavy view, 64 MHz | 172 ms a frame, 2 or 3 steps | about 1% of the frame |
+| E1M6 fight (the test place, 8 and 25 frames in), 1 MHz | 0.62 M (a near wall) | 21.7 k |
+| E1M6 start, all 201 things set chasing, 1 MHz | about 4.2 M | 615 k (15%) |
+| the same, 64 MHz | about 103 ms | about 23 ms (22%) |
+
+In ordinary play a step is under 1% of a frame, and 5 steps a frame at 3
+frames a second cost nothing that shows. The cost is in awake monsters
+(`th_locate`'s BSP descent for each one that moved, a third of it REU
+fetches), about 0.2 ms a monster a step at 64 MHz. With a whole zone's
+120 monsters awake, a view drawn in 333 ms would take
+333 / (1 - 15 x 23 / 1000) = 508 ms (2 a second, 7.6 steps a frame) at 15
+steps a second, 433 ms at 10 (`STEP_DT=6`), 356 ms with one step a frame
+as before (but the game then ran at 40% speed). **15 a second stays**: the
+worst case is artificial, and 10 a second buys 15% there and nothing in
+ordinary play. If it is ever needed, the cheaper fix is in `mon_tick`
+(locate a monster only when it changes cell), not fewer steps.
+
+**Checked in VICE** (`DUME_SLOW`, E1M6 at -352, 216, angle 16384, zone 0,
+450 M cycles, death time from the end screen). VICE does not give the
+same result twice for one build (16 s and 20 s, same program and image),
+so these are samples:
+
+| Build | Deaths (s) | Mean |
+|---|---|---|
+| before (`dt` = 8 a frame) | 18, 22, 21, 23 | 21 |
+| steps, `STEP_DT=8 STEP_SLOW=1` (the old granularity) | 17, 18, 21, 22 | 19.5 |
+| steps, `STEP_DT=4` (as built) | 16, 19, 16, 16, 20 | 17.4 |
+
+The step loop at the old granularity plays as before. With steps of 4
+frames the monsters' timers round up less (an attack strikes 12 frames in
+rather than 16, its next one comes 2 frames sooner rather than 4), which
+is how the board's old build already played at 13 frames a second (`dt`
+4 to 5). In emulated 64 MHz (a normal build, the command interface check
+removed in a scratch copy), the heavy view ran 2 or 3 steps a frame, the
+clock 8 or 12 VIC-X frames a frame, and the E1M6 fight's light view one
+step a frame, waiting for it.
+
+**Not verified:** anything on the board; firing (the weapon's rate) and
+the keys, since headless VICE has no input and `DUME_JOYTEST` builds do
+not link (68 bytes over MAIN now, about 29 over before this change);
+a zone switch during play.
+
+**Found for stage 2 (determinism):**
+- Frame results read in steps: th_st bit 7 (a monster was drawn: it sees
+  the viewer, wakes, may attack and shoot) and `aim_th`/`aim_S` (what a
+  shot hits: the monster under the middle of the last frame). Both must
+  become step results (a line-of-sight test, and an aim worked out from
+  the step's position) before two machines can agree.
+- `rnd` EORs `$D012` (as known).
+- `detail_tick`'s automatic detail never goes low at the default `dlow` of
+  10: `dt` was held to 8 (and `fdt` is now, as before). Drawing only, but
+  a latent bug since 220daba.
+- The step's input is read once a frame: two steps of one frame get the
+  same stick. Over the relay a step's byte would come from STEPS instead.
+
 ## Open questions
 
-- Is a step cheap enough for 15 a second at 3 frames a second?
+- (Answered above: a step is cheap enough for 15 a second except with a
+  whole zone awake.)
 - Does the Ultimate keep a UDP socket open while a program loads another?
 - Where do the resident network code and the step buffer go?
 - How to show which player is which (Freedoom's players differ only in

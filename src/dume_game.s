@@ -156,16 +156,16 @@ wpn_len: .byte 5, 7, 8, 9, 7
 wkey:    .byte K_1, K_2, K_3, 0, 0      ; the weapons' keys: in kedge, in ktedge
 wkey2:   .byte 0, 0, 0, $08, $01
 
-; --- once a frame, after the move ------------------------------------------------------
+; --- once a step, after the move ------------------------------------------------------
 game_tick:
         clc
         lda gclk
-        adc dt
+        adc #STEP_DT
         sta gclk
         lda flasht                      ; the border back to black
         beq :+
         sec
-        sbc dt
+        sbc #STEP_DT
         bcs @f
         lda #0
 @f:     sta flasht
@@ -175,11 +175,11 @@ game_tick:
         jsr floor_tick
         jsr weapon_tick
         jsr things_tick
-        jsr detail_tick
+.ifndef DUME_PROF                       ; (a profiling build is short of room: no level clock)
         ; the clock
         clc
         lda gt_fr
-        adc dt
+        adc #STEP_DT
         sta gt_fr
         cmp #60
         bcc :+
@@ -192,16 +192,8 @@ game_tick:
         lda #0
         sta gt_sec
         inc gt_min
-:       ldx #4                          ; weapons by number (1-3 in kedge, 4 and 5 in ktedge)
-@wk:    lda kedge
-        and wkey,x
-        bne @wp
-        lda ktedge
-        and wkey2,x
-        beq @wn
-@wp:    jsr wpn_pick
-@wn:    dex
-        bpl @wk
+:
+.endif
         ; lines walked over: the step from (opx, opy) to here
         sec
         lda px
@@ -226,9 +218,9 @@ game_tick:
         MOV16 opy, sgy
         lda #LN_WALK
         jsr lines_hit
-@use:   lda kedge
-        and #K_USE
-        beq @mv
+@use:   lda joy
+        and #INP_USE
+        bne @mv
         ; lines within reach in front: 64 units along the view
         MOV16 px, sgx
         MOV16 py, sgy
@@ -259,7 +251,7 @@ game_tick:
         lda msgt
         beq :+
         sec
-        sbc dt
+        sbc #STEP_DT
         bcs @t
         lda #0
 @t:     sta msgt
@@ -269,8 +261,9 @@ game_tick:
 @c:     sta HUD_MSG,x
         dex
         bpl @c
-:       jmp hud
+:       rts
 
+; Once a frame (fdt: the VIC-X frames it took, 8 at most).
 ; Detail: F1 steps through automatic, high and low.  Automatic goes to low
 ; only where a view is really heavy: after three frames in a row of 8.5 a
 ; second or fewer (seven VIC-X frames and more each), and back to high after
@@ -300,7 +293,7 @@ detail_tick:
         rts
 :       lda lowd_next
         bne @low
-        lda dt
+        lda fdt
         cmp dlow
         bcc @reset
         inc dcnt
@@ -310,7 +303,7 @@ detail_tick:
         lda #1
         bne @set
 @low:   clc                             ; back to high two VIC-X frames under that
-        lda dt
+        lda fdt
         adc #2
         cmp dlow
         bcs @reset
@@ -687,7 +680,7 @@ lside:  MOV16 lvy, ma
         rts
 
 ; --- moving sectors -------------------------------------------------------------------
-; Each mover on its way goes speed * dt map units towards its end.
+; Each mover on its way goes speed * STEP_DT map units towards its end.
 movers: ldx #MAP_NMOVERS - 1
 @l:     lda mv_st,x
 .ifndef DUME_PROF                       ; (no loop bit there: its loop lines are lifts)
@@ -700,7 +693,7 @@ movers: ldx #MAP_NMOVERS - 1
         bne @move
         sec                             ; waiting at the other end
         lda mv_tm,x
-        sbc dt
+        sbc #STEP_DT
         sta mv_tm,x
         bcs @next
         lda mv_st,x                     ; back (MS_WAIT to MS_BACK, bit 7 kept)
@@ -754,12 +747,23 @@ mv_step:
         sta t0
         lda fl_hi,y
         sta t1
-@step:  lda #0                          ; t4 = speed * dt
-        ldy dt
+@step:  lda mv_speed,x                   ; t4 = speed * STEP_DT
+.if STEP_DT = 4
+        asl
+        asl
+.elseif STEP_DT = 6
+        asl
+        sta t4
+        asl
+        adc t4                          ; (carry clear: speed * 8 fits a byte)
+.else
+        sta t4
+        ldy #STEP_DT - 1
         clc
-:       adc mv_speed,x
+:       adc t4
         dey
         bne :-
+.endif
         sta t4
         sec                             ; above or below the end?
         lda t0

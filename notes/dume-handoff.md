@@ -349,6 +349,20 @@ Verified on the board by the user unless marked.
   open mover went back to rest. Not seen: a stop line (none in Phase 1),
   the donut (none), 56, 16, a crusher with the viewer in it in a real
   level.
+- **Fixed steps** (2026-12-14, stage 1 of `notes/dume-multiplayer.md`,
+  which has the details and figures). The game advances in steps of 4
+  VIC-X frames (15 a second at 60 Hz) and draws a frame after the steps
+  due (8 at most), so speeds, fire rates and monster timers no longer
+  depend on the frame rate (they ran slow under 7.5 frames a second); no
+  frame is drawn faster than 15 a second. `dt` is gone (`STEP_DT`); the
+  input is one byte a step (`inp`, the note's table). `DUME_SLOW` and
+  `DUME_JOYTEST` run 2 steps a drawn frame whatever the time. A step
+  costs under 1% of a frame in ordinary play, 22% of one with all of
+  E1M6's first zone awake (64 MHz, VICE). VICE: the E1M6 fight still ends
+  in YOU DIED (16-20 s, against 18-23 before: the monsters' timers round
+  less). Not on the board; no firing seen (`DUME_JOYTEST` does not link).
+  MAIN free after it: 70 (normal), 44 (`DUME_BENCH`), 5 (`DUME_BENCH
+  DUME_PROF`, which also leaves out the level clock).
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay
