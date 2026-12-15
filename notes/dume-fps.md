@@ -279,6 +279,9 @@ value records of both views were the same as before it.
 
 ### 6. Game time in fixed steps
 
+(Done 2026-12-14, 15 steps a second: `notes/dume-multiplayer.md`, "Stage
+1", has what a step costs. Below is the idea as first written.)
+
 Not a speed-up, but it is what the slowness breaks. The play loop does
 one `move` and one `game_tick` a drawn frame with `dt` up to 8. Running
 them n times with `dt` of 4 or less until the elapsed VIC-X frames are

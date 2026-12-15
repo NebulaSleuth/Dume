@@ -276,6 +276,29 @@ mt      = $BE                   ; the multiplies' own scratch (2)
 xt      = $C0                   ; exp's own scratch
 sprp    = $E1                   ; the lowest sprite record, and its step
 spsp    = $E3
+nstep   = $E5                   ; the game's steps: still to run before this frame is drawn,
+vfdraw  = $E6                   ; the VIC-X frame the last frame's steps were worked out at,
+fdt     = $E7                   ; VIC-X frames since the last frame (8 at most: detail_tick),
+inp     = $E8                   ; the step's input byte (INP_*)
+
+; the game's steps
+.ifndef STEP_DT                         ; (a build may set them: STEP_DT=8 STEP_SLOW=1 is the old game in VICE)
+STEP_DT   = 4                   ; VIC-X frames a step: 15 a second at 60 Hz (the board)
+.endif
+STEP_MAX  = 32 / STEP_DT        ; steps at most before a frame: slower than 1.9 frames a second the game slows
+.ifndef STEP_SLOW
+STEP_SLOW = 8 / STEP_DT         ; DUME_SLOW and DUME_JOYTEST: steps a frame, whatever the time (VICE: 8 VIC-X frames, as before)
+.endif
+
+; the input byte (bit set: pressed)
+INP_UP    = $01
+INP_DOWN  = $02
+INP_LEFT  = $04
+INP_RIGHT = $08
+INP_FIRE  = $10
+INP_SIDE  = $20                 ; left and right step sideways (C=; , and . are this with left or right)
+INP_USE   = $40                 ; use (space), newly pressed
+INP_PICK  = INP_UP | INP_DOWN   ; both: a weapon's pick, its number in bits 2-4, and nothing else
 
 .code
 main:
@@ -5601,15 +5624,20 @@ add_stats:
         rts
 
 ; --- playing ------------------------------------------------------------------------
+; The game runs in steps of STEP_DT VIC-X frames, whatever the frame rate:
+; before each frame, the steps due since the last (STEP_MAX at most), each
+; with the input byte read for the frame (its use and weapon's pick for the
+; first step only).  Then the frame shows the game as it stands.
 play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         sta rbase
-        lda VICX_FRAME
-        sta vflast
         jsr turbo_on
         jsr ovl_get                     ; a new game (in the overlay)
         jsr ovl_init
-@loop:  jsr keys
-        MOV16 px, opx
+        jsr time_now
+@loop:  jsr steps_due
+        jsr keys
+        jsr inp_read
+@step:  MOV16 px, opx
         MOV16 py, opy
         jsr move
         jsr game_tick
@@ -5618,12 +5646,28 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         lsr
         beq :+
         jsr zone_go
+        jsr time_now                    ; (the time the switch took is not played)
 :       lda gstate
+        bne @end
+        lda inp                         ; a weapon's pick and use: once
+        and #$FF ^ INP_USE
+        tax
+        and #INP_PICK
+        cmp #INP_PICK
         bne :+
+        ldx #0
+:       stx inp
+        dec nstep
+        bne @step
+        jsr detail_tick
+        jsr hud
+.ifndef DUME_PROF
+        jsr seen_clear
+.endif
         jsr zero_stats
         jsr frame
         jmp @loop
-:       jsr ovl_fetch                   ; the end screen (in the overlay)
+@end:   jsr ovl_fetch                   ; the end screen (in the overlay)
         jsr ovl_done
         lda gstate                      ; the exit: the next level, where there is one to load
         cmp #1
@@ -5661,63 +5705,156 @@ turbo_on:
 .include "dume_ai.s"
 .include "dume_zone.s"
 
-; Joystick 2: turn, walk, step sideways; by the VIC-X frames since the
-; last frame (up to 8).
-move:   lda VICX_FRAME
+; --- the steps -----------------------------------------------------------------------
+; The clock starts now: no steps owed.  (vflast is the game's time: the
+; VIC-X frame its last step ends at.)
+time_now:
+        lda VICX_FRAME
+        sta vflast
+        rts
+
+; nstep: the steps due (STEP_DT VIC-X frames each), waiting for one;
+; STEP_MAX at most, and then nothing owed.  fdt: the VIC-X frames since the
+; last call, 8 at most.
+steps_due:
+.if .defined(DUME_SLOW) .or .defined(DUME_JOYTEST)
+        lda #8                          ; (a frame takes seconds at 1 MHz: as fast as before)
+        sta fdt
+        lda #STEP_SLOW
+        sta nstep
+        rts
+.else
+@wait:  lda VICX_FRAME
+        sta t0
         sec
         sbc vflast
-        beq move                        ; at least one frame
+        cmp #STEP_DT
+        bcc @wait
+        ldx #0                          ; (carry set)
+:       inx
+        sbc #STEP_DT
+        cmp #STEP_DT
+        bcs :-
+        cpx #STEP_MAX + 1
+        bcc :+
+        ldx #STEP_MAX
+        lda #0
+:       stx nstep
+        eor #$FF                        ; the time owed stays owed: vflast = now - A
+        sec
+        adc t0
+        sta vflast
+        lda t0
+        tax
+        sec
+        sbc vfdraw
+        stx vfdraw
         cmp #9
         bcc :+
         lda #8
-:       sta dt
-        lda VICX_FRAME
-        sta vflast
+:       sta fdt
+        rts
+.endif
+
+; inp: the input byte from joystick 2 and the keys.
+inp_read:
 .ifdef DUME_JOYTEST
         jsr joy_script
 .else
         lda $DC00
 .endif
+        eor #$FF
+        and #INP_UP | INP_DOWN | INP_LEFT | INP_RIGHT | INP_FIRE
+        sta inp
+        ldx #4                          ; a weapon's key (1-3 in kedge, 4 and 5 in ktedge): its pick
+@wk:    lda kedge
+        and wkey,x
+        bne @wp
+        lda ktedge
+        and wkey2,x
+        bne @wp
+        dex
+        bpl @wk
+        lda kedge
+        and #K_USE
+        beq :+
+        lda #INP_USE
+        ora inp
+        sta inp
+:       ldx #2
+@k:     lda kdown
+        and inp_key,x
+        beq :+
+        lda inp_bit,x
+        ora inp
+        sta inp
+:       dex
+        bpl @k
+        rts
+@wp:    txa
+        asl
+        asl
+        ora #INP_PICK
+        sta inp
+        rts
+inp_key: .byte K_CBM, K_LEFT, K_RIGHT
+inp_bit: .byte INP_SIDE, INP_SIDE | INP_LEFT, INP_SIDE | INP_RIGHT
+
+; Monsters drawn in the last frame have seen the viewer (th_st bit 7) for
+; all the steps before the next: things_tick keeps it; here it goes.
+.ifndef DUME_PROF
+seen_clear:
+        ldy #MAP_MAXTH - 1
+:       lda th_st,y
+        and #$7F
+        sta th_st,y
+        dey
+        cpy #$FF
+        bne :-
+        rts
+.endif
+
+; A step of the viewer by the input byte: turn, walk, step sideways, or a
+; weapon's pick.  joy: the byte as $DC00 has it (bit clear: pressed).
+move:   lda inp
+        tax
+        eor #$FF
         sta joy
-        lda kdown                       ; , and . step sideways
-        and #K_LEFT
-        beq :+
-        lda #$40
-        jsr step_dir
-:       lda kdown
-        and #K_RIGHT
-        beq :+
-        lda #$C0
-        jsr step_dir
-:       lda kdown
-        and #K_CBM
-        bne @strafe                     ; C= held: left/right step sideways
+        txa
+        and #INP_PICK
+        cmp #INP_PICK
+        bne @stick
+        lda #$FF                        ; a weapon's pick: nothing else
+        sta joy
+        txa
+        lsr
+        lsr
+        and #7
+        tax
+        jmp wpn_pick
+@stick: lda joy
+        and #INP_SIDE
+        beq @strafe
         lda joy                         ; left: angle up
         and #4
         bne @nl
-        ldx dt
-:       clc
+        clc
         lda ang
-        adc #<TURN
+        adc #<(TURN * STEP_DT)
         sta ang
         lda ang + 1
-        adc #>TURN
+        adc #>(TURN * STEP_DT)
         sta ang + 1
-        dex
-        bne :-
 @nl:    lda joy
         and #8
         bne @walk
-        ldx dt
-:       sec
+        sec
         lda ang
-        sbc #<TURN
+        sbc #<(TURN * STEP_DT)
         sta ang
         lda ang + 1
-        sbc #>TURN
+        sbc #>(TURN * STEP_DT)
         sta ang + 1
-        dex
-        bne :-
         jmp @walk
 @strafe:
         lda joy
@@ -5786,7 +5923,7 @@ joy_script:
         sta JLOG + 5,x
         lda vsec
         sta JLOG + 6,x
-        lda dt
+        lda nstep
         sta JLOG + 7,x
         txa
         clc
@@ -5861,10 +5998,10 @@ jsc:    .byte 0
 jlog:   .byte 0
 .endif
 
-TURN  = 400                     ; binary angle units a frame
-SPEED = 6                       ; map units a frame
+TURN  = 400                     ; binary angle units a VIC-X frame
+SPEED = 6                       ; map units a VIC-X frame
 
-; Step SPEED map units dt times towards angle + A * 256, each if the way is
+; Step SPEED map units STEP_DT times towards angle + A * 256, each if the way is
 ; clear (else along x or y alone).
 step_dir:
         clc
@@ -5915,7 +6052,7 @@ step_dir:
         bpl :-
         ; a step for each frame gone by: one long step could cross a door or
         ; a thin wall without ever standing in it
-        lda dt
+        lda #STEP_DT
         sta stepn
 @step:  ldx #5
 :       lda mv1,x
@@ -6384,7 +6521,6 @@ mvx:      .res 3                ; (mvy follows: they are copied as one)
 mvy:      .res 3
 mv1:      .res 6                ; one frame's step (x, y)
 stepn:    .res 1
-dt:       .res 1
 joy:      .res 1
 st_nodes: .res 2                ; this frame's counters
 st_ssecs: .res 2
