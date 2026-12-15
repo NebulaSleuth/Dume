@@ -6,7 +6,8 @@ work up next: where it stands, how to build, test and run it, what is
 proven and what is not, and what to do next.
 
 Other notes: `notes/dume-levels.md` (every level: zones, limits, what is
-left out), `notes/dume-issues.md` and `notes/dume-game-plan.md` (older),
+left out), `notes/dume-multiplayer.md` (a design for play over the
+relay, not built), `notes/dume-issues.md` and `notes/dume-game-plan.md` (older),
 `README.md` (controls, build), the header of `src/dume.s`.
 
 ## Where it is
