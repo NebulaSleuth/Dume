@@ -749,6 +749,68 @@ lobby's code (once only) could go to the overlay if step 5 needs room.
 
 Not tried: anything against a relay (the board).
 
+### The first board test: the plan (2026-12-16)
+
+Steps 3 and 4 (the IRQ, the lobby, START) against a relay on this PC, the
+C64 Ultimate as slot 0 or 1 and the relay's `fakeplayer.py` as the other.
+About an hour of the board. Not done yet: it needs the user's go-ahead.
+
+**What the user decides or does first**
+
+1. The go-ahead to use the board (the `c64u-in-use.txt` marker, as in
+   `notes/dume-handoff.md`, "The board").
+2. Where the test files go: a folder of their own, `/SD/dume-net/`, not
+   `/SD/vicx-demos/` (the user plays from there).
+3. Windows Firewall: the relay (`python relay.py`) must receive UDP on
+   port 6465 from the LAN. The first run may ask; allowing it is the
+   user's call. (No inbound rule for Python was found.)
+4. The board's Command Interface on and its network up (the setting has
+   been found off after other sessions).
+
+**The pieces** (nothing of the user's changed)
+
+- The relay: `python relay.py --games <scratch>/games-dume.json --db
+  <scratch>/test.db --registry <scratch>/test-reg.db --log <scratch>/logs
+  --countdown 8`: a copy of `games.json` with a `DUME` entry (2-4
+  players, rate 15, delay 2), and its own database, so the real
+  statistics and the operator's `games.json` are untouched.
+- The program: E2M2 (one zone in co-op), `DUME_COOP=1`, `DUME_MAP=E2M2`,
+  `VICX_DEMO_DEFS=DUME_NET`, `DUME_RELAY=192.168.1.181:6465` (this PC on
+  the LAN), `DUME_GROUP=TEST`, `DUME_NAME=C64U`, `DUME_DIR=/SD/dume-net`
+  (so an exit never loads the user's files). Uploaded as
+  `/SD/dume-net/dume-e2m2.prg` and `.reu`, run with `reu.load` and
+  `runners:run_prg`.
+- The other player: `python fakeplayer.py --relay 127.0.0.1:6465 --game
+  DUME --group TEST --name BOT --no-sums`, with `--stick` for a steady
+  input (0x01: it walks forward) and `--leave-at` for a leave.
+- Watching: the screen's message line and memory over REST (`nmode`,
+  `me`, `played`, `held`, `pl_on`, `ntick`, `nst`; addresses from the
+  build's `dume.lbl`), the relay's log.
+
+**The runs, in order**
+
+| # | What | Expected |
+|---|---|---|
+| 1 | The relay started without `DUME` | "THE RELAY SAID NO: 6, PLAYING ALONE", and the game plays |
+| 2 | The relay with `DUME`, the board alone in the lobby | "JOINING", then "WAITING FOR PLAYERS"; the relay's log shows the CHALLENGE and the HELLO with its cookie |
+| 3 | Space in the lobby | BYE in the relay's log, "PLAYING ALONE" (nothing said yet: the game plays) |
+| 4 | The fake player joins | "PLAYERS 2, STARTING IN 8", then "GO!"; `nmode` 2, `held` and `played` counting at 15 a second, the board's player at its own start |
+| 5 | Play: walk, shoot, open a door | it feels as alone (input 2 steps late, 133 ms); the other player stands at its start, drawn |
+| 6 | `--stick 0x01` | the other player walks forward, drawn as it moves |
+| 7 | `--leave-at 600` | 40 s in: the other player is gone, the game goes on; a death respawns |
+| 8 | `--steps 900` on the relay | at 60 s END: "THE RELAY ENDED THE MATCH", then alone |
+| 9 | The fake player with checksums (no `--no-sums`) | its sums are Arena's, so they differ: "DESYNC AT ..." on the board |
+| 10 | Slow frames: the full window, high detail | no lost steps (`held - played` stays near 2), late steps wait |
+
+**Known gaps it may show**
+
+- A relay that stops answering mid-match leaves the game waiting for
+  steps for ever (no time-out yet).
+- A weapon pick replaced at the relay by the next INPUT before a step was
+  made from it is lost.
+- The level's end is not step 5's yet: an exit in a match just loads the
+  next level (from `/SD/dume-net`, where there is none: the level again).
+
 ### Testing
 
 - VICE: step 2 only (no command interface). Steps 3-6 need the board.
