@@ -296,15 +296,17 @@ weapon_tick:
         cmp #4
         bne :+
         jmp rocket_new
-:       ; what is under the middle of the view
+:       jsr aim                         ; what is on the view's line
         ldy aim_th
         cpy #$FF
         beq @out
         ldx weapon
         bne :+
-        lda aim_S + 1                   ; the fist: within 64 units
-        cmp #$28
-        bcc @out
+        lda aim_d + 1                   ; the fist: within 64 units
+        bne @out
+        lda aim_d
+        cmp #64
+        bcs @out
         lda #SND_PUNCH
         jsr snd_play
 :       ldy #1                          ; (one shot: the damage loop is for a burst)
@@ -366,13 +368,20 @@ noise:  ldy #MAP_NTHINGS - 1
         cmp #4
         rts
 
-; A pseudo-random byte (an 8-bit LFSR, stirred with the raster).
-rnd:    lda seed
-        asl
-        bcc :+
-        eor #$1D
-:       eor $D012
+; A pseudo-random byte: a 16-bit xorshift (7, 9, 8), seeded once a level
+; (game_init), and called by the game's steps only, so that the same seed
+; and steps give the same game.  seed is never 0.
+rnd:    lda seed + 1
+        lsr
+        lda seed
+        ror
+        eor seed + 1
+        sta seed + 1
+        ror
+        eor seed
         sta seed
+        eor seed + 1
+        sta seed + 1
         rts
 
 ; --- damage -------------------------------------------------------------------------------
@@ -555,13 +564,6 @@ things_tick:
 :       cmp #TK_TROOPER
         bcc @n
         jsr mon_tick
-.ifndef DUME_PROF                       ; (there: it sees the viewer in the first step after a frame only)
-        ldy thi                         ; drawn: it sees the viewer until the next frame (seen_clear)
-        lda mvis
-        and #$80
-        ora th_st,y
-        sta th_st,y
-.endif
 @b:     ldy thi
 @n:     dey
         cpy #$FF
@@ -579,12 +581,17 @@ tm_dec: sec
 
 mon_tick:
         lda th_st,y
-        sta mvis                        ; bit 7: it was drawn in the last frame, so it sees the viewer
-        and #$7F
-        sta th_st,y
         bne :+
-        bit mvis                        ; asleep: seen, it wakes
-        bpl @out
+        lda gclk                        ; asleep: it looks every fourth step (a quarter of them a step)
+        lsr
+        lsr
+        eor thi
+        and #3
+        bne @out
+        jsr mon_delta
+        jsr mon_sees
+        bcc @out
+        ldy thi
         lda #MO_CHASE
         sta th_st,y
         lda #60                         ; a second before its first attack
@@ -693,8 +700,9 @@ mon_tick:
         bcc @att
 :       cpx #TK_DEMON
         bcs @later
-        bit mvis
-        bpl @later
+        jsr mon_sees
+        ldy thi
+        bcc @later
         lda gatk                        ; from afar they take turns: one shot or fireball
         bne @later                      ; starts every three quarters of a second at most
         lda #45
@@ -737,7 +745,7 @@ mon_strike:
         lda mdist
         cmp #80
         bcs @far
-        jsr los_short                   ; not through a wall or a closed door
+        jsr los                         ; not through a wall or a closed door
         bcc @out
         ldy thi
         ldx th_kind,y
@@ -763,13 +771,15 @@ mon_strike:
         jmp player_hurt
 @far:   cpx #TK_DEMON                   ; imp, cacodemon or baron: a fireball; the cyberdemon a rocket
         bcs @out
-        bit mvis                        ; a fireball: only at what it sees
-        bpl @out
+        jsr mon_sees                    ; a fireball: only at what it sees
+        bcc @out
         lda #SND_FIRSHT
         jsr snd_play
         jmp ball_new
-@shoot: bit mvis                        ; a shot: only at what it sees, and not every one hits
-        bpl @out
+@shoot: jsr mon_sees                    ; a shot: only at what it sees, and not every one hits
+        bcc @out
+        ldy thi
+        ldx th_kind,y
         lda asnd - TK_TROOPER,x
         jsr snd_play
 .ifndef DUME_PROF
@@ -1353,40 +1363,13 @@ ball_tick:
 OWN_VIEWER = 1                  ; a ball's th_hp: the viewer's rocket (else who threw it)
 OWN_BOOM   = 2                  ; a rocket's burst
 
-; The viewer fires a rocket: a spare thing at the viewer, 8 units a step
-; along the view.
+; The viewer fires a rocket; a rocket bursts (rocket_ovl, boom_ovl: in the
+; overlay, as they are wanted only then).
 rocket_new:
-        jsr trig                        ; (the angle now: no frame has been drawn yet at a start)
-        jsr spare_find
-        bcs @out
-        lda px
-        sta th_x,x
-        lda px + 1
-        sta th_x + MAP_MAXTH,x
-        lda py
-        sta th_y,x
-        lda py + 1
-        sta th_y + MAP_MAXTH,x
-        lda #TK_BALL
-        sta th_kind,x
-        lda #OWN_VIEWER
-        sta th_hp,x
-        lda #240
-        sta th_tm,x
-        lda cosv + 1                    ; (64 units along the view) / 8
-        jsr @s8
-        sta bvx - MAP_NTHINGS,x
-        lda sinv + 1
-        jsr @s8
-        sta bvy - MAP_NTHINGS,x
-        stx thi
-        jmp th_locate
-@s8:    ldy #3
-:       cmp #$80
-        ror a
-        dey
-        bne :-
-@out:   rts
+        jsr ovl_fetch
+        jmp ovl_rocket
+boom:   jsr ovl_fetch
+        jmp ovl_boom
 
 ; Carry set: a monster alive within 24 of thing thi (Y: it).
 rk_hit: ldy #MAP_NTHINGS - 1
@@ -1409,33 +1392,6 @@ rk_hit: ldy #MAP_NTHINGS - 1
         bne @l
         clc
         rts
-
-; Thing thi bursts: each monster within 128 takes 128 less its distance
-; (about), and so does the viewer; not a cyberdemon.
-boom:   ldy #MAP_NTHINGS - 1
-@l:     lda th_kind,y
-        cmp #TK_TROOPER
-        bcc @n
-        cmp #TK_CYBER
-        beq @n
-        sty bi
-        jsr tdelta
-        jsr near128
-        bcs @n0
-        eor #$7F
-        jsr mon_hurt
-@n0:    ldy bi
-@n:     dey
-        cpy #$FF
-        bne @l
-        jsr mon_delta
-        lda mdist + 1
-        bne @out
-        lda mdist
-        bmi @out
-        eor #$7F
-        jmp player_hurt
-@out:   rts
 
 ; t0-t3 = thing Y's place - thing thi's (x, y).
 tdelta: ldx thi
@@ -1507,26 +1463,80 @@ sec_open:
 @no:    clc
         rts
 
-; Carry set: nothing stands between thing thi and the viewer, near as they
-; are (mdx, mdy from mon_delta): the three places a quarter of the way apart
-; are no wall's and no closed door's.
-los_short:
+; --- sight and aim, the step's own (not the drawn frame's) ---------------------------------
+; pang = |the angle from the viewer to thing thi - the view's| (mdx, mdy
+; from mon_delta: viewer - thing).
+view_ang:
         ldx #2
-@q:     lda mdx + 1,x
-        sta lq + 1,x
-        lda mdx,x
+:       sec
+        lda #0
+        sbc mdx,x
+        sta pdx,x
+        lda #0
+        sbc mdx + 1,x
+        sta pdx + 1,x
+        dex
+        dex
+        bpl :-
+        jsr point_angle
+        sec
+        lda pang
+        sbc ang
+        sta pang
+        lda pang + 1
+        sbc ang + 1
+        bpl :+
+        tax
+        sec
+        lda #0
+        sbc pang
+        sta pang
+        txa
+        eor #$FF
+        adc #0
+:       sta pang + 1
+        rts
+
+; Carry set: thing thi (mon_delta done) sees the viewer.  It stands for
+; "it was drawn": within 45 degrees of the view, and nothing between (los).
+mon_sees:
+        jsr view_ang
+        lda pang + 1
+        cmp #$20
+        bcc los
+        clc
+        rts
+
+; Carry set: nothing stands between thing thi and the viewer (mdx, mdy from
+; mon_delta): the places along the line, under 24 units apart (127 at
+; most: past about 3000 units nothing is seen), are no wall's and no closed
+; door's.
+los:
+        ldx #3
+:       lda mdx,x
         sta lq,x
-        ldy #2
+        dex
+        bpl :-
+        lda #1
+        sta lqn
+@half:  ldx #0                          ; halve the step until it is short on both axes
+        jsr @big
+        bcs @div
+        ldx #2
+        jsr @big
+        bcc @go
+@div:   asl lqn
+        bcs @no
+        ldx #2
 :       lda lq + 1,x
         cmp #$80
         ror lq + 1,x
         ror lq,x
-        dey
-        bne :-
         dex
         dex
-        bpl @q
-        ldy thi
+        bpl :-
+        bmi @half
+@go:    ldy thi
         lda th_x,y
         sta nx
         lda th_x + MAP_MAXTH,y
@@ -1535,8 +1545,8 @@ los_short:
         sta ny
         lda th_y + MAP_MAXTH,y
         sta ny + 1
-        lda #3
-        sta lqn
+        dec lqn                         ; (the last place is the viewer's)
+        beq @yes
 @l:     clc
         lda nx
         adc lq
@@ -1559,17 +1569,76 @@ los_short:
         bcc @no
         dec lqn
         bne @l
-        sec
+@yes:   sec
         rts
 @no:    clc
+        rts
+@big:   clc                             ; carry set: |lq,x| is 24 or more
+        lda lq,x
+        adc #24
+        tay
+        lda lq + 1,x
+        adc #0
+        bne :+
+        cpy #48
+        rts
+:       sec
+        rts
+
+; aim_th: the nearest monster alive within 24 units of the view's line
+; (its distance times the angle off it under 24 x 10430) that the viewer
+; sees (los), $FF none; aim_d how far.  What a shot hits.
+aim:    lda #$FF
+        sta aim_th
+        sta aim_d
+        sta aim_d + 1
+        ldy #MAP_NTHINGS - 1
+@l:     lda th_kind,y
+        cmp #TK_TROOPER
+        bcc @n
+        lda th_st,y
+        cmp #MO_DYING
+        bcs @n
+        sty thi
+        jsr mon_delta
+        lda mdist                       ; nearer than the one found
+        cmp aim_d
+        lda mdist + 1
+        sbc aim_d + 1
+        bcs @nx
+        jsr view_ang
+        lda pang + 1
+        cmp #$20
+        bcs @nx
+        MOV16 mdist, ma
+        MOV16 pang, mb
+        jsr mul16
+        lda mr
+        cmp #<(24 * 10430)
+        lda mr + 1
+        sbc #>(24 * 10430)
+        lda mr + 2
+        sbc #^(24 * 10430)
+        lda mr + 3
+        sbc #0
+        bcs @nx
+        jsr los
+        bcc @nx
+        ldy thi
+        sty aim_th
+        MOV16 mdist, aim_d
+@nx:    ldy thi
+@n:     dey
+        cpy #$FF
+        bne @l
         rts
 
 .bss
 wtime:    .res 1                ; the weapon's firing sequence, frames left
 wlate:    .res 1                ; the time the last sequence ran over by
-aim_th:   .res 1                ; the monster under the middle of the view, $FF none
-aim_S:    .res 2                ; and its scale
-seed:     .res 1
+aim_th:   .res 1                ; the monster a shot hits (aim), $FF none
+aim_d:    .res 2                ; and how far
+seed:     .res 2
 kills:    .res 1
 bossn:    .res 1                ; bosses left before the boss lines or the end (0: now, then 255)
 nmons:    .res 1
@@ -1577,12 +1646,11 @@ flasht:   .res 1                ; frames until the border is black again
 suit:     .res 1                ; the radiation suit: floor_tick's steps left
 dmgt:     .res 1                ; frames to floor_tick's next step
 gclk:     .res 1                ; frames, for animations
-mvis:     .res 1
 mkind:    .res 1
 gatk:     .res 1                ; frames until the next attack from afar may start
 bstep:    .res 1                ; a fireball's steps left this frame
 bi:      .res 1                 ; boom's thing
-lq:       .res 4                ; los_short: a quarter of the way (x, y), places left
+lq:       .res 4                ; los: the step along the line (x, y), places left
 lqn:      .res 1
 mdx:      .res 2                ; mon_delta's: viewer - thing, sizes, distance
 mdy:      .res 2

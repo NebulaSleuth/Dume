@@ -394,6 +394,16 @@ Verified on the board by the user unless marked.
   before, 50 now). Not on the board.
   MAIN free after it: 70 (normal), 44 (`DUME_BENCH`), 5 (`DUME_BENCH
   DUME_PROF`, which also leaves out the level clock).
+- **Determinism** (2026-12-15, stage 2 of `notes/dume-multiplayer.md`,
+  with details). `rnd` is a seeded 16-bit xorshift without the raster;
+  monsters see the player by a step-side test (45 degrees of the view and
+  a line of sight on the collision grid) and a shot's aim is worked out
+  in the step, so nothing in the game reads the drawn frame. A
+  `DUME_REPLAY` build logs a checksum every 15 steps: three runs with 1,
+  2 and 3 steps a frame, narrow and full window, high and low detail give
+  the same log (VICE, E1M6). `rocket_new`, `boom` and `boss_go` are in the
+  overlay now, which has 14 bytes left; MAIN 55 free (normal), 29
+  (`DUME_BENCH`), 173 (`DUME_BENCH DUME_PROF`). Not on the board.
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay

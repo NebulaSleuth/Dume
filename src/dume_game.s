@@ -178,6 +178,7 @@ wkey2:   .byte 0, 0, 0, $08, $01
 
 ; --- once a step, after the move ------------------------------------------------------
 game_tick:
+        jsr trig                        ; (cosv, sinv: the step's view, for use, aim and rockets)
         clc
         lda gclk
         adc #STEP_DT
@@ -373,33 +374,16 @@ lines_hit:
         bpl @l
         rts
 
-; The last boss is dead: the level ends (E2M8, E3M8), or the boss lines (the
-; first BOSS_LINES of every zone, at no place) do what they do: the floors
-; tagged 666 go down.
+; The last boss is dead (boss_ovl, in the overlay).
 .ifndef DUME_PROF
 boss_go:
-.if BOSS_EXIT
-        lda #1
-        sta gstate
-.endif
-        ldx #BOSS_LINES
-@l:     dex
-        bmi @out
-        stx lnx
-        lda ln_kind,x
-        cmp #$FF                        ; (done before)
-        beq @l
-        ldy ln_mv,x
-        lda #0
-        sta mv_hit,y
-        jsr activate
-        ldx lnx
-        jmp @l
-@out:   rts
+        jsr ovl_fetch
+        jmp ovl_boss
 .endif
 
-; Game line X does what it does.
-activate:
+; Game line X does what it does (ACTIVATE: in the overlay in a profiling
+; build, which is short of room in MAIN; X is lnx there).
+.macro ACTIVATE
         lda ln_kind,x
         sta t0
         and #LN_KEYS
@@ -543,6 +527,16 @@ activate:
 :       lda #SND_DOROPN
         jsr snd_play
 @out:   rts
+.endmacro
+.ifndef DUME_PROF
+activate:
+        ACTIVATE
+.else
+activate:
+        jsr ovl_fetch
+        ldx lnx
+        jmp ovl_activate
+.endif
 
 ; The message "YOU HAVE THE" (A = 0) or "YOU NEED THE" (A = kp_need - kp_have)
 ; and name X: in the overlay with its texts (dume_level.s), as it is wanted

@@ -197,7 +197,8 @@ screen and ends the match.
    with the step's cost measured. (Done 2026-12-14: "Stage 1" below.) Playable on its own; the game should
    feel the same. The biggest change, and needed for everything after.
 2. **Determinism**: the seeded generator, the audit, the replay test in
-   VICE. Done when two replays with different drawing match.
+   VICE. Done when two replays with different drawing match. (Done
+   2026-12-15: "Stage 2" below.)
 3. **Several player records and monster targets**, still single player
    with the other slots empty; the player sprite drawn for a second
    player driven by a recorded stream.
@@ -339,6 +340,87 @@ cannot hold a key); a zone switch during play.
   a latent bug since 220daba.
 - The step's input is read once a frame: two steps of one frame get the
   same stick. Over the relay a step's byte would come from STEPS instead.
+
+## Stage 2, determinism: done (2026-12-15)
+
+Same branch, after main was merged in (the menu). Single player.
+
+**What changed.**
+- **`rnd`** (`src/dume_ai.s`) is a 16-bit xorshift (7, 9, 8), no `$D012`.
+  `game_init` seeds it once a level (from `$D012` and the VIC-X frame
+  counter for now: START's seed over the relay; a fixed `$ACE1` in a
+  `DUME_REPLAY` build). Only the game's steps call it.
+- **Sight is the step's own.** A monster used to see the viewer if the
+  last frame drew it (th_st bit 7, set by `spr_thing`). Now `mon_sees`:
+  within 45 degrees of the view (`view_ang`: `point_angle` of thing -
+  viewer, less `ang`) and nothing between (`los`: points along the line
+  under 24 units apart, each a collision-grid cell that is not solid and
+  whose sector is open, as `los_short` did for a quarter of the way at
+  short range; 127 points at most, so about 3000 units). Asleep, a
+  monster looks every fourth step (a quarter of them each step, by
+  `gclk` and its number); awake, it looks when it would start an attack
+  from afar and when it fires.
+- **The aim is the step's own.** A shot used to hit the nearest monster
+  drawn in the middle five columns of the last frame. Now `aim`, when a
+  shot starts: the nearest monster alive whose distance times its angle
+  off the view is under 24 x 10430 (within 24 units of the view's line)
+  and that `los` reaches. The fist's 64 units are `aim_d`.
+- `game_tick` calls `trig` first, so the use key's reach, the aim and a
+  rocket's direction come from the step's angle (they came from the last
+  frame's `cosv`/`sinv`).
+- `game_init` now clears `gclk`, `dmgt` and `wlate`, which were left as
+  memory had them (two machines' memory differs).
+- The drawing no longer touches the game: `spr_thing` sets no seen bit
+  and no aim, `spr_emit` keeps no "drawn in the middle" flag, `render`
+  clears no aim, `seen_clear` is gone.
+- Room: `rocket_new`, `boom` and `boss_go` moved to the overlay
+  (`rocket_ovl`, `boom_ovl`, `boss_ovl` in `src/dume_level.s`, through
+  `ovl_fetch` stubs); a profiling build moves `activate` there too (the
+  `ACTIVATE` macro). E1M1, MAIN free: 55 (normal), 29 (`DUME_BENCH`), 173
+  (`DUME_BENCH DUME_PROF`); **the overlay has 14 bytes left** (it had 206
+  after the menu): test builds (`DUME_JOYTEST`, `TEST_KIT`:
+  `TEST_TEXTLESS`) leave the overlay's texts out to fit.
+- Fixed on the way: a `DUME_LOW` build started with one kill counted and
+  the border white (`game_init` stored the detail's 1 there).
+
+**The replay test** (`DUME_REPLAY` with `DUME_JOYTEST=15`, `DUME_SLOW`,
+`TEST_KIT`, E1M6 at the fight test's place). The script is read a step at
+a time (the launcher, the shotgun, the pistol, turning, walking, use,
+sideways), and every 15 steps `rp_sum` logs a 16-bit checksum of the
+player, the ammunition, the seed, the weapon's timers, the kills, every
+thing (all the `th_` arrays), every sector's heights, the movers' states
+and the lines' kinds at `$CF00` (the count at `$CEFF`). It ends at
+`rp_stop` (death or 128 checksums), where a breakpoint reads the log. Runs
+(VICE, `rp.py`-style through the remote monitor):
+
+| Run | Steps a frame | Window | Detail | Checksums |
+|---|---|---|---|---|
+| A | 1 (`STEP_SLOW=1`) | narrow | high | 22 (dead at step 330) |
+| B | 3 (`STEP_SLOW=3`) | full (`TEST_WIDE`) | low (`DUME_LOW`) | 22, the same |
+| C | 2 | narrow | high | 22, the same |
+
+The same test on the stage 1 code (sight and aim from the drawn frame,
+`rnd` with the raster): A and B differ from the first checksum, and the
+player dies at different steps (17 and 24 checksums).
+
+**Cost** (1 MHz, two steps, `--start inp_read --end detail_tick`): the
+E1M6 fight 153k to 219k cycles (43k in stage 1), of which about 166k are
+60 sight checks by sleeping monsters at 2.8k each (the angle 0.7k, the
+rest the line's cells); every thing set chasing 1.24M to 1.49M (1.23M).
+In turbo that is about 1.8 ms a step, under 3% of the machine at 15 steps
+a second. Looking every eighth step instead would halve it, but a monster
+would take up to half a second to notice the player.
+
+**Still to make two machines agree (for later stages):**
+- The level's state at a zone switch (one zone at a time: see "Zones").
+- The sight cone is the viewer's view; with several players, "seen by
+  any player" (stage 3).
+- Sounds and the border are local output only and read nothing back.
+- Not audited by test: the keyboard's own bits (use, picks) come through
+  the input byte; F-keys stay local.
+
+**Not verified:** on the board; the replay at 64 MHz (the normal loop's
+`steps_due`); other levels than E1M6.
 
 ## Open questions
 

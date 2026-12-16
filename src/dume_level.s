@@ -12,6 +12,16 @@ game_init:
 :       sta mv_st,x
         dex
         bpl :-
+.ifdef DUME_REPLAY                      ; the random generator's seed: the level's own
+        lda #$E1                        ; (a replay test's: always the same; over the relay,
+        ldx #$AC                        ; START's)
+.else
+        lda $D012
+        ldx VICX_FRAME
+.endif
+        ora #1                          ; (never 0)
+        sta seed
+        stx seed + 1
         lda #100
         sta health
         lda #0
@@ -27,11 +37,17 @@ game_init:
         sta gt_min
         sta kdown
         sta wtime
+        sta wlate
         sta gatk
+        sta gclk
+        sta dmgt
         sta kf3
         sta kf5
         sta ktest
         sta dcnt
+        sta kills
+        sta flasht
+        sta $D020
 .ifdef DUME_LOW                         ; (builds that stay in low or in high detail: to time
         lda #2                          ; and to look at them; VICE at 1 MHz is always "slow")
         sta detail
@@ -44,9 +60,6 @@ game_init:
         sta detail
 .endif
         sta lowd_next
-        sta kills
-        sta flasht
-        sta $D020
         lda #MAP_NMONS                  ; how many monsters there are
         sta nmons
 .ifndef DUME_PROF
@@ -116,7 +129,7 @@ game_init:
         jsr message
         jmp hud
 
-.ifdef DUME_PROF                        ; (a profiling build is short of room: no texts)
+.if .defined(DUME_PROF) .or .defined(TEST_TEXTLESS)                        ; (a profiling build is short of room: no texts)
 msg_hint: .byte 0
 .else
 msg_hint: .byte "SPACE OPENS DOORS AND WORKS SWITCHES", 0
@@ -331,7 +344,7 @@ wmsg_lo: .byte <wmsg_full, <wmsg_narrow
 wmsg_hi: .byte >wmsg_full, >wmsg_narrow
 fmsg_lo: .byte <fmsg_tex, <fmsg_flat
 fmsg_hi: .byte >fmsg_tex, >fmsg_flat
-.ifdef DUME_PROF
+.if .defined(DUME_PROF) .or .defined(TEST_TEXTLESS)
 fmsg_tex:
 fmsg_flat:
 wmsg_full:
@@ -347,7 +360,7 @@ wmsg_narrow: .byte "WINDOW: NARROW", 0
 .endif
 smsg_lo: .byte <smsg_wall, <smsg_full
 smsg_hi: .byte >smsg_wall, >smsg_full
-.ifdef DUME_PROF
+.if .defined(DUME_PROF) .or .defined(TEST_TEXTLESS)
 smsg_wall:
 smsg_full:
 rmsg:
@@ -360,7 +373,7 @@ rmsg_n:  .byte "00 FRAMES A SECOND", 0
 .endif
 dmsg_lo: .byte <dmsg_auto, <dmsg_high, <dmsg_low
 dmsg_hi: .byte >dmsg_auto, >dmsg_high, >dmsg_low
-.ifndef DUME_PROF
+.if .not (.defined(DUME_PROF) .or .defined(TEST_TEXTLESS))
 dmsg_auto: .byte "DETAIL: AUTOMATIC", 0
 dmsg_high: .byte "DETAIL: HIGH", 0
 dmsg_low:  .byte "DETAIL: LOW", 0
@@ -399,7 +412,7 @@ keymsg_ovl:
 :       lda #200
         sta msgt
         rts
-.ifdef DUME_PROF                        ; (a profiling build is short of room: no texts)
+.if .defined(DUME_PROF) .or .defined(TEST_TEXTLESS)                        ; (a profiling build is short of room: no texts)
 kp_have:
 kp_need:
 kn_blue:
@@ -515,3 +528,95 @@ quit_ask:
         jmp $080D                       ; its start-up, as from SYS 2061
 q_ask:  .byte "QUIT TO THE MENU?  Y OR N", 0
 q_none: .byte 0
+
+; --- the game's rare events (resident stubs: rocket_new, boom, boss_go, activate) ----------
+; The viewer fires a rocket: a spare thing at the viewer, 8 units a step
+; along the view.
+rocket_ovl:
+        jsr spare_find                  ; (cosv, sinv: the step's, game_tick)
+        bcs @out
+        lda px
+        sta th_x,x
+        lda px + 1
+        sta th_x + MAP_MAXTH,x
+        lda py
+        sta th_y,x
+        lda py + 1
+        sta th_y + MAP_MAXTH,x
+        lda #TK_BALL
+        sta th_kind,x
+        lda #OWN_VIEWER
+        sta th_hp,x
+        lda #240
+        sta th_tm,x
+        lda cosv + 1                    ; (64 units along the view) / 8
+        jsr @s8
+        sta bvx - MAP_NTHINGS,x
+        lda sinv + 1
+        jsr @s8
+        sta bvy - MAP_NTHINGS,x
+        stx thi
+        jmp th_locate
+@s8:    ldy #3
+:       cmp #$80
+        ror a
+        dey
+        bne :-
+@out:   rts
+
+; Thing thi bursts: each monster within 128 takes 128 less its distance
+; (about), and so does the viewer; not a cyberdemon.
+boom_ovl:
+        ldy #MAP_NTHINGS - 1
+@l:     lda th_kind,y
+        cmp #TK_TROOPER
+        bcc @n
+        cmp #TK_CYBER
+        beq @n
+        sty bi
+        jsr tdelta
+        jsr near128
+        bcs @n0
+        eor #$7F
+        jsr mon_hurt
+@n0:    ldy bi
+@n:     dey
+        cpy #$FF
+        bne @l
+        jsr mon_delta
+        lda mdist + 1
+        bne @out
+        lda mdist
+        bmi @out
+        eor #$7F
+        jmp player_hurt
+@out:   rts
+
+; The last boss is dead: the level ends (E2M8, E3M8), or the boss lines (the
+; first BOSS_LINES of every zone, at no place) do what they do: the floors
+; tagged 666 go down.
+.ifndef DUME_PROF
+boss_ovl:
+.if BOSS_EXIT
+        lda #1
+        sta gstate
+.endif
+        ldx #BOSS_LINES
+@l:     dex
+        bmi @out
+        stx lnx
+        lda ln_kind,x
+        cmp #$FF                        ; (done before)
+        beq @l
+        ldy ln_mv,x
+        lda #0
+        sta mv_hit,y
+        jsr activate
+        ldx lnx
+        jmp @l
+@out:   rts
+.endif
+.ifdef DUME_PROF
+activate_ovl:
+        ACTIVATE
+.endif

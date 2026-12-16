@@ -281,6 +281,10 @@ vfdraw  = $E6                   ; the VIC-X frame the last frame's steps were wo
 fdt     = $E7                   ; VIC-X frames since the last frame (8 at most: detail_tick),
 inp     = $E8                   ; the step's input byte (INP_*)
 
+.if .defined(DUME_JOYTEST) .or .defined(TEST_KIT)
+TEST_TEXTLESS = 1               ; (test builds: the overlay's texts left out, for room)
+.endif
+
 ; the game's steps
 .ifndef STEP_DT                         ; (a build may set them: STEP_DT=8 STEP_SLOW=1 is the old game in VICE)
 STEP_DT   = 4                   ; VIC-X frames a step: 15 a second at 60 Hz (the board)
@@ -334,7 +338,11 @@ main:
         jsr once
         jsr setup
         lda #1                          ; the narrow window to begin with (F3 changes it)
+.ifdef TEST_WIDE
+        lda #0                          ; (a test build's: the full window)
+.endif
         sta narrow
+        lda #1
         sta sprfull                     ; monsters in full detail (X changes it)
         lda #10                         ; automatic detail: low at 6 frames a second (+ and - change it)
         sta dlow
@@ -1455,13 +1463,9 @@ render2:
         clc
         adc #1
         sta pwid
-        lda #0                          ; no sprite records yet, nothing aimed at
+        lda #0                          ; no sprite records yet
         sta nsp
         sta nsp + 1
-        sta aim_S
-        sta aim_S + 1
-        lda #$FF
-        sta aim_th
         lda #<(SPREC + MAXS * 11)
         sta sprp
         lda #>(SPREC + MAXS * 11)
@@ -5636,11 +5640,19 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         jsr time_now
 @loop:  jsr steps_due
         jsr keys
+.ifndef DUME_REPLAY
         jsr inp_read
-@step:  MOV16 px, opx
+@step:
+.else
+@step:  jsr inp_read                    ; (a replay test: each step's own byte from the script)
+.endif
+        MOV16 px, opx
         MOV16 py, opy
         jsr move
         jsr game_tick
+.ifdef DUME_REPLAY
+        jsr rp_sum
+.endif
         ldx vsec                        ; not a home sector of the zone: the zone it is home in
         lda sec_flags,x
         lsr
@@ -5661,13 +5673,15 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         bne @step
         jsr detail_tick
         jsr hud
-.ifndef DUME_PROF
-        jsr seen_clear
-.endif
         jsr zero_stats
         jsr frame
         jmp @loop
-@end:   jsr ovl_fetch                   ; the end screen (in the overlay)
+.ifdef DUME_REPLAY
+@end:   jmp rp_stop
+.else
+@end:
+.endif
+        jsr ovl_fetch                   ; the end screen (in the overlay)
         jsr ovl_done
         lda gstate                      ; the exit: the next level, where there is one to load
         cmp #1
@@ -5799,20 +5813,6 @@ inp_read:
         rts
 inp_key: .byte K_CBM, K_LEFT, K_RIGHT
 inp_bit: .byte INP_SIDE, INP_SIDE | INP_LEFT, INP_SIDE | INP_RIGHT
-
-; Monsters drawn in the last frame have seen the viewer (th_st bit 7) for
-; all the steps before the next: things_tick keeps it; here it goes.
-.ifndef DUME_PROF
-seen_clear:
-        ldy #MAP_MAXTH - 1
-:       lda th_st,y
-        and #$7F
-        sta th_st,y
-        dey
-        cpy #$FF
-        bne :-
-        rts
-.endif
 
 ; A step of the viewer by the input byte: turn, walk, step sideways, or a
 ; weapon's pick.  joy: the byte as $DC00 has it (bit clear: pressed).
@@ -5992,10 +5992,95 @@ jtab:
         .byte 2, $FF, 0, 1, $FF, K_USE, 1, $FF, 0, 15, $FF, 0, 0
 .elseif DUME_JOYTEST = 14               ; stand, then fire held
         .byte 3, $FF, 0, 50, $EF, 0, 0
+.elseif DUME_JOYTEST = 15               ; (steps, for DUME_REPLAY with TEST_KIT) launcher, shotgun, pistol, moving
+        .byte 10, $FF, 0, 30, $EF, 0, 1, $FF, K_3, 30, $EF, 0, 12, $EB, 0, 20, $EE, 0, 1, $FF, K_USE
+        .byte 10, $FD, 0, 1, $FF, K_2, 10, $F7, K_CBM, 40, $EF, 0, 10, $F3, 0, 0
 .endif
 jsi:    .byte 0
 jsc:    .byte 0
 jlog:   .byte 0
+.endif
+
+.ifdef DUME_REPLAY
+; A replay test (with DUME_JOYTEST, the script read a step at a time): every
+; 15 steps a 16-bit checksum of the game's state at RLOG (128 at most), the
+; number of them at RLOG - 1.  rp_stop is where it ends (the level over, or
+; the log full): a breakpoint there saves RLOG.  Two runs that draw
+; differently must give the same log.
+RLOG = $CF00
+rp_sum: inc rp_n
+        lda rp_n
+        cmp #15
+        bne rp_ret
+        lda #0
+        sta rp_n
+        sta rp_s
+        sta rp_s + 1
+        tax
+@r:     lda rp_tab,x
+        sta t6
+        lda rp_tab + 1,x
+        sta t7
+        lda rp_tab + 2,x
+        sta t4
+        lda rp_tab + 3,x
+        sta t5
+        ldy #0
+@b:     lda rp_s + 1                    ; rotate left, then add the byte
+        asl
+        rol rp_s
+        rol rp_s + 1
+        lda (t6),y
+        clc
+        adc rp_s
+        sta rp_s
+        bcc :+
+        inc rp_s + 1
+:       iny
+        bne :+
+        inc t7
+:       lda t4
+        bne :+
+        dec t5
+:       dec t4
+        lda t4
+        ora t5
+        bne @b
+        txa
+        clc
+        adc #4
+        tax
+        cpx #rp_end - rp_tab
+        bne @r
+        ldx rp_i
+        lda rp_s
+        sta RLOG,x
+        lda rp_s + 1
+        sta RLOG + 1,x
+        inx
+        inx
+        stx rp_i
+rp_log: txa                             ; (a breakpoint here: a checksum is done)
+        lsr
+        sta RLOG - 1
+        cpx #0
+        beq rp_stop
+rp_ret: rts
+rp_stop:
+        jmp rp_stop
+rp_tab: .word px, 6                     ; the viewer's place and angle
+        .word pstat, 8                  ; health ... rockets
+        .word seed, 2
+        .word wtime, 2                  ; (and wlate)
+        .word kills, 1
+        .word th_x, th_tm + MAP_MAXTH - th_x   ; every thing
+        .word fl_lo, ce_hi + MAP_NSECT - fl_lo ; the sectors' heights
+        .word mv_st, MAP_NMOVERS
+        .word ln_kind, MAP_NLINES
+rp_end:
+rp_n:   .byte 0
+rp_i:   .byte 0
+rp_s:   .word 0
 .endif
 
 TURN  = 400                     ; binary angle units a VIC-X frame

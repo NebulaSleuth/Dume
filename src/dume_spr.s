@@ -255,33 +255,7 @@ spr_thing:
         lda t1
         sbc viewz + 1
         sta sp_relz + 1
-        lda #0
-        sta sp_drawn
-        jsr spr_world
-        ; a monster that shows has seen the viewer; the nearest one alive
-        ; under the middle of the view is what a shot hits
-        ldy thi
-        lda th_kind,y
-        cmp #TK_TROOPER
-        bcc @out
-        lda sp_drawn
-        beq @out
-        lda th_st,y
-        ora #$80
-        sta th_st,y
-        and #$7F
-        cmp #MO_DYING
-        bcs @out
-        lda sp_drawn
-        bpl @out
-        lda aim_S
-        cmp sp_S
-        lda aim_S + 1
-        sbc sp_S + 1
-        bcs @out
-        MOV16 sp_S, aim_S
-        sty aim_th
-@out:   rts
+        jmp spr_world                   ; (what is seen and aimed at is the game's: mon_sees, aim)
 
 ; the monsters' first frames (trooper, sergeant, imp, cacodemon, baron, demon,
 ; spectre, lost soul) and their corpses'
@@ -831,15 +805,6 @@ spr_emit:
         and fracmask
         sta (spsp),y
         inc $01
-        lda cc                          ; drawn; bit 7: in the middle five columns
-        sec
-        sbc #78
-        cmp #5
-        lda #1
-        bcs :+
-        lda #$81
-:       ora sp_drawn
-        sta sp_drawn
         clc
         rts
 
@@ -932,6 +897,5 @@ sp_tt:    .res 2
 sp_istep: .res 2
 sp_idx:   .res 1
 sp_low:   .res 1                ; 1: this sprite in the even columns, two wide
-sp_drawn: .res 1                ; bit 0: a column was drawn; bit 7: in the middle
 nsp:      .res 2                ; sprite records this frame
 .code
