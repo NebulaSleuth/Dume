@@ -699,6 +699,17 @@ def locate_ss(m, x, y):
         n = c
 
 
+# A co-op build (DUME_COOP=1) keeps the things marked multiplayer only (flag
+# 16) too, and writes the co-op starts 2-4 and the number of deathmatch
+# starts into dume_map.inc (MAP_PLAYERS, MAP_START2_X ..., MAP_DM_STARTS).
+COOP = os.environ.get("DUME_COOP") == "1"
+
+
+def kept(t):
+    """A thing of skill 3 (medium) in this build: single player only, or co-op."""
+    return t.flags & 2 and (COOP or not t.flags & 16)
+
+
 def things(m, spr):
     """The map's things the game knows (skill 3, single player), and the
     frame numbers the engine needs (FR_*).  The items', the corpses' and the
@@ -708,7 +719,7 @@ def things(m, spr):
     fr = {}
     for sym, lump, shaded in EXTRA:
         fr[sym] = spr.frame(lump, bool(shaded))
-    live = [t for t in m.things if t.flags & 2 and not t.flags & 16]
+    live = [t for t in m.things if kept(t)]
     for t in live:
         if t.type in ITEMS and ITEMS[t.type][1] in spr.lumps:
             spr.frame(ITEMS[t.type][1], True)
@@ -737,7 +748,7 @@ def things(m, spr):
         fr[name] = ids
     out = []
     for t in m.things:
-        if not t.flags & 2 or t.flags & 16:
+        if not kept(t):
             continue
         if t.type in MONSTERS:
             kind, name, hp = MONSTERS[t.type]
@@ -1006,10 +1017,10 @@ def convert(wadpath, mapname, budget):
             return None
         return zones, primary, too_big, zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex)
     spr_lumps = w.between(["S_START", "SS_START"], ["S_END", "SS_END"])
-    spots = [t for t in m.things if t.flags & 2 and not t.flags & 16
+    spots = [t for t in m.things if kept(t)
              and (t.type in MONSTERS or (t.type in ITEMS and ITEMS[t.type][1] in spr_lumps))]
     spot_ss = [locate_ss(m, t.x, t.y) for t in spots]
-    left_out = sorted({t.type for t in m.things if t.flags & 2 and not t.flags & 16
+    left_out = sorted({t.type for t in m.things if kept(t)
                        and t.type not in MONSTERS and t.type not in ITEMS and t.type not in (1, 2, 3, 4, 11)})
     tabs = tables()
     tabs.append(("lighttab", bytes(1024)))         # (its size; filled in below)
@@ -1489,6 +1500,9 @@ def convert(wadpath, mapname, budget):
     info = dict(map=mapname, ram_parts=ram_parts, ram_len=sum(rlen) + len(zinfo[0]["game"]), syms=syms,
                 root=z0["root"], nbase=z0["nb"],
                 start=[start.x, start.y, (start.angle * 65536 // 360) & 0xFFFF],
+                coop=COOP, starts=[[t.x, t.y, (t.angle * 65536 // 360) & 0xFFFF] for p in (1, 2, 3, 4)
+                                   for t in [next((u for u in m.things if u.type == p), None)] if t],
+                dm_starts=sum(1 for t in m.things if t.type == 11),
                 nshades=nshades, levels=levels, trans=trans, remapped=remap is not None,
                 origin=list(origin), bbshift=shift, nsect=nsect, ntex=ntex,
                 grid_x=z0["grx"], grid_org=[gox, goy], grid_shift=gsh, grid_h=gh,
@@ -1523,6 +1537,11 @@ def write_inc(info, path):
               f"MAP_START_X   = {info['start'][0]}",
               f"MAP_START_Y   = {info['start'][1]}",
               f"MAP_START_ANG = ${info['start'][2]:04X}",
+              *([f"MAP_PLAYERS   = {len(info['starts'])}       ; (a co-op build: DUME_COOP) the players' starts",
+                 *[f"MAP_START{i + 1}_X  = {x}\nMAP_START{i + 1}_Y  = {y}\nMAP_START{i + 1}_ANG = ${a:04X}"
+                   for i, (x, y, a) in enumerate(info['starts']) if i],
+                 f"MAP_DM_STARTS = {info['dm_starts']}       ; deathmatch starts in the map (not kept yet)"]
+                if info['coop'] else []),
               f"MAP_SHADES    = {info['nshades']}",
               f"MAP_TRANS     = {info['trans']}       ; a palette entry no texture uses",
               f"MAP_ORG_X     = {info['origin'][0]}",

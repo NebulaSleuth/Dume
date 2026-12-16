@@ -203,7 +203,8 @@ screen and ends the match.
    with the other slots empty; the player sprite drawn for a second
    player driven by a recorded stream.
 4. **The converter** keeps starts 2-4 (and 11 for later) and the
-   multiplayer-only things for co-op builds.
+   multiplayer-only things for co-op builds. (Done 2026-12-15: "Stage
+   4" below.)
 5. **The network client**: room in memory, the lobby, INPUT/STEPS,
    leaving, checksums, the level chain through RESULT/END. `DUME` in the
    relay's `games.json`.
@@ -421,6 +422,30 @@ would take up to half a second to notice the player.
 
 **Not verified:** on the board; the replay at 64 MHz (the normal loop's
 `steps_due`); other levels than E1M6.
+
+## Stage 4, the converter: done (2026-12-15)
+
+`DUME_COOP=1` (an environment variable, read by `tools/dume_conv.py`)
+makes a co-op build: things marked multiplayer only (flag 16) are kept
+too, and `dume_map.inc` gets `MAP_PLAYERS` (the starts found, 1-4),
+`MAP_START2_X` ... `MAP_START4_ANG`, and `MAP_DM_STARTS` (counted, not yet
+kept). Without it a build is byte for byte as before (E1M1's program and
+image compared). A co-op E1M1 plays in VICE as single player.
+
+Converted with `DUME_COOP=1`, all 36 maps (zones single player -> co-op):
+every map has the four co-op starts and 4 to 10 deathmatch starts. The
+extra things change the zones (a zone holds at most so many things):
+
+- **One zone in co-op: E1M8, E2M2, E2M8, E3M1, E3M2, E3M6, E3M8** (7).
+  E1M1 is not one any more (1 -> 3 zones, 204 -> 229 things).
+- More zones: E1M7 10 -> 33, E4M4 16 -> 33, E4M5 6 -> 11, E2M1 3 -> 5,
+  E3M7 4 -> 6, E1M9 3 -> 4, E4M1 3 -> 4; fewer: E1M3 5 -> 4, E4M2 14 ->
+  12, E4M3 6 -> 5; the rest the same.
+- **E4M7 and E4M9 do not convert** in co-op: 120 and 72 zones, against
+  48 at most.
+
+So "co-op on the one-zone levels first" (item 6) has 7 levels, not 8, and
+E1M1 is not among them unless the zone's limit on things grows.
 
 ## Open questions
 
