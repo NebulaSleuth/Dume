@@ -4,11 +4,14 @@
 ; dume_menu.s - Dume's menu: where a game starts, and where run/stop's quit
 ; comes back to.
 ;
-; The level is chosen by its episode and map, and the full kit (200 health
-; and armour, the most bullets, shells and rockets, every weapon) is an
-; option; multiplayer is to come (notes/dume-multiplayer.md).  Up and down
-; (cursor keys or a joystick in port 2) choose a line, left and right change
-; it, and fire, return or space plays: the level's REU image is loaded
+; The title picture (src/art/dume-title.png, made 16 colours by
+; tools/dume_title.py) is a VIC-X 4-bit bitmap layer behind the text screen.
+; NEW GAME starts E1M1.  Unless DUME_RELEASE is defined (build.py's
+; DUME_RELEASE=1), debug lines follow it: the level by its episode and map,
+; and the full kit (200 health and armour, the most bullets, shells and
+; rockets, every weapon).  Multiplayer is to come (notes/dume-multiplayer.md).
+; Up and down (cursor keys or a joystick in port 2) choose a line, left and
+; right change it, and fire, return or space plays: the level's REU image is loaded
 ; through the Ultimate's command interface (from the folder on show, else
 ; the home directory, else the folder the build names), then the level's
 ; own program copied from the image (at PRG_X) over this one and started,
@@ -31,15 +34,12 @@ REU_C64  = $DF02
 REU_ADDR = $DF04
 REU_LEN  = $DF07
 REU_CTRL = $DF0A
-VICX_UNLOCK = $D06F
-VICX_CTRL   = $D048
-VICX_IRQ_EN = $D049
-VICX_IRQ_ST = $D04A
-VICX_W0     = $D056                     ; the windows' slot and enable bits
-VICX_W1     = $D059
 GETIN    = $FFE4
 SCREEN   = $0400
 COLOUR   = $D800
+
+.include "vicx.inc"                     ; (kit/hw/v1)
+.include "vicxlib.inc"
 
 ld_src = $FB                            ; uci.inc's zero page
 ld_cnt = $FD
@@ -60,16 +60,21 @@ ld_sig        = 0
 
 ; the menu's lines
 L_PLAY = 0
-L_EP   = 1
+.ifndef DUME_RELEASE
+L_EP   = 1                              ; the debug lines
 L_MAP  = 2
 L_KIT  = 3
 NLINES = 4
-ROW_STATUS = 22
-C_DIM  = 11                             ; dark grey
+.else
+NLINES = 1
+.endif
+ROW_STATUS = 23
+C_DIM  = 12                             ; mid grey
 C_TEXT = 15                             ; light grey
 C_SEL  = 7                              ; yellow
-C_LOGO = 2                              ; red
+C_DEBUG = 8                             ; orange: the debug lines' heading
 C_BAD  = 10                             ; light red
+PIC    = 0                              ; the picture in VRAM (the game clears it)
 
 .segment "LOADADDR"
         .word $0801
@@ -89,21 +94,16 @@ start:  sei
         sta $00
         lda #$37
         sta $01
-        lda #$56                        ; VIC-X off: no layers, sprites, windows or interrupts
-        sta VICX_UNLOCK
-        lda #$58
-        sta VICX_UNLOCK
-        lda #$21
-        sta VICX_UNLOCK
+        VICX_UNLOCK_SEQ                 ; VIC-X off: no layers, sprites, windows or interrupts
         lda #0
         sta VICX_CTRL
         sta VICX_IRQ_EN
-        sta VICX_W0
-        sta VICX_W1
+        sta VICX_W0_SLOT
+        sta VICX_W1_SLOT
         lda #$FF
-        sta VICX_IRQ_ST
+        sta VICX_IRQ_STAT
+        VICX_LOCK_SEQ
         lda #0
-        sta VICX_UNLOCK
         ldx #$18                        ; the SID quiet
 :       sta $D400,x
         dex
@@ -127,6 +127,7 @@ start:  sei
         lda #$80                        ; upper case, and no switching it
         sta $0291
         jsr draw
+        jsr picture
         lda UCI_CMD                     ; no command interface (VICE, MiSTer): the level the REU holds
         cmp #UCI_ID
         beq loop
@@ -185,7 +186,9 @@ down:   ldx sel
 left:   lda #$FF
         bne change
 right:  lda #1
-change: sta dir
+change:
+.ifndef DUME_RELEASE
+        sta dir
         ldx sel
         cpx #L_EP
         bne :+
@@ -206,9 +209,11 @@ change: sta dir
         lda kit_on
         eor #1
         sta kit_on
+.endif
 redraw: jsr lines
         jmp loop
 
+.ifndef DUME_RELEASE
 ; A (1 to Y) one up or down (dir), round.
 step:   sty hi
         clc
@@ -222,6 +227,7 @@ step:   sty hi
         rts
 @one:   lda #1
         rts
+.endif
 
 ; --- playing ----------------------------------------------------------------------
 play:   lda kit_on                      ; the full kit, as if brought from the level before,
@@ -320,7 +326,12 @@ go:     lda #<sig                       ; the signature and the program's first 
         lda #C_BAD
         jsr status
         jmp loop
-@go:    ldx #tramp_end - tramp - 1
+@go:    sei                             ; the picture off: the level's own screen next
+        VICX_UNLOCK_SEQ
+        lda #0
+        sta VICX_CTRL
+        VICX_LOCK_SEQ
+        ldx #tramp_end - tramp - 1
 :       lda tramp,x
         sta TRAMP,x
         dex
@@ -452,7 +463,6 @@ draw:   ldx #0                          ; clear, in the dim colour
         sta COLOUR + $2E8,x
         inx
         bne :-
-        jsr logo
         lda #<texts                     ; the fixed texts: row, column, colour, text
         sta tp
         lda #>texts
@@ -509,6 +519,9 @@ lines:  ldx #NLINES - 1
         ldx t
         dex
         bpl @line
+.ifdef DUME_RELEASE
+        rts
+.else
         ldx line_row + L_EP             ; the values
         lda #27
         jsr at
@@ -537,54 +550,30 @@ lines:  ldx #NLINES - 1
         lda #$FF                        ; (puts keeps the colours)
         sta col
         jmp puts
+.endif
 
-; The name, big: each letter five rows of five cells, from logo_bits.
-logo:   ldx #0                          ; the letter
-@let:   stx t
-        ldy #0                          ; its row
-@row:   sty t + 1
-        tya
-        clc
-        adc #2
-        tax
-        lda t
-        asl                             ; column 8 + 6 * the letter
-        sta tmp
-        asl
-        adc tmp
-        adc #8
-        jsr at
-        lda t
-        asl
-        asl
-        adc t
-        adc t + 1
-        tax
-        lda logo_bits,x
-        asl
-        asl
-        asl
-        ldy #0
-@cell:  asl
-        pha
-        lda #' '
-        bcc :+
-        lda #$A0                        ; a reversed space: a block
-:       sta (ptr),y
-        lda #C_LOGO
-        sta (cp),y
-        pla
-        iny
-        cpy #5
-        bne @cell
-        ldy t + 1
-        iny
-        cpy #5
-        bne @row
-        ldx t
+; The picture: its palette (entries 0-15) and bitmap to VIC-X, layer 0 on
+; behind the text screen (the VIC-II's black background transparent; entry
+; 0 shows it).
+picture:
+        sei
+        VICX_UNLOCK_SEQ
+        VICX_P0_SET VICX_PALETTE, VICX_STEP_1
+        ldx #0
+:       lda pic,x
+        sta VICX_P0_DATA
         inx
-        cpx #4
-        bne @let
+        cpx #64
+        bne :-
+        DMA_DESC 0, VICX_DMA_COPY, VICX_DMA_SRC_C64 | VICX_DMA_DST_VRAM, pic + 64, PIC, 16000, 0, 0, 0, 0, 0, VICX_DMA_NONE
+        lda #0
+        sta VICX_DMA_CMD
+        DMA_WAIT
+        LAYER_SET VICX_LAYER0, VICX_LMODE_BITMAP4 | VICX_LMODE_DOUBLE, 0, PIC, 0, 0, 0, 80, 0
+        lda #VICX_CTRL_L0 | VICX_CTRL_BGTRANS
+        sta VICX_CTRL
+        VICX_LOCK_SEQ
+        cli
         rts
 
 ; ptr to row X, column A on the screen, cp to the same in colour RAM.
@@ -636,21 +625,27 @@ UCI_PATIENCE = 255                      ; a 16 MB image takes seconds, and after
 .rodata
 .include "dume_menu.inc"                ; GO_DIR, GO_DIR_LEN, GO_E1M1, GO_E1M1_LEN (build.py)
 ; the fixed texts: row, column, colour, then the text (a row of $FF ends them)
-texts:  .byte 8, 9, C_DIM, "FOR THE C64 WITH VIC-X", 0
-        .byte 11, 11, 0, "PLAY", 0
-        .byte 13, 11, 0, "EPISODE      <     >", 0
-        .byte 14, 11, 0, "MAP          <     >", 0
-        .byte 15, 11, 0, "FULL KIT     <     >", 0
-        .byte 17, 11, C_DIM, "MULTIPLAYER  TO COME", 0
-        .byte 19, 1, C_DIM, "UP, DOWN: CHOOSE   LEFT, RIGHT: CHANGE", 0
-        .byte 20, 10, C_DIM, "FIRE OR RETURN: PLAY", 0
+texts:  .byte 12, 11, 0, "NEW GAME", 0
+.ifndef DUME_RELEASE
+        .byte 14, 11, C_DEBUG, "DEBUG", 0
+        .byte 15, 11, 0, "EPISODE      <     >", 0
+        .byte 16, 11, 0, "MAP          <     >", 0
+        .byte 17, 11, 0, "FULL KIT     <     >", 0
+        .byte 19, 11, C_DIM, "MULTIPLAYER  TO COME", 0
+        .byte 21, 1, C_DIM, "UP, DOWN: CHOOSE   LEFT, RIGHT: CHANGE", 0
+.else
+        .byte 14, 11, C_DIM, "MULTIPLAYER  TO COME", 0
+        .byte 21, 12, C_DIM, "UP, DOWN: CHOOSE", 0
+.endif
+        .byte 22, 10, C_DIM, "FIRE OR RETURN: PLAY", 0
+        .byte 24, 9, C_DIM, "FOR THE C64 WITH VIC-X", 0
         .byte $FF
-line_row: .byte 11, 13, 14, 15
-logo_bits:                              ; D, U, M, E: five rows of five cells (bits 4-0)
-        .byte %11110, %10001, %10001, %10001, %11110
-        .byte %10001, %10001, %10001, %10001, %01110
-        .byte %10001, %11011, %10101, %10001, %10001
-        .byte %11111, %10000, %11110, %10000, %11111
+.ifndef DUME_RELEASE
+line_row: .byte 12, 15, 16, 17
+.else
+line_row: .byte 12
+.endif
+pic:    .incbin "dume_title.bin"        ; 16 palette entries, then the bitmap (tools/dume_title.py)
 row_lo: .repeat 25, r
         .byte <(SCREEN + 40 * r)
         .endrepeat

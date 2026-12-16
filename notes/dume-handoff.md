@@ -122,9 +122,15 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   runs `dume-hd.prg` and prints the screen's text.
 - **The menu (2026-12-15):** run `dume-menu.prg` (from `src/dume_menu.s`;
   it replaced `dume-go.prg`, which the card still has) from the Ultimate's
-  menu. Up and down (cursor keys or a joystick in port 2) choose a line:
-  play, episode, map, full kit; left and right change it; fire, return or
-  space plays. It loads that level's image through the command interface
+  menu. Its title picture (`src/art/dume-title.png`, an original logo
+  made with Google's Gemini image model, Nano Banana Pro, on 2026-12-15)
+  is cut to 160 x 200 in 16 colours by `tools/dume_title.py` and shown on
+  VIC-X layer 0 as a 4-bit bitmap behind the text screen (VRAM 0, which
+  the game clears; the game loads its own palette). Up and down (cursor
+  keys or a joystick in port 2) choose a line: NEW GAME (E1M1), then the
+  debug lines episode, map and full kit, which a release build
+  (`DUME_RELEASE=1` when building) leaves out; left and right change
+  them; fire, return or space plays. It loads that level's image through the command interface
   (`dume-hd.reu` for E1M1, else `dume-eXmY.reu`, from the folder on show,
   home or `DUME_DIR`) and starts its program, with the full kit (200
   health and armour, the backpack, 250 bullets, 100 shells, 100 rockets,
@@ -145,7 +151,8 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   one stops at start without it (E4M8 does not check).
   Room after it: MAIN has 41 bytes free (normal), 26 (`DUME_BENCH`), 4
   (`DUME_BENCH DUME_PROF`, which leaves run/stop out); the overlay
-  $D80 - $CB2 = 206. The menu is 1905 bytes.
+  $D80 - $CB2 = 206. The menu is 18,180 bytes (17,930 in a release
+  build), most of it the picture; `quit_ask` takes one up to $7600 - $0801.
 - Upload by FTP to `/SD/vicx-demos/` under your own file names. This
   session's are `dume-hd.prg`, `dume-hd.reu` (E1M1) and `dume-e1m2.reu` ...
   `dume-e4m9.reu`. `dume.prg` / `dume.reu` there belong to an older session.

@@ -87,7 +87,8 @@ over. Where the next image is not there, and in VICE, the level starts
 again, as it does after dying. `dume-menu.prg` is the menu: it starts any
 level (the images under the names above, E1M1's as `dume-hd.reu` unless
 `DUME_MENU_E1M1` names another), and run/stop in the game asks whether to
-quit back to it. The Ultimate's command interface must be on. On a MiSTer, `dume.mgl` loads the C64X
+quit back to it. Its episode, map and full-kit lines are for debugging;
+`DUME_RELEASE=1` builds it without them. The Ultimate's command interface must be on. On a MiSTer, `dume.mgl` loads the C64X
 core, `dume.reu` and `dume.prg` from `games/C64X/vicx-demos`.
 
 Press F7 as the program starts to run the benchmark first (the 1 MHz pass
