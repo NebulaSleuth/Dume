@@ -362,7 +362,9 @@ Verified on the board by the user unless marked.
   in YOU DIED (16-20 s, against 18-23 before: the monsters' timers round
   less). Scripted (`DUME_JOYTEST`, which now leaves out the sounds to
   link): the pistol's and launcher's rounds fired and a walk's end the
-  same as before. Not on the board.
+  same as before. The chaingun now fires 7.5 a second at any frame rate:
+  at `dt` = 8 its burst made it 15 (100 bullets in 400 VIC-X frames
+  before, 50 now). Not on the board.
   MAIN free after it: 70 (normal), 44 (`DUME_BENCH`), 5 (`DUME_BENCH
   DUME_PROF`, which also leaves out the level clock).
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a

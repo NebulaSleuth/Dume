@@ -315,9 +315,17 @@ were 29 bytes over before this change). Before and after, the same:
 | 14, fire held 50 frames, the pistol | 20 rounds (50 -> 30) | 20 rounds |
 | 14 with `TEST_KIT`, the launcher (34 frames a rocket) | 12 rockets (100 -> 88) | 12 rockets |
 | 11, a long walk (40 frames up) | ends at (748, 256) | (748, 256) |
+| 14 with `TEST_KIT`, the chaingun (`weapon` poked to 3 at every `keys` by a monitor command) | 100 bullets (100 -> 0) | 50 (100 -> 50) |
+
+The chaingun is the one difference, and the steps are right: 50 frames
+of 8 VIC-X frames are 400, a shot every 8 is 50. Before, at `dt` = 8 (1
+MHz, or under 7.5 frames a second on the board) a shot started every
+drawn frame *and* was a burst of 1 + 8 / 8 = 2: twice the rate, 15 a
+second. (Its damage was the burst's summed, so it also did twice the
+damage.)
 
 **Not verified:** anything on the board; the keyboard (headless VICE
-cannot hold a key); the chaingun's rate; a zone switch during play.
+cannot hold a key); a zone switch during play.
 
 **Found for stage 2 (determinism):**
 - Frame results read in steps: th_st bit 7 (a monster was drawn: it sees
