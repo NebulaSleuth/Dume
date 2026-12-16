@@ -306,10 +306,18 @@ removed in a scratch copy), the heavy view ran 2 or 3 steps a frame, the
 clock 8 or 12 VIC-X frames a frame, and the E1M6 fight's light view one
 step a frame, waiting for it.
 
-**Not verified:** anything on the board; firing (the weapon's rate) and
-the keys, since headless VICE has no input and `DUME_JOYTEST` builds do
-not link (68 bytes over MAIN now, about 29 over before this change);
-a zone switch during play.
+**Scripted input** (`DUME_JOYTEST`, `DUME_SLOW`, E1M1's start; these
+builds now leave out the sounds, as benchmark builds do, to link: they
+were 29 bytes over before this change). Before and after, the same:
+
+| Script | Before | Steps |
+|---|---|---|
+| 14, fire held 50 frames, the pistol | 20 rounds (50 -> 30) | 20 rounds |
+| 14 with `TEST_KIT`, the launcher (34 frames a rocket) | 12 rockets (100 -> 88) | 12 rockets |
+| 11, a long walk (40 frames up) | ends at (748, 256) | (748, 256) |
+
+**Not verified:** anything on the board; the keyboard (headless VICE
+cannot hold a key); the chaingun's rate; a zone switch during play.
 
 **Found for stage 2 (determinism):**
 - Frame results read in steps: th_st bit 7 (a monster was drawn: it sees

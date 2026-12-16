@@ -360,7 +360,9 @@ Verified on the board by the user unless marked.
   costs under 1% of a frame in ordinary play, 22% of one with all of
   E1M6's first zone awake (64 MHz, VICE). VICE: the E1M6 fight still ends
   in YOU DIED (16-20 s, against 18-23 before: the monsters' timers round
-  less). Not on the board; no firing seen (`DUME_JOYTEST` does not link).
+  less). Scripted (`DUME_JOYTEST`, which now leaves out the sounds to
+  link): the pistol's and launcher's rounds fired and a walk's end the
+  same as before. Not on the board.
   MAIN free after it: 70 (normal), 44 (`DUME_BENCH`), 5 (`DUME_BENCH
   DUME_PROF`, which also leaves out the level clock).
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a

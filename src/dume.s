@@ -360,7 +360,7 @@ nmi:    rti
 ; frame IRQ; a new sound takes the voice with the least left to play.
 ; (Samples through the volume register were tried: static on the C64U's SID.
 ; A profiling or benchmark build has no room, and no use for sounds.)
-.if .defined(DUME_PROF) .or .defined(DUME_BENCH)
+.if .defined(DUME_PROF) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST)
 snd_tick: rts
 snd_play: rts
 SND_PISTOL = 0
@@ -606,7 +606,7 @@ prof_n: .byte 0
 .segment "ONCE"
 once:
         jsr zone_once                   ; (first: the overlay is where the game's tables go)
-.if .not (.defined(DUME_PROF) .or .defined(DUME_BENCH))
+.if .not (.defined(DUME_PROF) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
         ldx #14                         ; the sounds: the voices quiet, pulses square, full volume
 :       lda #0
         sta $D404,x

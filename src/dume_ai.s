@@ -714,7 +714,7 @@ mon_tick:
 ; Monster thi strikes: by its kind.
 ; the monsters' sounds (trooper, sergeant, spider, imp, cacodemon, baron, cyberdemon, demon, spectre,
 ; lost soul) and the weapons'
-.if .defined(DUME_PROF) .or .defined(DUME_BENCH)
+.if .defined(DUME_PROF) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST)
 ssnd = mon_speed                        ; (no sounds there: what these read does not matter)
 dsnd = mon_speed
 asnd = mon_speed
