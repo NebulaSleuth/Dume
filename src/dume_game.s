@@ -176,13 +176,9 @@ wpn_len: .byte 5, 7, 8, 9, 7
 wkey:    .byte K_1, K_2, K_3, 0, 0      ; the weapons' keys: in kedge, in ktedge
 wkey2:   .byte 0, 0, 0, $08, $01
 
-; --- once a step, after the move ------------------------------------------------------
-game_tick:
+; --- once a step for each player, after its move (pl_steps) ---------------------------
+pl_tick:
         jsr trig                        ; (cosv, sinv: the step's view, for use, aim and rockets)
-        clc
-        lda gclk
-        adc #STEP_DT
-        sta gclk
         lda flasht                      ; the border back to black
         beq :+
         sec
@@ -195,26 +191,6 @@ game_tick:
 :       jsr pickups
         jsr floor_tick
         jsr weapon_tick
-        jsr things_tick
-.ifndef DUME_PROF                       ; (a profiling build is short of room: no level clock)
-        ; the clock
-        clc
-        lda gt_fr
-        adc #STEP_DT
-        sta gt_fr
-        cmp #60
-        bcc :+
-        sbc #60
-        sta gt_fr
-        inc gt_sec
-        lda gt_sec
-        cmp #60
-        bcc :+
-        lda #0
-        sta gt_sec
-        inc gt_min
-:
-.endif
         ; lines walked over: the step from (opx, opy) to here
         sec
         lda px
@@ -259,7 +235,34 @@ game_tick:
 :       stx sgdy + 1
         lda #0
         jsr lines_hit
-@mv:
+@mv:    rts
+
+; --- once a step, after the players' (pl_steps) ---------------------------------------
+world_tick:
+        clc
+        lda gclk
+        adc #STEP_DT
+        sta gclk
+        jsr things_tick
+.ifndef DUME_PROF                       ; (a profiling build is short of room: no level clock)
+        ; the clock
+        clc
+        lda gt_fr
+        adc #STEP_DT
+        sta gt_fr
+        cmp #60
+        bcc :+
+        sbc #60
+        sta gt_fr
+        inc gt_sec
+        lda gt_sec
+        cmp #60
+        bcc :+
+        lda #0
+        sta gt_sec
+        inc gt_min
+:
+.endif
 .ifndef DUME_PROF
         lda bossn                       ; the last boss is dead: once, boss_go
         bne :+
@@ -536,7 +539,15 @@ activate:
 ; The message "YOU HAVE THE" (A = 0) or "YOU NEED THE" (A = kp_need - kp_have)
 ; and name X: in the overlay with its texts (dume_level.s), as it is wanted
 ; only at a pick-up or a locked door.
-keymsg: pha
+keymsg:
+.if NPL > 1
+        ldy cur                         ; (the local player's only)
+        cpy me
+        beq :+
+        rts
+:
+.endif
+        pha
         txa
         pha
         jsr ovl_fetch

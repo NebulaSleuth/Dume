@@ -127,6 +127,35 @@ game_init:
         lda #<msg_hint                  ; what nobody guesses
         ldy #>msg_hint
         jsr message
+.if NPL > 1
+        ldx #NPL * RECL - 1             ; the players: the local one alone, in slot 0
+        lda #0
+:       sta pl_rec,x
+        dex
+        bpl :-
+        ldx #NPL - 1
+:       sta pl_on,x
+        sta pl_inp,x
+        sta pl_th,x
+        dex
+        bpl :-
+        sta me
+        sta cur
+        sta tgt
+        lda #1
+        sta pl_on
+        sta npl_on
+.ifdef DUME_P2TEST                      ; (a test: a second player, its input from a script)
+        sta pl_on + 1
+        inc npl_on
+        ldx #0
+        jsr pl_out
+        ldx #1
+        jsr respawn_ovl
+        ldx #0
+        jsr pl_in
+.endif
+.endif
         jmp hud
 
 .if .defined(DUME_PROF) .or .defined(TEST_TEXTLESS)                        ; (a profiling build is short of room: no texts)
@@ -589,7 +618,7 @@ boom_ovl:
         lda mdist
         bmi @out
         eor #$7F
-        jmp player_hurt
+        jmp hurt
 @out:   rts
 
 ; The last boss is dead: the level ends (E2M8, E3M8), or the boss lines (the
@@ -618,3 +647,196 @@ boss_ovl:
 .endif
 activate_ovl:
         ACTIVATE
+
+; --- the players ---------------------------------------------------------------------------
+.if NPL > 1
+; Player X back at its start, as at a co-op respawn: the pistol, 100
+; health, nothing else.
+respawn_ovl:
+        txa
+        pha
+        jsr pl_in
+        pla
+        tax
+        lda rs_xl,x
+        sta px
+        lda rs_xh,x
+        sta px + 1
+        lda rs_yl,x
+        sta py
+        lda rs_yh,x
+        sta py + 1
+        lda rs_ah,x
+        sta ang + 1
+        lda #0
+        sta ang
+        sta pxf
+        sta pyf
+        sta armour
+        sta shells
+        sta pkeys
+        sta rockets
+        sta wtime
+        sta wlate
+        sta flasht
+        sta suit
+        sta dmgt
+        lda #100
+        sta health
+        lda #50
+        sta bullets
+        lda #3                          ; fist and pistol
+        sta wowned
+        lda #1
+        sta weapon
+        jsr cell_here
+        lda cellv
+        cmp #$FF
+        bne :+
+        lda #0
+:       sta vsec
+        ldx cur
+        jmp pl_out
+.ifdef MAP_START2_X                     ; (a co-op build's starts; else all at the first)
+S2X = MAP_START2_X
+S2Y = MAP_START2_Y
+S2A = MAP_START2_ANG
+S3X = MAP_START3_X
+S3Y = MAP_START3_Y
+S3A = MAP_START3_ANG
+S4X = MAP_START4_X
+S4Y = MAP_START4_Y
+S4A = MAP_START4_ANG
+.else
+S2X = START_X
+S2Y = START_Y
+S2A = START_ANG
+S3X = START_X
+S3Y = START_Y
+S3A = START_ANG
+S4X = START_X
+S4Y = START_Y
+S4A = START_ANG
+.endif
+rs_xl:  .byte <START_X, <S2X, <S3X, <S4X
+rs_xh:  .byte >START_X, >S2X, >S3X, >S4X
+rs_yl:  .byte <START_Y, <S2Y, <S3Y, <S4Y
+rs_yh:  .byte >START_Y, >S2Y, >S3Y, >S4Y
+rs_ah:  .byte >START_ANG, >S2A, >S3A, >S4A
+.endif
+
+; --- pick-ups (resident stub: pick) ------------------------------------------------------------
+; what kinds 1-19 give: the count (pstat's: 0 health, 1 armour, 2 bullets,
+; 3 shells, 7 rockets), how much, and the most it can bring it to (twice
+; that for ammunition with the backpack, 250 at most)
+pk_stat: .byte 0, 1, 0, 0, 2, 2, 3, 3, 3, 1, 1, 0, 0, 0, 0, 2, 7, 7, 7
+pk_add:  .byte 1, 1, 10, 25, 10, 50, 4, 20, 8, 100, 200, 0, 100, 0, 0, 20, 2, 1, 5
+pk_max:  .byte 200, 200, 100, 100, 200, 200, 50, 50, 50, 100, 200, 0, 200, 0, 0, 200, 50, 50, 50
+
+; The viewer is on pickup Y.
+pick_ovl:
+        ldx th_kind,y
+        cpx #TK_BLUEKEY
+        beq @key
+        cpx #TK_YELKEY
+        bcc @nokey
+        cpx #TK_REDKEY + 1
+        bcs @nokey
+@key:   txa                             ; a key: blue 12, yellow 14, red 15 -> 0, 1, 2
+        sec
+        sbc #13
+        bcs @k
+        lda #0
+@k:     tax
+        lda kbits,x
+        ora pkeys
+        sta pkeys
+        jmp @msg
+@nokey: cpx #TK_SUIT
+        bne :+
+        lda #SUIT_T                     ; the radiation suit: a minute
+        sta suit
+        ldx #7
+        bne @msg
+:       cpx #TK_BACKPACK
+        bne @wpn
+        lda wowned                      ; the backpack: twice the ammunition, and some of each
+        ora #$80
+        sta wowned
+        ldx #TK_CLIP
+        jsr pgive0
+        ldx #TK_SHELLS
+        jsr pgive0
+        ldx #TK_ROCKET
+        jsr pgive0
+        ldx #6
+        bne @msg
+@wpn:   ldy #2                          ; a weapon (shotgun, chaingun, launcher: 2-4) new to the viewer:
+:       txa                             ; in hand, and taken even with its ammunition full
+        cmp wkind,y
+        beq @new
+        dey
+        bpl :-
+        bmi @have
+@new:   iny
+        iny
+        lda bits,y
+        and wowned
+        bne @have
+        lda bits,y
+        ora wowned
+        sta wowned
+        sty weapon
+        jsr pgive0
+        ldx weapon
+        inx
+@msg:   lda #0                          ; "YOU HAVE THE ..." (keymsg's names)
+        jsr keymsg
+        jmp @take
+@have:  lda #1
+        jsr pgive
+        bcc @out
+@take:  lda #SND_ITEM
+        jsr snd_play
+        ldy thi
+        jsr th_unlink
+        ldy thi
+        lda #TK_NONE
+        sta th_kind,y
+        lda #4                          ; a blink of the border
+        sta flasht
+        lda #7
+        sta $D020
+@out:   rts
+wkind:  .byte TK_SHOTGUN, TK_CHAINGUN, TK_LAUNCHER
+
+; What pickup kind X gives, to its most; at pgive with A = 1 left when that
+; count is full already.  Carry set: taken.
+pgive0: lda #0
+pgive:  sta t2
+        lda pk_max - 1,x
+        ldy pk_stat - 1,x
+        cpy #2                          ; ammunition: twice as much with the backpack
+        bcc :+
+        bit wowned
+        bpl :+
+        asl
+        bcc :+
+        lda #250
+:       sta t3
+        lda pstat,y
+        cmp t3
+        bcc @add
+        lda t2                          ; full: taken if it has to be
+        eor #1
+        lsr
+        rts
+@add:   adc pk_add - 1,x
+        bcs @max
+        cmp t3
+        bcc :+
+@max:   lda t3
+:       sta pstat,y
+        sec
+        rts
+

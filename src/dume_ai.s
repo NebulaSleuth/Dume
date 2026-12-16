@@ -4,15 +4,15 @@
 ; dume_ai.s - Dume's things that do something (included by dume.s): what
 ; the viewer picks up, the weapons, the monsters and their fireballs.
 ;
-; A monster sleeps until it is drawn (the viewer can see it, so it can see
-; the viewer) or a shot is fired nearby.  Awake it walks at the viewer, the
-; collision grid deciding where it can go, and attacks when its timer runs
-; out: troopers and sergeants shoot if they are in view, imps throw a
-; fireball or claw, demons bite.  The weapon hits the nearest monster drawn
-; under the middle of the view in the last frame (the renderer notes it),
-; so walls stop shots exactly where they stop sight.
+; A monster sleeps until it sees a player (mon_sees: in the player's view
+; and nothing between) or a shot is fired nearby.  Awake it walks at the
+; nearest player alive (mon_delta), the collision grid deciding where it
+; can go, and attacks when its timer runs out: troopers and sergeants shoot
+; if they see, imps throw a fireball or claw, demons bite.  A shot hits the
+; nearest monster on the view's line that the shooter sees (aim).  All of
+; it is worked out in the game's steps, never from a drawn frame.
 
-; monster states (th_st; bit 7: drawn this frame)
+; monster states (th_st)
 MO_SLEEP = 0
 MO_CHASE = 1
 MO_ATTACK = 2
@@ -20,13 +20,6 @@ MO_PAIN  = 3
 MO_DYING = 4                    ; 4-8: the death frames
 
 ; --- pickups -----------------------------------------------------------------------
-; what kinds 1-19 give: the count (pstat's: 0 health, 1 armour, 2 bullets,
-; 3 shells, 7 rockets), how much, and the most it can bring it to (twice
-; that for ammunition with the backpack, 250 at most)
-pk_stat: .byte 0, 1, 0, 0, 2, 2, 3, 3, 3, 1, 1, 0, 0, 0, 0, 2, 7, 7, 7
-pk_add:  .byte 1, 1, 10, 25, 10, 50, 4, 20, 8, 100, 200, 0, 100, 0, 0, 20, 2, 1, 5
-pk_max:  .byte 200, 200, 100, 100, 200, 200, 50, 50, 50, 100, 200, 0, 200, 0, 0, 200, 50, 50, 50
-
 pickups:
         ldy #MAP_MAXTH - 1
 @l:     lda th_kind,y
@@ -72,111 +65,11 @@ near24: beq @pos
 @no:    clc
         rts
 
-; The viewer is on pickup Y.
-pick:   ldx th_kind,y
-        cpx #TK_BLUEKEY
-        beq @key
-        cpx #TK_YELKEY
-        bcc @nokey
-        cpx #TK_REDKEY + 1
-        bcs @nokey
-@key:   txa                             ; a key: blue 12, yellow 14, red 15 -> 0, 1, 2
-        sec
-        sbc #13
-        bcs @k
-        lda #0
-@k:     tax
-        lda kbits,x
-        ora pkeys
-        sta pkeys
-        jmp @msg
-@nokey: cpx #TK_SUIT
-        bne :+
-        lda #SUIT_T                     ; the radiation suit: a minute
-        sta suit
-        ldx #7
-        bne @msg
-:       cpx #TK_BACKPACK
-        bne @wpn
-        lda wowned                      ; the backpack: twice the ammunition, and some of each
-        ora #$80
-        sta wowned
-        ldx #TK_CLIP
-        jsr pgive0
-        ldx #TK_SHELLS
-        jsr pgive0
-        ldx #TK_ROCKET
-        jsr pgive0
-        ldx #6
-        bne @msg
-@wpn:   ldy #2                          ; a weapon (shotgun, chaingun, launcher: 2-4) new to the viewer:
-:       txa                             ; in hand, and taken even with its ammunition full
-        cmp wkind,y
-        beq @new
-        dey
-        bpl :-
-        bmi @have
-@new:   iny
-        iny
-        lda bits,y
-        and wowned
-        bne @have
-        lda bits,y
-        ora wowned
-        sta wowned
-        sty weapon
-        jsr pgive0
-        ldx weapon
-        inx
-@msg:   lda #0                          ; "YOU HAVE THE ..." (keymsg's names)
-        jsr keymsg
-        jmp @take
-@have:  lda #1
-        jsr pgive
-        bcc @out
-@take:  lda #SND_ITEM
-        jsr snd_play
+; What touching thing thi gives (pick_ovl, in the overlay: wanted at a
+; pick-up only).
+pick:   jsr ovl_fetch
         ldy thi
-        jsr th_unlink
-        ldy thi
-        lda #TK_NONE
-        sta th_kind,y
-        lda #4                          ; a blink of the border
-        sta flasht
-        lda #7
-        sta $D020
-@out:   rts
-wkind:  .byte TK_SHOTGUN, TK_CHAINGUN, TK_LAUNCHER
-
-; What pickup kind X gives, to its most; at pgive with A = 1 left when that
-; count is full already.  Carry set: taken.
-pgive0: lda #0
-pgive:  sta t2
-        lda pk_max - 1,x
-        ldy pk_stat - 1,x
-        cpy #2                          ; ammunition: twice as much with the backpack
-        bcc :+
-        bit wowned
-        bpl :+
-        asl
-        bcc :+
-        lda #250
-:       sta t3
-        lda pstat,y
-        cmp t3
-        bcc @add
-        lda t2                          ; full: taken if it has to be
-        eor #1
-        lsr
-        rts
-@add:   adc pk_add - 1,x
-        bcs @max
-        cmp t3
-        bcc :+
-@max:   lda t3
-:       sta pstat,y
-        sec
-        rts
+        jmp ovl_pick
 
 ; --- the weapon in hand ----------------------------------------------------------------
 ; a firing sequence: wtime runs down from the first entry; each entry is the
@@ -472,9 +365,14 @@ player_hurt:
         bcs :+
 @dead:  lda #SND_PLDETH
         jsr snd_play
+.if NPL > 1
+        lda npl_on                      ; co-op: back at its start at the step's end (pl_after)
+        cmp #2
+        bcs @zero
+.endif
         lda #2
         sta gstate
-        lda #0
+@zero:  lda #0
 :       sta health
         lda #SND_PLPAIN
         jsr snd_play
@@ -483,6 +381,31 @@ player_hurt:
         lda #2
         sta $D020
         rts
+
+; Player tgt (mon_delta's) takes A: through its record when it is not the
+; one in the working set.
+.if NPL > 1
+hurt:   ldx tgt
+        cpx cur
+        bne :+
+        jmp player_hurt
+:       sta hurt_n
+        lda cur
+        pha
+        tax
+        jsr pl_out
+        ldx tgt
+        jsr pl_in
+        lda hurt_n
+        jsr player_hurt
+        ldx cur
+        jsr pl_out
+        pla
+        tax
+        jmp pl_in
+.else
+hurt = player_hurt
+.endif
 
 ; --- the floor --------------------------------------------------------------------------------
 ; Once a frame.  Every 55 frames (32 of Freedoom's tics) a damaging floor
@@ -768,7 +691,7 @@ mon_strike:
 .endif
 @cl:    clc
         adc #3
-        jmp player_hurt
+        jmp hurt
 @far:   cpx #TK_DEMON                   ; imp, cacodemon or baron: a fireball; the cyberdemon a rocket
         bcs @out
         jsr mon_sees                    ; a fireball: only at what it sees
@@ -788,7 +711,7 @@ mon_strike:
         jsr rnd
         and #15
         adc #10
-        jmp player_hurt
+        jmp hurt
 :
 .endif
         jsr rnd                         ; half of them: 3-10, a sergeant's 6-13
@@ -800,24 +723,84 @@ mon_strike:
         adc #3
 :       clc
         adc #3
-        jmp player_hurt
+        jmp hurt
 @out:   rts
 
-; mdx, mdy = viewer - thing thi; mdist about the distance.
+; mdx, mdy = the player in the working set - thing thi (md_self), or the
+; nearest player alive - thing thi (mon_delta: its slot tgt); mdist about
+; the distance, tang the player's view.
+.if NPL > 1
 mon_delta:
+        lda #$FF
+        sta mbest
+        sta mbest + 1
+        ldx #NPL - 1
+@p:     lda pl_on,x
+        beq @n
+        stx md_p
+        ldy pl_ofs,x
+        lda pl_rec + F_HEALTH,y
+        beq @n
+        ldx #0                          ; its x and y
+:       lda pl_rec,y
+        sta tpx,x
+        iny
+        inx
+        cpx #4
+        bne :-
+        jsr md_one
+        lda mdist
+        cmp mbest
+        lda mdist + 1
+        sbc mbest + 1
+        bcs @n2
+        MOV16 mdist, mbest
+        lda md_p
+        sta tgt
+        ldx #9
+:       lda mdx,x
+        sta msave,x
+        dex
+        bpl :-
+@n2:    ldx md_p
+@n:     dex
+        bpl @p
+        ldx #9
+:       lda msave,x
+        sta mdx,x
+        dex
+        bpl :-
+        ldx tgt
+        ldy pl_ofs,x
+        lda pl_rec + 4,y
+        sta tang
+        lda pl_rec + 5,y
+        sta tang + 1
+        rts
+.else
+mon_delta:
+.endif
+md_self:
+        ldx #3
+:       lda px,x
+        sta tpx,x
+        dex
+        bpl :-
+        MOV16 ang, tang
+md_one:
         ldy thi
         sec
-        lda px
+        lda tpx
         sbc th_x,y
         sta mdx
-        lda px + 1
+        lda tpx + 1
         sbc th_x + MAP_MAXTH,y
         sta mdx + 1
         sec
-        lda py
+        lda tpy
         sbc th_y,y
         sta mdy
-        lda py + 1
+        lda tpy + 1
         sbc th_y + MAP_MAXTH,y
         sta mdy + 1
         ldx #0
@@ -1301,7 +1284,7 @@ ball_tick:
         adc #20
         jsr mon_hurt
         jmp @burst
-@pl:    jsr mon_delta                   ; the viewer: hit
+@pl:    jsr mon_delta                   ; the nearest player: hit
         lda mdist + 1
         bne @next
         lda mdist
@@ -1327,7 +1310,7 @@ ball_tick:
 @bd:
 .endif
         adc #3
-        jsr player_hurt
+        jsr hurt
         jmp @gone
 @next:  dec bstep
         beq :+
@@ -1464,8 +1447,8 @@ sec_open:
         rts
 
 ; --- sight and aim, the step's own (not the drawn frame's) ---------------------------------
-; pang = |the angle from the viewer to thing thi - the view's| (mdx, mdy
-; from mon_delta: viewer - thing).
+; pang = |the angle from the player to thing thi - the player's view|
+; (mdx, mdy and tang from mon_delta or md_self: player - thing).
 view_ang:
         ldx #2
 :       sec
@@ -1481,10 +1464,10 @@ view_ang:
         jsr point_angle
         sec
         lda pang
-        sbc ang
+        sbc tang
         sta pang
         lda pang + 1
-        sbc ang + 1
+        sbc tang + 1
         bpl :+
         tax
         sec
@@ -1600,7 +1583,7 @@ aim:    lda #$FF
         cmp #MO_DYING
         bcs @n
         sty thi
-        jsr mon_delta
+        jsr md_self
         lda mdist                       ; nearer than the one found
         cmp aim_d
         lda mdist + 1

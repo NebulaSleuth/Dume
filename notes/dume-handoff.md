@@ -416,6 +416,16 @@ Verified on the board by the user unless marked.
   use (E1M1, scripts 2 and 7), E1M8's boss lines (`TEST_BOSS`) and a zone
   switch (E1M2, `TEST_Z=1`) work. Not on the board: the menu's copy of a
   longer program, and a program loaded to $7A00.
+- **Several players** (2026-12-16, stage 3 of `notes/dume-multiplayer.md`
+  with details): up to 4 player records (`pl_rec`), each moved by its
+  own input byte in a step (`pl_steps`, `pl_tick`, `world_tick`);
+  monsters go for the nearest player alive (`mon_delta`, `hurt`); in
+  co-op a dead player comes back at its start; other players are drawn
+  as things (`TK_PLAYER`, Freedoom's `PLAY` frames in a `DUME_COOP=1`
+  build). `DUME_P2TEST` plays a scripted second player (VICE: drawn,
+  targeted, hurt, back at its start). `pick` (what an item gives) is in
+  the overlay now. MAIN free: 111 (normal), 85 (`DUME_BENCH`), 414
+  (`DUME_BENCH DUME_PROF`, one player); overlay 273. Not on the board.
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay

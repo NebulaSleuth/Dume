@@ -201,7 +201,8 @@ screen and ends the match.
    2026-12-15: "Stage 2" below.)
 3. **Several player records and monster targets**, still single player
    with the other slots empty; the player sprite drawn for a second
-   player driven by a recorded stream.
+   player driven by a recorded stream. (Done 2026-12-16: "Stage 3"
+   below.)
 4. **The converter** keeps starts 2-4 (and 11 for later) and the
    multiplayer-only things for co-op builds. (Done 2026-12-15: "Stage
    4" below.)
@@ -422,6 +423,71 @@ would take up to half a second to notice the player.
 
 **Not verified:** on the board; the replay at 64 MHz (the normal loop's
 `steps_due`); other levels than E1M6.
+
+## Stage 3, several players: done (2026-12-16)
+
+**Room first.** The overlay grew from $D80 to $1180 (its load copy may
+reach into the records' room, empty until `zone_once` has copied it to
+XRAM), and `activate` (303 bytes) and `pick` with its tables (what an
+item gives, about 270) moved there. E1M1, MAIN free: 111 (normal), 85
+(`DUME_BENCH`), 414 (`DUME_BENCH DUME_PROF`); overlay 273 left; BSS ends
+at $CEB5.
+
+**What it does** (`NPL` = 4 players; 1 in a profiling build, which
+keeps the old one-player code):
+- **Records.** `PL_FIELDS` (22 bytes: x, y, angle, fractions, sector,
+  health ... rockets, the weapon's timers, the border's, the suit's and
+  the floor's) for each slot in `pl_rec`. Between steps the local
+  player (`me`, slot 0) is in the working set (`px` ...), so the drawing
+  and the HUD are as before. `pl_in`/`pl_out` copy a record in and out.
+- **A step** (`pl_steps`): each player on (`pl_on`) in slot order, in
+  the working set in turn (`cur`): `move` by its byte (`pl_inp`; the
+  local one's is `inp`), then `pl_tick` (its view's sine and cosine,
+  pick-ups, floor, weapon, lines walked over and used). Then
+  `world_tick` (monsters and fireballs, the clock, the boss lines,
+  movers, the message), then `pl_after`: the dead come back, the other
+  players' things follow them. `game_tick` is split into `pl_tick` and
+  `world_tick`.
+- **Targets.** `mon_delta` is the nearest player alive (its slot `tgt`,
+  its view `tang` for `mon_sees`); `md_self` is the player in the working
+  set (the shooter's `aim`). Damage from monsters, fireballs and rocket
+  bursts goes through `hurt`, which swaps the target's record in.
+- **Death.** With one player, as before (YOU DIED). With more, a dead
+  player comes back at its own start (`respawn_ovl`: `MAP_STARTn` in a
+  co-op build) with the pistol, 50 bullets and 100 health, and the level
+  goes on.
+- **Drawing.** Another player is a thing of kind `TK_PLAYER` (31, just
+  under the monsters, so no monster code touches it) in a spare slot
+  (`pl_th`), drawn as a monster is, with Freedoom's `PLAY` frames (a
+  co-op build's converter adds them, `FR_PLAY`).
+- Messages are the local player's only (`keymsg`).
+- **A test**: `DUME_P2TEST` turns slot 1 on at its start, its input from
+  a script (`p2tab`: walk, turn, fire, in a loop).
+
+**Checked in VICE** (co-op E1M1, `DUME_P2TEST`): the second player
+drawn (Freedoom's player, from behind, walking off to the left), walking
+from (-416, 304) to (520, -45), the monsters' target (`tgt` 1) and
+hurt (100 -> 94), firing (bullets 50 -> 34); its health poked to 0: back
+at (-416, 304) with 100 health, 50 bullets, the pistol, the level going
+on. Single player: E1M6's fight still ends in YOU DIED (19 s).
+
+**Determinism with two players** (`DUME_REPLAY` + `DUME_P2TEST`, co-op
+E1M6): the same 88 checksums (1320 steps) with 1 step a frame, narrow
+and high, and with 3, full and low. One player: 22 the same (A, B).
+Found by it: the empty slots' records were left as memory had them
+(now cleared in `game_init`); and the log must end at 88 checksums,
+because the play's timing block (`rbase`) is at `RESULTS + 176`.
+
+**Not done yet (for the network and later):**
+- `me` is always slot 0; the network sets it from START.
+- Zones: only the local player switches zones; another player in a zone
+  not loaded is not drawn, and the monsters there wait ("Zones").
+- A door closing on a player turns back only for the local player
+  (`mv_step` looks at `vsec`); the border's colours (hurt, suit) show any
+  player's.
+- Players cannot hurt each other (co-op as Freedoom has it); no
+  deathmatch starts kept yet.
+- A player's corpse is not left; it comes back at once.
 
 ## Stage 4, the converter: done (2026-12-15)
 

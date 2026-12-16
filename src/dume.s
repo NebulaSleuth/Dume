@@ -280,9 +280,20 @@ nstep   = $E5                   ; the game's steps: still to run before this fra
 vfdraw  = $E6                   ; the VIC-X frame the last frame's steps were worked out at,
 fdt     = $E7                   ; VIC-X frames since the last frame (8 at most: detail_tick),
 inp     = $E8                   ; the step's input byte (INP_*)
+tpx     = $E9                   ; mon_delta's player: x, y, angle (md_one)
+tpy     = $EB
+tang    = $ED
 
 .if .defined(DUME_JOYTEST) .or .defined(TEST_KIT)
 TEST_TEXTLESS = 1               ; (test builds: the overlay's texts left out, for room)
+.endif
+
+; the players (stage 3 of notes/dume-multiplayer.md): records for NPL of
+; them, the local one in the working set (px ... dmgt) between steps
+.ifdef DUME_PROF
+NPL       = 1                   ; (a profiling build is short of room: one)
+.else
+NPL       = 4
 .endif
 
 ; the game's steps
@@ -5646,10 +5657,7 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
 .else
 @step:  jsr inp_read                    ; (a replay test: each step's own byte from the script)
 .endif
-        MOV16 px, opx
-        MOV16 py, opy
-        jsr move
-        jsr game_tick
+        jsr pl_steps
 .ifdef DUME_REPLAY
         jsr rp_sum
 .endif
@@ -5814,9 +5822,184 @@ inp_read:
 inp_key: .byte K_CBM, K_LEFT, K_RIGHT
 inp_bit: .byte INP_SIDE, INP_SIDE | INP_LEFT, INP_SIDE | INP_RIGHT
 
+; --- the players ---------------------------------------------------------------------
+; A step: every player that is on (pl_on) moves by its input byte (pl_inp;
+; the local player's, slot me, is inp) and does its own part (pl_tick), in
+; slot order, each in the working set in turn; then the world's part
+; (world_tick) with the local player in the working set; then (pl_after)
+; the dead come back at their starts (co-op) and the others' things follow
+; them.  Monsters go for the nearest player alive (mon_delta, tgt), and
+; hurt it through its record (hurt).
+.if NPL > 1
+pl_steps:
+.ifdef DUME_P2TEST
+        jsr p2_feed
+.endif
+        lda inp
+        ldx me
+        sta pl_inp,x
+        jsr pl_out
+        ldx #0
+@p:     stx pl_i
+        lda pl_on,x
+        beq @n
+        jsr pl_in
+        ldx pl_i
+        lda pl_inp,x
+        sta pinp
+        MOV16 px, opx
+        MOV16 py, opy
+        jsr move
+        jsr pl_tick
+        ldx pl_i
+        jsr pl_out
+@n:     ldx pl_i
+        inx
+        cpx #NPL
+        bne @p
+        ldx me
+        jsr pl_in
+        jsr world_tick
+; The dead come back (co-op: none while the level ends), the others' things
+; follow them.
+pl_after:
+        ldx me
+        jsr pl_out
+        ldx #NPL - 1
+@p:     stx pl_i
+        lda pl_on,x
+        beq @n
+        ldy pl_ofs,x
+        lda pl_rec + F_HEALTH,y
+        bne @alive
+        lda gstate
+        bne @alive
+        jsr ovl_fetch                   ; (in the overlay: respawn_ovl)
+        ldx pl_i
+        jsr ovl_respawn
+@alive: ldx pl_i
+        cpx me
+        beq @n
+        jsr pl_thing
+@n:     ldx pl_i
+        dex
+        bpl @p
+        ldx me
+; Player X's record into the working set (pl_in, cur = X), or the working
+; set into it (pl_out).
+pl_in:  stx cur
+        clc
+        .byte $24                       ; (bit zp: skips the sec)
+pl_out: sec
+        ror pl_dir
+        lda pl_ofs,x
+        tax
+        lda #0
+        sta t5
+@l:     ldy t5
+        lda pl_alo,y
+        sta t6
+        lda pl_ahi,y
+        sta t7
+        ldy #0
+        bit pl_dir
+        bmi @o
+        lda pl_rec,x
+        sta (t6),y
+        jmp @nx
+@o:     lda (t6),y
+        sta pl_rec,x
+@nx:    inx
+        inc t5
+        lda t5
+        cmp #RECL
+        bne @l
+        rts
+.define PL_FIELDS px, px + 1, py, py + 1, ang, ang + 1, pxf, pyf, vsec, health, armour, bullets, shells, pkeys, wowned, weapon, rockets, wtime, wlate, flasht, suit, dmgt
+pl_alo: .lobytes PL_FIELDS
+pl_ahi: .hibytes PL_FIELDS
+RECL     = 22                   ; a record's bytes
+F_HEALTH = 9                    ; (health's place in it)
+pl_ofs: .byte 0, RECL, 2 * RECL, 3 * RECL
+
+; Player X's thing (another player, drawn as a thing): where it is now.
+pl_thing:
+        ldy pl_th,x
+        lda th_kind,y
+        cmp #TK_PLAYER
+        beq @has
+        stx pl_i
+        jsr spare_find                  ; (none yet, or a zone switch dropped it)
+        bcs @out
+        txa
+        tay
+        ldx pl_i
+        sta pl_th,x
+        lda #TK_PLAYER
+        sta th_kind,y
+@has:   lda pl_ofs,x
+        tax
+        lda pl_rec,x
+        sta th_x,y
+        lda pl_rec + 1,x
+        sta th_x + MAP_MAXTH,y
+        lda pl_rec + 2,x
+        sta th_y,y
+        lda pl_rec + 3,x
+        sta th_y + MAP_MAXTH,y
+        lda pl_rec + 5,x
+        sta th_ang,y
+        lda gclk                        ; walking: four frames
+        lsr
+        lsr
+        lsr
+        and #3
+        asl
+        asl
+        asl
+        sta th_frame,y
+        sty thi
+        jmp th_locate
+@out:   rts
+.else
+pl_steps:                               ; (one player)
+        lda inp
+        sta pinp
+        MOV16 px, opx
+        MOV16 py, opy
+        jsr move
+        jsr pl_tick
+        jmp world_tick
+.endif
+
+.ifdef DUME_P2TEST
+; A test: the second player's input byte, a step at a time, from p2tab
+; (steps, byte; again from the start at the end).
+p2_feed:
+        lda p2c
+        bne @on
+        ldx p2i
+        lda p2tab,x
+        bne :+
+        tax
+        lda p2tab
+:       sta p2c
+        lda p2tab + 1,x
+        sta pl_inp + 1
+        inx
+        inx
+        stx p2i
+@on:    dec p2c
+        rts
+p2tab:  .byte 8, 0, 30, INP_UP, 6, INP_LEFT, 30, INP_UP | INP_FIRE, 12, INP_RIGHT, 30, INP_UP
+        .byte 20, INP_FIRE, 10, INP_DOWN, 0
+p2c:    .byte 0
+p2i:    .byte 0
+.endif
+
 ; A step of the viewer by the input byte: turn, walk, step sideways, or a
 ; weapon's pick.  joy: the byte as $DC00 has it (bit clear: pressed).
-move:   lda inp
+move:   lda pinp
         tax
         eor #$FF
         sta joy
@@ -6003,7 +6186,7 @@ jlog:   .byte 0
 
 .ifdef DUME_REPLAY
 ; A replay test (with DUME_JOYTEST, the script read a step at a time): every
-; 15 steps a 16-bit checksum of the game's state at RLOG (128 at most), the
+; 15 steps a 16-bit checksum of the game's state at RLOG (88 at most), the
 ; number of them at RLOG - 1.  rp_stop is where it ends (the level over, or
 ; the log full): a breakpoint there saves RLOG.  Two runs that draw
 ; differently must give the same log.
@@ -6063,7 +6246,11 @@ rp_sum: inc rp_n
 rp_log: txa                             ; (a breakpoint here: a checksum is done)
         lsr
         sta RLOG - 1
-        cpx #0
+.ifdef RP_STOPAT                        ; (a test may stop after so many checksums)
+        cpx #2 * RP_STOPAT
+        beq rp_stop
+.endif
+        cpx #2 * 88                     ; (88 at most: RESULTS + 176 on is the play's timing block, rbase)
         beq rp_stop
 rp_ret: rts
 rp_stop:
@@ -6077,6 +6264,9 @@ rp_tab: .word px, 6                     ; the viewer's place and angle
         .word fl_lo, ce_hi + MAP_NSECT - fl_lo ; the sectors' heights
         .word mv_st, MAP_NMOVERS
         .word ln_kind, MAP_NLINES
+.if NPL > 1
+        .word pl_rec, NPL * RECL        ; the players
+.endif
 rp_end:
 rp_n:   .byte 0
 rp_i:   .byte 0
@@ -6607,6 +6797,23 @@ mvy:      .res 3
 mv1:      .res 6                ; one frame's step (x, y)
 stepn:    .res 1
 joy:      .res 1
+pinp:     .res 1                ; the input byte of the player moving (pl_steps)
+.if NPL > 1
+cur:      .res 1                ; the player in the working set
+me:       .res 1                ; the local player's slot
+tgt:      .res 1                ; mon_delta's player
+npl_on:   .res 1                ; players on
+pl_dir:   .res 1                ; pl_in or pl_out
+pl_i:     .res 1
+md_p:     .res 1
+hurt_n:   .res 1
+mbest:    .res 2
+msave:    .res 10               ; mon_delta's nearest so far (mdx ... mdist)
+pl_on:    .res NPL              ; 1: the slot plays
+pl_inp:   .res NPL              ; its step's input byte
+pl_th:    .res NPL              ; the thing it is drawn as (another player)
+pl_rec:   .res NPL * RECL       ; the players' records (PL_FIELDS)
+.endif
 st_nodes: .res 2                ; this frame's counters
 st_ssecs: .res 2
 st_segs:  .res 2

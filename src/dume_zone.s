@@ -60,7 +60,9 @@ ovl_keymsg = OVL_RUN + 18       ; a key's, weapon's or power-up's message (dume_
 ovl_rocket = OVL_RUN + 21       ; the viewer fires a rocket (dume_level.s)
 ovl_boom  = OVL_RUN + 24        ; a rocket bursts
 ovl_activate = OVL_RUN + 27     ; game line X does what it does
-ovl_boss  = OVL_RUN + 30        ; the last boss is dead
+ovl_respawn = OVL_RUN + 30      ; player X back at its start (co-op)
+ovl_boss  = OVL_RUN + 33        ; the last boss is dead (not in a profiling build)
+ovl_pick  = OVL_RUN + 36        ; touching thing thi (dume_level.s)
 
 ; --- resident ------------------------------------------------------------------
 ; The viewer is in a sector the zone is not home to: A = the zone to load + 1.
@@ -149,9 +151,19 @@ zone_once:
         jmp rocket_ovl
         jmp boom_ovl
         jmp activate_ovl
+.if NPL > 1
+        jmp respawn_ovl
+.else
+        rts
+        .byte 0, 0
+.endif
 .ifndef DUME_PROF
         jmp boss_ovl
+.else
+        rts
+        .byte 0, 0
 .endif
+        jmp pick_ovl
 
 .include "dume_level.s"
 .segment "OVL"

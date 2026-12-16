@@ -145,14 +145,14 @@ spr_thing:
         sta sp_frame
         ldx lowd                        ; its detail: the walls', or full for a monster (X)
         lda th_kind,y
-        cmp #TK_TROOPER
+        cmp #TK_PLAYER                  ; (another player is drawn as a monster is)
         bcc :+
         lda sprfull
         beq :+
         ldx #0
 :       stx sp_low
         lda th_kind,y
-        cmp #TK_TROOPER
+        cmp #TK_PLAYER
         bcc @fetch
         tax
         lda sp_frame
@@ -259,7 +259,9 @@ spr_thing:
 
 ; the monsters' first frames (trooper, sergeant, imp, cacodemon, baron, demon,
 ; spectre, lost soul) and their corpses'
+.byte <FR_PLAY                          ; (TK_PLAYER, just before the monsters)
 mon_fr:  .byte <FR_POSS, <FR_SPOS, <FR_SPID, <FR_TROO, <FR_HEAD, <FR_BOSS, <FR_CYBR, <FR_SARG, <FR_SARG, <FR_SKUL
+.byte >FR_PLAY
 mon_frh: .byte >FR_POSS, >FR_SPOS, >FR_SPID, >FR_TROO, >FR_HEAD, >FR_BOSS, >FR_CYBR, >FR_SARG, >FR_SARG, >FR_SKUL
 mon_fc:  .byte FR_C_POSS, FR_C_SPOS, FR_C_SPID, FR_C_TROO, FR_C_HEAD, FR_C_BOSS, FR_C_CYBR, FR_C_SARG, FR_C_SARG, FR_C_SKUL
 

@@ -550,7 +550,7 @@ TK = dict(NONE=0, BONUS_H=1, BONUS_A=2, STIM=3, MEDI=4, CLIP=5, AMMO=6, SHELLS=7
           ARMOUR1=10, ARMOUR2=11, BLUEKEY=12, SOUL=13, YELKEY=14, REDKEY=15, CHAINGUN=16, LAUNCHER=17,
           ROCKET=18, RBOX=19, BACKPACK=20, SUIT=21, DECOR=22, CORPSE=23, BALL=24, PUFF=25,
           TROOPER=32, SERGEANT=33, SPIDER=34, IMP=35, CACO=36, BARON=37, CYBER=38, DEMON=39, SPECTRE=40,
-          LOST=41)   # (shooters below IMP; IMP to DEMON throw; from DEMON they bite)
+          LOST=41, PLAYER=31)   # (shooters below IMP; IMP to DEMON throw; from DEMON they bite; PLAYER: another player)
 # map thing type -> (kind, sprite lump)
 ITEMS = {2014: ("BONUS_H", "BON1A0"), 2015: ("BONUS_A", "BON2A0"), 2011: ("STIM", "STIMA0"),
          2012: ("MEDI", "MEDIA0"), 2007: ("CLIP", "CLIPA0"), 2048: ("AMMO", "AMMOA0"),
@@ -576,7 +576,7 @@ MFRAMES = {"POSS": ("ABCD", "EFE", "G", "HIJKL"), "SPOS": ("ABCD", "EFE", "G", "
            "TROO": ("ABCD", "EFG", "H", "IJKLM"), "SARG": ("ABCD", "EFG", "H", "IJKMN"),
            "BOSS": ("ABCD", "EFG", "H", "IJKMO"), "HEAD": ("AAAA", "BCD", "E", "GHIJL"),
            "SKUL": ("ABAB", "CDC", "E", "FGHIK"), "CYBR": ("ABCD", "EFE", "G", "HJLNP"),
-           "SPID": ("ABCD", "GHG", "I", "KLNPS")}
+           "SPID": ("ABCD", "GHG", "I", "KLNPS"), "PLAY": ("ABCD", "EFE", "G", "HIJKL")}
 FULLBRIGHT = {"SKUL"}            # drawn unshaded, as Freedoom has them
 MONSTER_ORDER = ("POSS", "SPOS", "SPID", "TROO", "HEAD", "BOSS", "CYBR", "SARG", "SKUL")   # the engine's mon_fr (TK order)
 M_WALK, M_ATTACK, M_PAIN, M_DEATH, M_FRAMES = 0, 32, 35, 36, 41    # a monster's frames, from its first
@@ -729,7 +729,9 @@ def things(m, spr):
                            if name in here else 0)
     fr["LOW"] = len(spr.frames)
     assert fr["LOW"] <= 256, f"{fr['LOW']} item and corpse frames"
-    for name in MONSTER_ORDER:
+    if COOP:
+        here.add("PLAY")                            # (a co-op build: the other players)
+    for name in MONSTER_ORDER + ("PLAY",):
         if name not in here:                        # (frames the map has no use for)
             fr[name] = 0
             continue
