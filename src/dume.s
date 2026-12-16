@@ -327,6 +327,7 @@ DUME_NET = 1
 .endif
 .endif
 .ifdef DUME_NET
+.include "dume_net.inc"         ; RELAY_HOST, RELAY_PORT, NET_NAME, NET_GROUP (build.py)
 .assert NPL = 4, error, "the network needs 4 player records"
 RING      = 32                  ; steps held ahead (a power of 2)
 RING_SH   = 5                   ; (its log 2: a step's tag is step >> RING_SH)
@@ -904,6 +905,10 @@ setup:
         sta dispbuf
         ; the flip: at the start of each frame VIC-X raises IRQ_STAT bit 2;
         ; the handler shows the buffer waiting to be shown (port 1 only)
+.ifdef DUME_NET
+        lda #NM_OFF                     ; (the variables are not cleared: no relay
+        sta nmode                       ; commands from the IRQ until the lobby)
+.endif
         lda #<irq
         sta $FFFE
         lda #>irq
@@ -5691,20 +5696,26 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         jsr ovl_init
 .ifdef DUME_NET
         jsr net_start
+.ifndef DUME_NETTEST
+        jsr net_lobby                   ; the relay's lobby, to START (or alone)
+.endif
 .endif
         jsr time_now
 @loop:  jsr steps_due
 .ifdef DUME_NET
+.ifndef DUME_NETTEST
+        jsr keys
+        jsr inp_read                    ; what this machine sends
+        jsr linp_set
+.endif
         jsr net_due                     ; no more than the ring holds
         lda nstep
         beq @loop                       ; none yet: wait, nothing new to draw
 .endif
+.if .not (.defined(DUME_NET) .and .not .defined(DUME_NETTEST))
         jsr keys
-.if .defined(DUME_NET)
-.ifndef DUME_NETTEST
-        jsr inp_read                    ; what this machine sends
-        jsr linp_set
 .endif
+.if .defined(DUME_NET)
 @step:  jsr ring_take                   ; every player's byte from the ring
 .elseif .defined(DUME_REPLAY)
 @step:  jsr inp_read                    ; (a replay test: each step's own byte from the script)
@@ -6058,6 +6069,12 @@ net_start:
         sta lsent
         lda #0
         sta ns_n
+        sta nmode
+        sta nhold
+        sta ns
+        sta mbox_n
+        sta ntick
+        sta nlast
         ldx #RING - 1
         lda #$80                        ; (step 0-31's tag is 0)
 :       sta rtag,x
@@ -6082,6 +6099,12 @@ net_start:
 net_due:
 .ifdef DUME_NETTEST
         jsr nt_feed
+.else
+        jsr net_mail
+        lda nmode
+        bne :+
+        jsr net_alone                   ; no relay: this machine's own steps
+:
 .endif
         sec
         lda held
@@ -6291,7 +6314,9 @@ UST_STATAV = $40
 UST_DATAAV = $80
 UCT_PUSH   = $01
 UCT_DACC   = $02
+UCT_ABORT  = $04
 UCT_CLRERR = $08
+N_UDP      = $08
 NS_IDLE    = 0
 NS_WRITE   = 1
 NS_READ    = 2
@@ -6590,6 +6615,388 @@ linp_set:
         sta lsent
 @keep:  plp
         rts
+
+
+.ifndef DUME_NETTEST
+; --- without the relay -------------------------------------------------------------------
+; No relay (no command interface, no network, refused, or the match ended):
+; the ring is filled with this machine's own steps, as many as the clock
+; says, slot 0 ... 3 $FF but this one's; a pick and a use in the first only.
+net_alone:
+        lda #1
+        sta playing
+        lda linp
+        sta rg_l
+        lda #1
+        sta lsent
+@f:     sec
+        lda held
+        sbc played
+        cmp nstep
+        bcs @out
+        cmp #RING
+        bcs @out
+        lda held
+        sta rs_st
+        lda held + 1
+        sta rs_st + 1
+        ldx #3
+        lda #$FF
+:       sta rs_in,x
+        dex
+        bpl :-
+        ldx me
+        lda rg_l
+        sta rs_in,x
+        jsr ring_put
+        lda rg_l                        ; the next: no pick, no use
+        and #INP_PICK
+        cmp #INP_PICK
+        bne :+
+        lda #0
+        sta rg_l
+:       lda rg_l
+        and #$FF ^ INP_USE
+        sta rg_l
+        jmp @f
+@out:   rts
+
+; --- the lobby ------------------------------------------------------------------------
+; Open the socket and join (HELLO, every half second from the IRQ), the
+; lobby on the message line, until START; then the game as START says
+; (net_go).  Space leaves for a game alone; so does any failure, with its
+; reason on the message line.
+net_lobby:
+        jsr net_open
+        bcs @out
+        ldx #HELLO_T_LEN - 1
+:       lda hello_t,x
+        sta hbuf,x
+        dex
+        bpl :-
+        lda #<m_join
+        ldy #>m_join
+        jsr message
+        lda #NM_LOBBY
+        sta nmode
+@w:     jsr keys
+        lda kedge
+        and #K_USE
+        beq :+
+        lda #NM_BYE                     ; space: BYE, then alone
+        sta nmode
+:       jsr net_mail
+        lda nmode
+        cmp #NM_MATCH
+        beq @out
+        cmp #NM_LOBBY
+        beq @w
+        cmp #NM_BYE
+        beq @w                          ; (until the IRQ has sent it)
+@out:   rts
+
+; IDENTIFY, then OPEN_UDP to the relay, three tries (Arena: the first
+; command after the interface is switched on failed once).  Carry set:
+; no socket, the reason on the message line.
+net_open:
+        lda UCI_CMD
+        cmp #UCI_ID
+        beq :+
+        lda #<m_nouci
+        ldy #>m_nouci
+        jsr message
+        sec
+        rts
+:       jsr u_abort
+        ldx #<c_ident
+        ldy #>c_ident
+        jsr u_do
+        lda #3
+        sta rg_l
+@open:  ldx #<c_open
+        ldy #>c_open
+        jsr u_do
+        bcs @retry
+        lda nst
+        cmp #'0'
+        bne @retry
+        lda nst + 1
+        cmp #'0'
+        bne @retry
+        lda nrbuf
+        sta nsock
+        clc
+        rts
+@retry: jsr u_abort
+        dec rg_l
+        bne @open
+        lda #<m_nonet
+        ldy #>m_nonet
+        jsr message
+        sec
+        rts
+
+; The command at Y:X (its length, then its bytes) to its end, its reply
+; collected; carry set when it took too long (about 5 s at 64 MHz; aborted).
+u_do:   stx t6
+        sty t7
+        ldy #0
+        lda (t6),y
+        sta nlen
+:       iny
+        lda (t6),y
+        sta UCI_CMD
+        cpy nlen
+        bne :-
+        lda #UCT_PUSH
+        sta UCI_CTRL
+        lda #0
+        sta rg_w
+        sta rg_w + 1
+        lda #8
+        sta rg_w + 2
+@wait:  jsr u_ready
+        bcs @done
+        inc rg_w
+        bne @wait
+        inc rg_w + 1
+        bne @wait
+        dec rg_w + 2
+        bne @wait
+        jsr u_abort
+        sec
+        rts
+@done:  jsr u_collect
+        clc
+        rts
+
+; Abort what runs, clear the error, wait for idle (a while at most).
+u_abort:
+        lda #UCT_ABORT | UCT_CLRERR
+        sta UCI_CTRL
+        ldx #0
+        ldy #0
+:       lda UCI_CTRL
+        and #UST_STATE
+        beq :+
+        dex
+        bne :-
+        dey
+        bne :-
+:       rts
+
+; --- the relay's messages, in the main loop -----------------------------------------------
+; The mailbox's datagram, if any: CHALLENGE (its cookie into HELLO),
+; WELCOME, REFUSED (alone, the reason shown), LOBBY (shown), START (the
+; game begins: net_go), DESYNC (shown), END (alone: step 5 will end the
+; level).
+net_mail:
+        lda mbox_n
+        beq @rt0
+        jsr @one
+        lda #0
+        sta mbox_n
+@rt0:   rts
+@one:   lda mbox
+        cmp #'C'
+        bne @w
+        ldx #7                          ; the cookie: HELLO's last 8 bytes
+:       lda mbox + 1,x
+        sta hbuf + 26,x
+        dex
+        bpl :-
+@rt1:   rts
+@w:     cmp #'W'
+        bne @r
+        lda nmode
+        cmp #NM_LOBBY
+        bne @rt1
+        lda #<m_wait
+        ldy #>m_wait
+        jsr message
+@rt2:   rts
+@r:     cmp #'R'
+        bne @l
+        lda nmode
+        cmp #NM_LOBBY
+        bne @rt2
+        lda mbox + 1                    ; "THE RELAY SAID NO: n"
+        ora #'0'
+        sta m_no_n
+        lda #<m_no
+        ldy #>m_no
+        jsr message
+        lda #NM_OFF
+        sta nmode
+@rt3:   rts
+@l:     cmp #'L'
+        bne @s
+        lda nmode
+        cmp #NM_LOBBY
+        bne @rt3
+        jsr show_lobby
+@rt4:   rts
+@s:     cmp #'S'
+        bne @d
+        lda nmode
+        cmp #NM_LOBBY
+        bne @rt4                       ; (repeats)
+        jsr net_go
+@rt5:   rts
+@d:     cmp #'D'
+        bne @e
+        lda mbox + 2                    ; "DESYNC AT ssss"
+        ldx #0
+        jsr hex2
+        lda mbox + 1
+        jsr hex2
+        lda #<m_desync
+        ldy #>m_desync
+        jsr message
+@rt6:   rts
+@e:     cmp #'E'
+        bne @rt6
+        lda nmode
+        cmp #NM_MATCH
+        bcc @rt6
+        lda #<m_ended
+        ldy #>m_ended
+        jsr message
+        lda #NM_OFF                     ; (step 5: the level ends here)
+        sta nmode
+@done:  rts
+
+; A as two hex digits into m_desync's number at X; X on by 2.
+hex2:   pha
+        lsr
+        lsr
+        lsr
+        lsr
+        jsr @d
+        pla
+        and #$0F
+@d:     cmp #10
+        bcc :+
+        adc #'A' - '0' - 11             ; (carry set)
+:       adc #'0'
+        sta m_desync_n,x
+        inx
+        rts
+
+; LOBBY: "PLAYERS n, STARTING IN ss" or "PLAYERS n, WAITING".
+show_lobby:
+        lda mbox + 7                    ; the players: bits in the mask
+        ldx #0
+@b:     lsr
+        bcc :+
+        inx
+:       cmp #0
+        bne @b
+        txa
+        ora #'0'
+        sta m_lob_n
+        lda mbox + 5
+        beq @wait
+        lda mbox + 6                    ; seconds: two digits
+        ldx #'0' - 1
+        sec
+:       inx
+        sbc #10
+        bcs :-
+        adc #10 + '0'
+        stx m_lob_s
+        sta m_lob_s + 1
+        lda #<m_lob
+        ldy #>m_lob
+        jmp message
+@wait:  lda #<m_lobw
+        ldy #>m_lobw
+        jmp message
+
+; START: the seed, the players, the input delay, this machine's slot, the
+; names; every player in the match at its own start with the pistol (the
+; same on every machine: nothing is carried from a level before, yet).
+net_go: lda mbox + 1
+        ora #1                          ; (never 0)
+        sta seed
+        lda mbox + 2
+        sta seed + 1
+        lda mbox + 7
+        cmp #RING - 4
+        bcc :+
+        lda #RING - 4
+:       sta delay
+        lda mbox + 8
+        and #NPL - 1
+        sta me
+        ldx #31
+:       lda mbox + 9,x
+        sta pnames,x
+        dex
+        bpl :-
+        ldx cur                         ; the working set back in its record
+        jsr pl_out
+        lda #0
+        sta npl_on
+        ldx #0
+@p:     stx pl_i
+        lda mbox + 5
+        and bit_of,x
+        beq :+
+        lda #1
+:       sta pl_on,x
+        beq @n
+        inc npl_on
+        jsr ovl_fetch                   ; (respawn_ovl is in the overlay)
+        ldx pl_i
+        jsr ovl_respawn
+@n:     ldx pl_i
+        inx
+        cpx #NPL
+        bne @p
+        ldx npl_on
+        dex
+        stx coop
+        ldx me
+        jsr pl_in
+        lda #<m_go
+        ldy #>m_go
+        jsr message
+        lda #NM_MATCH                   ; the IRQ: INPUT now, and STEPS into the ring
+        sta nmode
+        rts
+
+bit_of: .byte 1, 2, 4, 8
+
+c_ident: .byte 2, NET_T, $01
+c_open:  .byte .strlen(RELAY_HOST) + 5, NET_T, N_UDP, <RELAY_PORT, >RELAY_PORT, RELAY_HOST, 0
+
+.macro PADSTR text, n                   ; ASCII, padded with $00 to n bytes
+        .byte text
+        .res n - .strlen(text), 0
+.endmacro
+hello_t: .byte "H", 4, "DUME"           ; protocol 4: GAME, NAME, GROUP, TOKEN (none), COOKIE (none yet)
+        PADSTR NET_NAME, 8
+        PADSTR NET_GROUP, 4
+        .res 16, 0
+HELLO_T_LEN = * - hello_t
+.assert HELLO_T_LEN = 34, error, "HELLO is 34 bytes"
+
+m_nouci:  .byte "NO COMMAND INTERFACE: PLAYING ALONE", 0
+m_nonet:  .byte "NO NETWORK: PLAYING ALONE", 0
+m_join:   .byte "JOINING THE RELAY  (SPACE: ALONE)", 0
+m_wait:   .byte "WAITING FOR PLAYERS  (SPACE: ALONE)", 0
+m_no:     .byte "THE RELAY SAID NO: "
+m_no_n:   .byte "0, PLAYING ALONE", 0
+m_lob:    .byte "PLAYERS "
+m_lob_n:  .byte "1, STARTING IN "
+m_lob_s:  .byte "00", 0
+m_lobw:   .byte "WAITING FOR PLAYERS  (SPACE: ALONE)", 0
+m_desync: .byte "DESYNC AT "
+m_desync_n: .byte "0000", 0
+m_ended:  .byte "THE RELAY ENDED THE MATCH", 0
+m_go:     .byte "GO!", 0
+.endif
 
 ; Every 15th step a checksum of the state every machine shares (the players'
 ; records, not the working set, which is each machine's own player), for
@@ -7601,6 +8008,9 @@ nrbuf:    .res NRBUF            ; a READ's reply
 ibuf:     .res 8                ; INPUT
 hbuf:     .res 34               ; HELLO (the lobby, step 4)
 fbuf:     .res 12               ; RESULT (step 5)
+rg_l:     .res 1                ; net_alone's byte, net_open's tries
+rg_w:     .res 3                ; u_do's patience
+pnames:   .res 32               ; START's names, slots 0-3 (ASCII)
 .ifdef DUME_NETTEST
 nt_pi:    .res 1
 nt_k:     .res 1

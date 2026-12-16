@@ -448,6 +448,12 @@ Verified on the board by the user unless marked.
   steps; `net_quiet` before the next level's load. Not run: nothing opens
   the socket yet (step 4), and VICE has no command interface. `DUME_NET`
   MAIN free: 1615.
+- **The lobby** (2026-12-16, stage 5 step 4): `net_lobby` opens the
+  socket and joins (`DUME_RELAY`, `DUME_NAME`, `DUME_GROUP` at build time
+  for now), shows the lobby, and on START (`net_go`) puts every player at
+  its start; without a relay the game is played alone (`net_alone`).
+  VICE: alone, a `DUME_NET` build plays as a build without it. Not run
+  against a relay. `DUME_NET` MAIN free: 542.
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay

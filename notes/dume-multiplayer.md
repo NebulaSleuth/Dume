@@ -634,7 +634,9 @@ of BSS, more than the 1.2 KB guessed.
 3. **The IRQ state machine** (INPUT/READ, the mailbox, `net_hold`),
    ported from Arena. (Built 2026-12-16, not run: "The IRQ state machine,
    built" below.)
-4. **The lobby and START** in the overlay; seed, slot, `me`.
+4. **The lobby and START** in the overlay; seed, slot, `me`. (Built
+   2026-12-16 in MAIN, not run against a relay: "The lobby, built"
+   below.)
 5. **RESULT, END and the chain**, kills and deaths per player, CARRY.
 6. **The menu's MULTIPLAYER line**: name, group, level; VICX.RLY and the
    name file shared with Arena and X-Racer.
@@ -710,6 +712,42 @@ ring, and the leave) still give the stage-3 checksums.
 Not handled yet: a pick superseded at the relay by the next INPUT before
 a step was made from it (Arena has the same); errors from the command
 interface beyond clearing them.
+
+### The lobby, built (2026-12-16)
+
+`play` in a `DUME_NET` build, after `net_start`, runs `net_lobby`:
+
+- `net_open`: no command interface, or IDENTIFY and three OPEN_UDPs fail:
+  "NO COMMAND INTERFACE: PLAYING ALONE" or "NO NETWORK: PLAYING ALONE" on
+  the message line, and the game is played alone.
+- HELLO (`hello_t` into `hbuf`: protocol 4, `DUME`, the name, the group,
+  no token, the cookie) goes out from the IRQ twice a second. Until the
+  menu asks (step 6), the build sets them: `DUME_RELAY` (host[:port],
+  default arena.nebulasleuth.com:6465), `DUME_NAME` (default DUME),
+  `DUME_GROUP` (default COOP), into `build/dume/dume_net.inc`. VICX.RLY is
+  not read yet (step 6, with the menu's name file).
+- The main loop empties the mailbox (`net_mail`), in the lobby and every
+  frame of the match: CHALLENGE's cookie into HELLO; WELCOME and LOBBY on
+  the message line ("PLAYERS 2, STARTING IN 12"); REFUSED: its reason,
+  then alone; DESYNC: "DESYNC AT ssss"; END: "THE RELAY ENDED THE MATCH",
+  then alone (step 5 ends the level instead).
+- Space in the lobby sends BYE and plays alone.
+- START (`net_go`): the seed's low 16 bits, the players (`pl_on`,
+  `npl_on`, `coop`), the input delay, `me`, the names (`pnames`); every
+  player in the match respawns at its own start with the pistol (nothing
+  carried from a level before: step 5), the view is `me`'s, and the IRQ
+  sends INPUT and takes STEPS.
+- Alone (`nmode` 0, `net_alone`): `net_due` fills the ring with this
+  machine's own steps, a pick and a use in the first only, as a build
+  without the network plays.
+
+VICE (no command interface): a `DUME_NET` build says "NO COMMAND
+INTERFACE: PLAYING ALONE" and plays; E1M1's scripted walk
+(`DUME_JOYTEST=12`) is at the same place after 4, 15 and 40 frames as in a
+build without the network. Room: `DUME_NET` MAIN free 542 (E1M1); the
+lobby's code (once only) could go to the overlay if step 5 needs room.
+
+Not tried: anything against a relay (the board).
 
 ### Testing
 

@@ -106,6 +106,32 @@ def menu_program():
                       extra=("--bin-include-dir", inc))
 
 
+def net_inc():
+    """build/dume/dume_net.inc, for DUME_NET builds until the menu asks
+    (stage 5 of notes/dume-multiplayer.md): the relay (DUME_RELAY,
+    host[:port], default arena.nebulasleuth.com:6465), the player's name
+    (DUME_NAME, 1-8 of A-Z 0-9 -, default DUME) and the group code
+    (DUME_GROUP, 1-4 of A-Z 0-9, default COOP: no quick match, since the
+    group is how players agree on the level)."""
+    import re
+    relay = os.environ.get("DUME_RELAY", "arena.nebulasleuth.com:6465")
+    host, _, port = relay.partition(":")
+    port = int(port or 6465)
+    name = os.environ.get("DUME_NAME", "DUME").upper()
+    group = os.environ.get("DUME_GROUP", "COOP").upper()
+    if not (1 <= len(host) <= 63 and 1 <= port <= 65535):
+        raise SystemExit("DUME_RELAY: host[:port], a host of 1-63 characters")
+    if not re.fullmatch(r"[A-Z0-9-]{1,8}", name):
+        raise SystemExit("DUME_NAME: 1-8 of A-Z, 0-9 and -")
+    if not re.fullmatch(r"[A-Z0-9]{1,4}", group):
+        raise SystemExit("DUME_GROUP: 1-4 of A-Z and 0-9")
+    inc = BUILD / "dume"
+    inc.mkdir(exist_ok=True)
+    (inc / "dume_net.inc").write_text(
+        f'.define RELAY_HOST "{host}"\nRELAY_PORT = {port}\n'
+        f'.define NET_NAME "{name}"\n.define NET_GROUP "{group}"\n', encoding="ascii", newline="\n")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("demo", nargs="?", choices=["dume"], help="dume (the only one; accepted as VIC-X's build.py took it)")
@@ -116,6 +142,7 @@ def main():
 
     BUILD.mkdir(exist_ok=True)
     used = pack()
+    net_inc()
     prg = K.assemble(HERE / "dume.s", BUILD / "dume.prg", HW, include=(HERE / "lib", BUILD / "dume"),
                      cfg=HERE / "lib" / "dume.cfg")
     menu = menu_program()
