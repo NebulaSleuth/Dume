@@ -69,6 +69,8 @@ NLINES = 4
 NLINES = 1
 .endif
 ROW_STATUS = 23
+ROW_LOAD   = 17                     ; the loading line, in the dark below the logo
+COL_LOAD   = (40 - 13 - 16) / 2     ; its text and bar (29 columns) centred: 5
 C_DIM  = 12                             ; mid grey
 C_TEXT = 15                             ; light grey
 C_SEL  = 7                              ; yellow
@@ -241,20 +243,32 @@ play:   lda kit_on                      ; the full kit, as if brought from the l
 :       sta CARRY
 :       lda UCI_CMD
         cmp #UCI_ID
-        bne go
-        lda ep                          ; the image's name: dume-eXmY.reu, or GO_E1M1
+        beq :+
+        jmp go
+:       lda ep                          ; the image's name: dume-eXmY.reu, or GO_E1M1
         ora #'0'
         sta name + 6
         lda map
         ora #'0'
         sta name + 8
-        jsr blank                       ; the picture alone, and what is loading
-        ldx #<m_load
-        ldy #>m_load
+        jsr blank                       ; the picture alone, and what is loading, centred
+        ldx #ROW_LOAD                   ; below the logo: "LOADING EXMY " and 16 blocks
+        lda #COL_LOAD
+        jsr at
+        ldy #13 + 16 - 1                ; all of it bright
         lda #C_TEXT
-        jsr status
+:       sta (cp),y
+        dey
+        bpl :-
+        lda #<m_load
+        sta sp
+        lda #>m_load
+        sta sp + 1
+        lda #C_TEXT
+        sta col
+        jsr puts
         lda name + 6
-        sta (ptr),y                     ; (status leaves ptr and Y at the text's end)
+        sta (ptr),y                     ; (puts leaves ptr and Y at the text's end)
         iny
         lda #$0D                        ; M
         sta (ptr),y

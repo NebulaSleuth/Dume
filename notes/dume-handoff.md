@@ -151,7 +151,7 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   one stops at start without it (E4M8 does not check).
   Room after it: MAIN has 41 bytes free (normal), 26 (`DUME_BENCH`), 4
   (`DUME_BENCH DUME_PROF`, which leaves run/stop out); the overlay
-  $D80 - $CB2 = 206. The menu is 18,200 bytes (17,950 in a release
+  $D80 - $CB2 = 206. The menu is 18,226 bytes (17,976 in a release
   build), most of it the picture; `quit_ask` takes one up to $7600 - $0801.
 - Upload by FTP to `/SD/vicx-demos/` under your own file names. This
   session's are `dume-hd.prg`, `dume-hd.reu` (E1M1) and `dume-e1m2.reu` ...
