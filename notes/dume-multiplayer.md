@@ -208,7 +208,7 @@ screen and ends the match.
    4" below.)
 5. **The network client**: room in memory, the lobby, INPUT/STEPS,
    leaving, checksums, the level chain through RESULT/END. `DUME` in the
-   relay's `games.json`.
+   relay's `games.json`. (Planned 2026-12-16: "Stage 5" below.)
 6. **Co-op on the one-zone levels**, tested with a fake player and then
    two machines.
 7. **Zones by agreement** for the other 28 levels.
@@ -514,6 +514,155 @@ extra things change the zones (a zone holds at most so many things):
 
 So "co-op on the one-zone levels first" (item 6) has 7 levels, not 8, and
 E1M1 is not among them unless the zone's limit on things grows.
+
+## Stage 5, the network client: the plan (2026-12-16)
+
+Not built. Written from the relay's guide (`D:\Repos\relay\docs\guide.md`,
+protocol 4) and Arena's client (`D:\Repos\Arena\src\arena_core.inc`,
+`net_init` to `uci_collect`), which already does all of this at 25 Hz.
+
+### What differs from Arena
+
+Arena draws every frame and runs one command-interface command a frame
+(`net_poll`): INPUT on every second frame, a READ on the others. Dume draws
+3 to 20 frames a second, so a poll per drawn frame is too slow: at 3 frames
+a second it would send 3 INPUTs a second against 15 steps.
+
+So the network runs **in the frame IRQ** (`irq`, 60 a second on the
+board), one command per IRQ, as Arena's state machine does:
+
+- IRQ 0 of every 4: WRITE an INPUT (15 a second); IRQs 1-3: READ a
+  datagram (45 a second; the relay sends about 15 STEPS a second).
+- A READ's reply is handled in the IRQ: STEPS go into the step ring, the
+  rest (START, LOBBY, DESYNC, END, REFUSED, CHALLENGE, WELCOME) are copied
+  to a mailbox for the main loop.
+- The input byte the IRQ sends is `linp`, which the main loop sets each
+  drawn frame from the stick and keys (what `inp_read` does now). A weapon
+  pick is kept in `linp` until one INPUT has carried it.
+- The main loop never touches the command interface while the network is
+  on, except to load a zone or the next level: then it sets `net_hold`, waits
+  for the IRQ's command to finish, and clears it after.
+
+### The steps
+
+`steps_due` (stage 1) runs the steps the clock says are due. With the
+network it runs `min(due, held - played)`, and more when `held - played`
+is past the input delay + 1 (the guide's catch-up), at most `STEP_MAX` a
+drawn frame. The clock (`vflast`) never runs ahead of the held steps: when
+the steps are late the game waits, it does not owe them.
+
+A step's input bytes come from the ring, one per slot (`pl_inp`), not from
+`inp_read`. A slot holding `$FF` (bit 7: our bytes never set it) is a player
+who left: `pl_on` cleared and its thing removed, in that step.
+
+The ring: 32 steps x 4 bytes and a tag a step (160 bytes); STEPS beyond
+`played + 32` are ignored (the relay sends them again, since `next` stays).
+
+### Start, seed, slot
+
+START gives the seed (into `seed`, made non-zero), the players (mask into
+`pl_on`, `npl_on`), the input delay, and this machine's slot: `me` = the
+slot, the view follows `me` (stage 3 assumed slot 0). Each player
+respawns at its own start (`respawn_ovl` already does it by slot).
+
+### Checksums, desync
+
+`rp_sum` (stage 2's replay checksum) every 15th step, its step and value
+in every INPUT after. DESYNC prints "DESYNC AT" and the step on the
+message line; the game goes on. Step 0's sum includes the level number
+and the map's size, so two machines on different levels desync at once
+(see "The level" below).
+
+### The level, the lobby and the chain
+
+Loading a level's 16 MB image takes seconds and the relay drops a player
+silent for 3 seconds, so the level must be loaded **before** HELLO, not
+after START:
+
+1. The menu gets a MULTIPLAYER line (it has "MULTIPLAYER TO COME"): the
+   name, the group code, the level (only the 7 one-zone co-op builds for
+   stage 6), then loads the level as now, with "network on, this name and
+   group" in CARRY.
+2. The level program opens the socket (Arena's `net_init`: IDENTIFY, then
+   OPEN_UDP, three tries), sends HELLO with the group, shows the lobby
+   (names, "STARTING IN 12") on the message line until START, then plays.
+   This is in the overlay: it runs once.
+3. Players agree on the level by the group: everyone in group `ABCD` picks
+   the same level, or step 0 desyncs ("ANOTHER LEVEL?"). Quick match (no
+   group) is not offered: it would mix levels.
+4. Any player using the exit ends the level for all, in a step. Each machine
+   sends RESULT (score = that player's kills, other = its deaths, winner
+   `$FF`) with each INPUT until END, then loads the next level as
+   `zn_next` does now, with the network, name, group, cookie and socket
+   handle in CARRY, and sends HELLO again.
+5. RUN/STOP sends BYE and returns to the menu.
+
+Kills and deaths per player need two 4-byte arrays (`kills` is one count
+now), set where a monster dies (by the shooter, `cur`) and where a player
+dies.
+
+### Memory
+
+Resident (run in the IRQ or each step): the state machine, INPUT, READ,
+STEPS into the ring, the mailbox, `uci_issue`/`uci_ready`/`uci_collect`.
+Arena's equivalent is about 450 bytes; with the ring, a 72-byte reply
+buffer (STEPS is at most 69), a 16-byte command buffer and the state,
+about 750 bytes in all.
+
+- Data (about 300 bytes): page 2 and 3 below the players' records,
+  $0200-$02A6 and $02B0-$033F (CARRY is $02A7-$02AF; `JLOG` at $0200 is
+  only in JOYTEST builds, which have no network).
+- Code (about 450 bytes): MAIN has 111 bytes free (E1M1). The kit's disk
+  fast loader, about 1.2 KB in MAIN, is never used by Dume (it loads from
+  the REU): leaving it out needs a switch in the vicx-kit submodule. That is
+  the plan; the other way is moving more frame code to the overlay, which
+  costs a fetch each time it runs.
+- Once-only code (socket open, HELLO, lobby, START, RESULT/END, VICX.RLY):
+  the overlay, about 600 bytes. The overlay has room for it only if the
+  test-build texts stay out (`TEST_TEXTLESS`) or something else moves out;
+  measured as the first step.
+
+### The order of the work
+
+1. **Room**: the kit switch for the fast loader (needs the user's OK: it
+   is a change to vicx-kit), then measure MAIN, the overlay and pages 2-3.
+2. **The step ring and the clock** in a `DUME_NET` build, tested in VICE
+   by a fake ring filled from the replay script (no command interface): the
+   steps run from the ring, late steps make the game wait, catch-up works,
+   a `$FF` slot leaves. Replay checksums must match the stage-3 logs.
+3. **The IRQ state machine** (INPUT/READ, the mailbox, `net_hold`),
+   ported from Arena.
+4. **The lobby and START** in the overlay; seed, slot, `me`.
+5. **RESULT, END and the chain**, kills and deaths per player, CARRY.
+6. **The menu's MULTIPLAYER line**: name, group, level; VICX.RLY and the
+   name file shared with Arena and X-Racer.
+7. **`DUME` in the relay's `games.json`** (the operator's file: the user's
+   change, the entry above with `"players": [2, 4]`).
+
+### Testing
+
+- VICE: step 2 only (no command interface). Steps 3-6 need the board.
+- The board with one player: a relay on this PC (`python relay.py`, with
+  the `DUME` entry) and `fakeplayer.py --game DUME --group TEST --no-sums`
+  for slot 1; VICX.RLY on the card pointing at the PC. Proves the lobby,
+  steps, a leave (`--leave-at`), a forced desync (`--corrupt-at`, with
+  sums on), RESULT/END (`--result-at`) and the next level's HELLO.
+- First, on the board: does the socket survive loading the next level's
+  program (it is the Ultimate's, not the C64's)? If not, the next level
+  opens it again; the cookie is still good for a minute or two.
+- Two machines (stage 6) need a second Ultimate.
+
+Everything on the board needs the user's go-ahead and the `c64u-in-use.txt`
+lock; nothing goes to /SD/vicx-demos.
+
+### Questions for the user
+
+- May the vicx-kit get a switch to leave out the disk fast loader?
+- Is the level picked in the menu and agreed by group code acceptable, or
+  should the level come from the relay (it has no field for it: a game
+  code per level, `DUM1`..., would be the only way)?
+- A relay on this PC for the board tests, or the live one after `DUME` is
+  added there?
 
 ## Open questions
 
