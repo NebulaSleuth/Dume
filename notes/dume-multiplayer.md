@@ -811,6 +811,42 @@ About an hour of the board. Not done yet: it needs the user's go-ahead.
 - The level's end is not step 5's yet: an exit in a match just loads the
   next level (from `/SD/dume-net`, where there is none: the level again).
 
+### The first board test: done (2026-12-16)
+
+The C64 Ultimate against a relay on this PC (192.168.1.181, a scratch
+`games.json` with `DUME`, its own database) and `fakeplayer.py`; E2M2 in
+co-op from `/SD/dume-net/`. The Windows firewall let the relay's UDP in.
+
+Two bugs, both fixed:
+
+- **The command interface at 64 MHz.** The first run said "NO NETWORK":
+  OPEN_UDP's reply was there (state `$20`) but its data and status bits
+  were not up yet when `u_collect` looked, so it acknowledged and lost
+  the reply (a log of each command, `NET_DBG`, showed it). `u_collect` now
+  waits for one of the two bits (4096 reads at most, under a millisecond).
+  Arena runs this code at 1 MHz, where the race does not show.
+- **Checksum steps.** Dume took its sums after steps 14, 29, 44, ...;
+  the fake player after 0, 25, 50, ... (the guide's way), so the relay
+  never had two for one step. Now after 0, 15, 30, ...
+
+| # | Run | Result |
+|---|---|---|
+| 1 | relay without `DUME` | "THE RELAY SAID NO: 6, PLAYING ALONE", the game plays |
+| 2 | the board alone in the lobby | joined as slot 0 (protocol 4, the cookie in HELLO), "WAITING FOR PLAYERS" |
+| 3 | BYE (`nmode` set to 4 over REST: space cannot be pressed from here) | the relay: "lobby_leave ... bye"; the game plays alone |
+| 4 | the fake player joins | "PLAYERS 2, STARTING IN 02", "GO!"; steps played and held at 15.0 a second, `held - played` 2-4; the names, `coop`, the starts right |
+| 6 | the fake player walking (and the board as slot 1, `me` = 1) | it walks from (880,-448) to (434,-130), drawn as a player (`TK_PLAYER`); the view stays the board's own |
+| 7 | the fake player stopped | the relay: leave, slot 1, step 624, silent; the board: its slot off, its thing gone, the match goes on |
+| 8 | the relay's `--steps 600` | "THE RELAY ENDED THE MATCH" at step 600, then alone |
+| 9 | the fake player's own sums | "DESYNC AT 0000", 004B, 0096, ... (every 75 steps, where the two meet); the relay: 8 desyncs |
+
+Not done: run 5 (playing it: needs someone at the stick) and run 10 (the
+slow detail settings: needs the F-keys). The relay received 528 of the
+board's INPUTs over 600 steps (88%): an IRQ whose command still runs
+skips its turn; the relay uses the latest, so nothing is lost but a
+pick or use may be (the gap noted above). The relay's largest
+`behind_max` for the board was 5 steps.
+
 ### Testing
 
 - VICE: step 2 only (no command interface). Steps 3-6 need the board.

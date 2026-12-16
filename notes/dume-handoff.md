@@ -454,6 +454,12 @@ Verified on the board by the user unless marked.
   its start; without a relay the game is played alone (`net_alone`).
   VICE: alone, a `DUME_NET` build plays as a build without it. Not run
   against a relay. `DUME_NET` MAIN free: 542.
+- **First board test of the relay** (2026-12-16): lobby, START, steps at
+  15 a second, a leave, END and DESYNC all work against a relay on this PC
+  and `fakeplayer.py` (`notes/dume-multiplayer.md`, "The first board
+  test"). The command interface's reply bits lag its state at 64 MHz:
+  `u_collect` waits for them. Test files are in `/SD/dume-net/` (not
+  `/SD/vicx-demos/`). `NET_DBG` logs each command `u_do` runs (`ndbg`).
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay

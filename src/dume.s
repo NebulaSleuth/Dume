@@ -6067,8 +6067,9 @@ net_start:
         sta sum_step + 1
         lda #1
         sta lsent
-        lda #0
+        lda #14                         ; checksums after steps 0, 15, 30, ... (the guide's way)
         sta ns_n
+        lda #0
         sta nmode
         sta nhold
         sta ns
@@ -6469,7 +6470,16 @@ u_ready:
 ; The reply into nrbuf (NRBUF bytes kept, the rest read and dropped; nrlen
 ; how many kept), the status's first two characters into nst ("00": done).
 u_collect:
-        lda UCI_CTRL
+        ldx #0                          ; at 64 MHz the state can say done before the
+        ldy #16                         ; data and status bits are up: wait for one
+:       lda UCI_CTRL                    ; (4096 reads at most, under 1 ms)
+        and #UST_DATAAV | UST_STATAV
+        bne :+
+        dex
+        bne :-
+        dey
+        bne :-
+:       lda UCI_CTRL
         and #UST_ERR
         beq :+
         lda #UCT_CLRERR
@@ -6667,6 +6677,14 @@ net_alone:
 ; (net_go).  Space leaves for a game alone; so does any failure, with its
 ; reason on the message line.
 net_lobby:
+.ifdef NET_DBG
+        lda #0
+        sta ndbg_i
+        ldx #63
+:       sta ndbg,x
+        dex
+        bpl :-
+.endif
         jsr net_open
         bcs @out
         ldx #HELLO_T_LEN - 1
@@ -6750,6 +6768,11 @@ u_do:   stx t6
         bne :-
         lda #UCT_PUSH
         sta UCI_CTRL
+.ifdef NET_DBG
+        lda UCI_CTRL                    ; (a test: the status right after the push)
+        ldx ndbg_i
+        sta ndbg,x
+.endif
         lda #0
         sta rg_w
         sta rg_w + 1
@@ -6766,7 +6789,35 @@ u_do:   stx t6
         jsr u_abort
         sec
         rts
-@done:  jsr u_collect
+@done:
+.ifdef NET_DBG
+        ldx ndbg_i                      ; (the status as done, the polls, the reply's length, the status's 2)
+        lda UCI_CTRL
+        sta ndbg + 1,x
+        lda rg_w
+        sta ndbg + 2,x
+        lda rg_w + 1
+        sta ndbg + 3,x
+.endif
+        jsr u_collect
+.ifdef NET_DBG
+        ldx ndbg_i
+        lda nrlen
+        sta ndbg + 4,x
+        lda nst
+        sta ndbg + 5,x
+        lda nst + 1
+        sta ndbg + 6,x
+        lda nrbuf
+        sta ndbg + 7,x
+        txa
+        clc
+        adc #8
+        cmp #64
+        bcs :+
+        sta ndbg_i
+:
+.endif
         clc
         rts
 
@@ -6998,7 +7049,7 @@ m_ended:  .byte "THE RELAY ENDED THE MATCH", 0
 m_go:     .byte "GO!", 0
 .endif
 
-; Every 15th step a checksum of the state every machine shares (the players'
+; After steps 0, 15, 30, ... a checksum of the state every machine shares (the players'
 ; records, not the working set, which is each machine's own player), for
 ; INPUT to carry; the step and the sum written together (the IRQ reads them).
 net_sum:
@@ -8011,6 +8062,10 @@ fbuf:     .res 12               ; RESULT (step 5)
 rg_l:     .res 1                ; net_alone's byte, net_open's tries
 rg_w:     .res 3                ; u_do's patience
 pnames:   .res 32               ; START's names, slots 0-3 (ASCII)
+.ifdef NET_DBG
+ndbg_i:   .res 1                ; (a test's log of u_do: 8 bytes a command)
+ndbg:     .res 64
+.endif
 .ifdef DUME_NETTEST
 nt_pi:    .res 1
 nt_k:     .res 1
