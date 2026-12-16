@@ -630,6 +630,7 @@ of BSS, more than the 1.2 KB guessed.
    by a fake ring filled from the replay script (no command interface): the
    steps run from the ring, late steps make the game wait, catch-up works,
    a `$FF` slot leaves. Replay checksums must match the stage-3 logs.
+   (Done 2026-12-16: "The step ring, built" below.)
 3. **The IRQ state machine** (INPUT/READ, the mailbox, `net_hold`),
    ported from Arena.
 4. **The lobby and START** in the overlay; seed, slot, `me`.
@@ -638,6 +639,40 @@ of BSS, more than the 1.2 KB guessed.
    name file shared with Arena and X-Racer.
 7. **`DUME` in the relay's `games.json`** (the operator's file: the user's
    change, the entry above with `"players": [2, 4]`).
+
+### The step ring, built (2026-12-16)
+
+`DUME_NET` (`src/dume.s`, "the step ring"): 32 steps of 4 bytes and a tag
+each (`ring`, `rtag`), `held` and `played` as in the relay's guide.
+`ring_put` stores a step if it is not played and the ring has room, then
+moves `held` over the steps held in order; `ring_take` gives the next one
+to `pl_inp` (a `$FF` slot: `pl_leave`, the player off and its thing
+gone); `net_due` cuts the clock's steps to the backlog, waits for the
+input delay's steps before the first, and catches up past delay + 1
+(`STEP_MAX` at most). A frame with no step is not drawn: the loop waits.
+`inp_read`'s byte goes to `linp`, for the IRQ (step 3) to send.
+
+`DUME_NETTEST` (with `DUME_REPLAY`, `DUME_JOYTEST=15`) is the test's
+relay (`nt_feed`): a pattern of 0-6 steps a frame, each batch put in last
+first and then the first again (out of order and twice), slot 0 from the
+joystick script, slot 1 from `p2tab` (`DUME_P2TEST`), `$FF` from step
+`NT_LEAVE` on. Counts in `nt_cnt`. E1M6, `TEST_KIT`:
+
+| Run | Checksums | Late | Caught up | Most held | Frames waiting |
+|---|---|---|---|---|---|
+| one player | 22, the same as stage 3's | 74 | 62 | 6 | 32 |
+| two players | 88, the same as stage 3's | 280 | 240 | 6 | 120 |
+| two, slot 1 leaves at 600 | the first 40 the same | 130 | 110 | 6 | 56 |
+
+In the last, player 2's thing is gone at step 600 and the local player,
+alone now, dies at step 603: one player gets YOU DIED, where two respawn.
+(Over the network a player left alone should perhaps go on respawning:
+a question below.) Room: `DUME_NET` costs 324 bytes of MAIN (2452 free)
+and 173 of BSS; a build without it is byte for byte the same.
+
+Not tested: the ring with the real clock (`DUME_NETTEST` needs
+`DUME_JOYTEST`, whose clock is 2 steps a frame); `DUME_NET` alone waits
+for ever until the IRQ fills the ring (step 3).
 
 ### Testing
 
@@ -658,6 +693,8 @@ lock; nothing goes to /SD/vicx-demos.
 ### Questions for the user
 
 - (Answered: the vicx-kit has the switch, `DATA_NO_DISK`.)
+- A co-op player left alone (the others have left): game over at its
+  death as in single player (now), or respawn until the level ends?
 - Is the level picked in the menu and agreed by group code acceptable, or
   should the level come from the relay (it has no field for it: a game
   code per level, `DUM1`..., would be the only way)?

@@ -317,6 +317,24 @@ STEP_MAX  = 32 / STEP_DT        ; steps at most before a frame: slower than 1.9 
 STEP_SLOW = 8 / STEP_DT         ; DUME_SLOW and DUME_JOYTEST: steps a frame, whatever the time (VICE: 8 VIC-X frames, as before)
 .endif
 
+; the network (stage 5 of notes/dume-multiplayer.md): the steps come from
+; the relay into a ring.  DUME_NETTEST (VICE, with DUME_REPLAY and
+; DUME_JOYTEST) fills it from the scripts instead, late and out of order.
+.ifdef DUME_NETTEST
+DUME_NET = 1
+.if .not (.defined(DUME_REPLAY) .and .defined(DUME_JOYTEST))
+.error "DUME_NETTEST needs DUME_REPLAY and DUME_JOYTEST"
+.endif
+.endif
+.ifdef DUME_NET
+.assert NPL = 4, error, "the network needs 4 player records"
+RING      = 32                  ; steps held ahead (a power of 2)
+RING_SH   = 5                   ; (its log 2: a step's tag is step >> RING_SH)
+.ifndef NET_DELAY
+NET_DELAY = 2                   ; the input delay (START's, over the relay)
+.endif
+.endif
+
 ; the input byte (bit set: pressed)
 INP_UP    = $01
 INP_DOWN  = $02
@@ -5660,14 +5678,29 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         jsr turbo_on
         jsr ovl_get                     ; a new game (in the overlay)
         jsr ovl_init
+.ifdef DUME_NET
+        jsr net_start
+.endif
         jsr time_now
 @loop:  jsr steps_due
+.ifdef DUME_NET
+        jsr net_due                     ; no more than the ring holds
+        lda nstep
+        beq @loop                       ; none yet: wait, nothing new to draw
+.endif
         jsr keys
-.ifndef DUME_REPLAY
+.if .defined(DUME_NET)
+.ifndef DUME_NETTEST
+        jsr inp_read                    ; what this machine sends (the relay's step 3)
+        lda inp
+        sta linp
+.endif
+@step:  jsr ring_take                   ; every player's byte from the ring
+.elseif .defined(DUME_REPLAY)
+@step:  jsr inp_read                    ; (a replay test: each step's own byte from the script)
+.else
         jsr inp_read
 @step:
-.else
-@step:  jsr inp_read                    ; (a replay test: each step's own byte from the script)
 .endif
         jsr pl_steps
 .ifdef DUME_REPLAY
@@ -5681,6 +5714,7 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         jsr time_now                    ; (the time the switch took is not played)
 :       lda gstate
         bne @end
+.ifndef DUME_NET                        ; (the ring has a byte a step)
         lda inp                         ; a weapon's pick and use: once
         and #$FF ^ INP_USE
         tax
@@ -5689,6 +5723,7 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         bne :+
         ldx #0
 :       stx inp
+.endif
         dec nstep
         bne @step
         jsr detail_tick
@@ -5844,12 +5879,14 @@ inp_bit: .byte INP_SIDE, INP_SIDE | INP_LEFT, INP_SIDE | INP_RIGHT
 ; hurt it through its record (hurt).
 .if NPL > 1
 pl_steps:
+.ifndef DUME_NET                        ; (with the network: ring_take)
 .ifdef DUME_P2TEST
         jsr p2_feed
 .endif
         lda inp
         ldx me
         sta pl_inp,x
+.endif
         jsr pl_out
         ldx #0
 @p:     stx pl_i
@@ -5983,6 +6020,320 @@ pl_steps:                               ; (one player)
         jsr move
         jsr pl_tick
         jmp world_tick
+.endif
+
+.ifdef DUME_NET
+; --- the step ring ---------------------------------------------------------------------
+; Steps from `played' on, held at step & (RING - 1), 4 bytes each (slots
+; 0-3), with a tag (step >> RING_SH) saying which step a place holds; a
+; place played has its tag's bit 7 flipped, so it holds no step.  `held':
+; the first step not held, counting only steps held in order.
+net_start:
+        lda #0
+        sta held
+        sta held + 1
+        sta played
+        sta played + 1
+        sta playing
+        sta linp
+        lda #NET_DELAY
+        sta delay
+        ldx #RING - 1
+        lda #$80                        ; (step 0-31's tag is 0)
+:       sta rtag,x
+        dex
+        bpl :-
+.ifdef DUME_NETTEST
+        lda #0
+        sta nt_pi
+        sta nt_n
+        sta nt_made
+        sta nt_made + 1
+        ldx #7
+:       sta nt_cnt,x
+        dex
+        bpl :-
+.endif
+        rts
+
+; nstep (the steps the clock says are due) cut to what the ring holds;
+; none until the input delay's steps are in; when the ring holds more than
+; the delay + 1, enough to come back to the delay.  STEP_MAX at most.
+net_due:
+.ifdef DUME_NETTEST
+        jsr nt_feed
+.endif
+        sec
+        lda held
+        sbc played
+        sta t0                          ; the backlog (RING at most)
+.ifdef DUME_NETTEST
+        cmp nt_cnt + 4                  ; (the test's counts: the most held)
+        bcc :+
+        sta nt_cnt + 4
+:
+.endif
+        lda playing
+        bne @on
+        lda t0
+        cmp delay
+        bcc @none
+        lda #1
+        sta playing
+@on:    lda t0
+        cmp nstep
+        bcs :+
+        sta nstep                       ; late: the game waits, nothing owed
+.ifdef DUME_NETTEST
+        inc nt_cnt                      ; (late)
+        bne :+
+        inc nt_cnt + 1
+.endif
+:       lda delay
+        sec
+        adc #0                          ; (delay + 1)
+        cmp t0
+        bcs @cap
+        lda t0                          ; behind: catch up
+        sec
+        sbc delay
+        cmp nstep
+        bcc @cap
+        sta nstep
+.ifdef DUME_NETTEST
+        inc nt_cnt + 2                  ; (caught up)
+        bne @cap
+        inc nt_cnt + 3
+.endif
+@cap:   lda nstep
+        cmp #STEP_MAX + 1
+        bcc :+
+        lda #STEP_MAX
+        sta nstep
+:
+.ifdef DUME_NETTEST
+        lda nstep
+        beq @wait
+.endif
+        rts
+@none:  lda #0
+        sta nstep
+.ifdef DUME_NETTEST
+@wait:  inc nt_cnt + 5                  ; (no step for this frame: it waits)
+        bne :+
+        inc nt_cnt + 6
+:
+.endif
+        rts
+
+; The step `played' out of the ring into pl_inp (inp: the local player's).
+; A slot holding $FF (no byte of ours has bit 7) is not in the match, or
+; its player has left: from this step on it is off.
+ring_take:
+        lda played
+        and #RING - 1
+        pha
+        asl
+        asl
+        tay
+        ldx #0
+@s:     lda ring,y
+        bpl @in
+        lda pl_on,x
+        beq :+
+        jsr pl_leave
+:       lda #0
+@in:    sta pl_inp,x
+        iny
+        inx
+        cpx #NPL
+        bne @s
+        pla
+        tax
+        lda rtag,x
+        eor #$80
+        sta rtag,x
+        inc played
+        bne :+
+        inc played + 1
+:       ldx me
+        lda pl_inp,x
+        sta inp
+        rts
+
+; Player X leaves: off, its thing gone.  Keeps X and Y.
+pl_leave:
+        tya
+        pha
+        txa
+        pha
+        lda #0
+        sta pl_on,x
+        dec npl_on
+        ldy pl_th,x
+        lda th_kind,y
+        cmp #TK_PLAYER
+        bne :+
+        jsr th_unlink                   ; (keeps Y)
+        lda #TK_NONE
+        sta th_kind,y
+:       pla
+        tax
+        pla
+        tay
+        rts
+
+; Step rs_st (16 bits; its bytes in rs_in) into the ring, if it is one the
+; ring has room for and not played yet; then `held' moves on over the
+; steps held in order.  A step held already is written again (the same).
+ring_put:
+        sec
+        lda rs_st
+        sbc played
+        tax
+        lda rs_st + 1
+        sbc played + 1
+        bne @out                        ; played already, or far ahead
+        cpx #RING
+        bcs @out
+        lda rs_st
+        and #RING - 1
+        pha
+        asl
+        asl
+        tay
+        ldx #0
+:       lda rs_in,x
+        sta ring,y
+        iny
+        inx
+        cpx #4
+        bne :-
+        lda rs_st + 1
+        ldx rs_st
+        jsr tag_of
+        tay
+        pla
+        tax
+        tya
+        sta rtag,x
+@h:     sec                             ; held on
+        lda held
+        sbc played
+        cmp #RING
+        bcs @out
+        lda held + 1
+        ldx held
+        jsr tag_of
+        sta t0
+        lda held
+        and #RING - 1
+        tax
+        lda rtag,x
+        cmp t0
+        bne @out
+        inc held
+        bne @h
+        inc held + 1
+        bne @h
+@out:   rts
+
+; A = the tag of step A:X (high:low): the step >> RING_SH, 8 bits.
+tag_of: sta t1
+        txa
+        .repeat RING_SH
+        lsr t1
+        ror
+        .endrepeat
+        rts
+
+.ifdef DUME_NETTEST
+; The test's relay: each call makes nt_pat's next count of steps (fewer
+; when the ring has no room), slot 0's byte from the joystick script
+; (inp_read), slot 1's from p2tab (DUME_P2TEST; $FF from step NT_LEAVE on)
+; or $FF, slots 2 and 3 $FF; and puts them in the ring last first, then
+; the first again.  0s make the game wait, the 5s and 6s make it catch up.
+nt_feed:
+        ldx nt_pi
+        lda nt_pat,x
+        cmp #$FF
+        bne :+
+        ldx #0
+        stx nt_pi
+        lda nt_pat
+:       sta nt_k
+        inc nt_pi
+@m:     lda nt_k
+        beq @put
+        sec
+        lda nt_made
+        sbc played
+        cmp #RING
+        bcs @put
+        ldx nt_n
+        cpx #8
+        bcs @put
+        jsr inp_read
+        ldx nt_n
+        lda inp
+        sta nt_b0,x
+.ifdef DUME_P2TEST
+        jsr p2_feed                     ; (its byte from p2tab: pl_inp + 1 holds
+        ldx p2i                         ; ring_take's, an older step's)
+        lda p2tab - 1,x
+.ifdef NT_LEAVE
+        ldy nt_made + 1
+        cpy #>NT_LEAVE
+        bcc @stay
+        bne @gone
+        ldy nt_made
+        cpy #<NT_LEAVE
+        bcc @stay
+@gone:  lda #$FF
+@stay:
+.endif
+.else
+        lda #$FF
+.endif
+        ldx nt_n
+        sta nt_b1,x
+        lda nt_made
+        sta nt_sl,x
+        lda nt_made + 1
+        sta nt_sh,x
+        inc nt_n
+        inc nt_made
+        bne :+
+        inc nt_made + 1
+:       dec nt_k
+        jmp @m
+@put:   ldx nt_n
+        beq @out
+@p:     dex
+        jsr nt_put
+        bne @p
+        jsr nt_put                      ; (X = 0: the first again)
+        lda #0
+        sta nt_n
+@out:   rts
+
+nt_put: stx nt_x                        ; made step X into the ring; X kept, Z from it
+        lda nt_sl,x
+        sta rs_st
+        lda nt_sh,x
+        sta rs_st + 1
+        lda nt_b0,x
+        sta rs_in
+        lda nt_b1,x
+        sta rs_in + 1
+        lda #$FF
+        sta rs_in + 2
+        sta rs_in + 3
+        jsr ring_put
+        ldx nt_x
+        rts
+nt_pat: .byte 2, 0, 1, 3, 0, 0, 4, 2, 2, 1, 0, 6, 2, 0, 2, 5, 1, 0, 0, 2, $FF
+.endif
 .endif
 
 .ifdef DUME_P2TEST
@@ -6820,6 +7171,29 @@ pl_dir:   .res 1                ; pl_in or pl_out
 pl_i:     .res 1
 md_p:     .res 1
 hurt_n:   .res 1
+.endif
+.ifdef DUME_NET
+ring:     .res 4 * RING         ; the steps' bytes (net_start)
+rtag:     .res RING             ; which step each place holds
+held:     .res 2                ; the first step not held (in order)
+played:   .res 2                ; the next step to run
+delay:    .res 1                ; steps held before the first is run
+playing:  .res 1                ; 1: the delay's steps came
+linp:     .res 1                ; the local input byte, to send
+rs_st:    .res 2                ; ring_put's step
+rs_in:    .res 4                ; and its bytes
+.ifdef DUME_NETTEST
+nt_pi:    .res 1
+nt_k:     .res 1
+nt_n:     .res 1
+nt_x:     .res 1
+nt_made:  .res 2
+nt_b0:    .res 8
+nt_b1:    .res 8
+nt_sl:    .res 8
+nt_sh:    .res 8
+nt_cnt:   .res 8                ; late, caught up (2 each), the most held, frames with no step (2)
+.endif
 .endif
 st_nodes: .res 2                ; this frame's counters
 st_ssecs: .res 2

@@ -433,6 +433,13 @@ Verified on the board by the user unless marked.
   `kit` points at it). Nothing Dume runs changes: with no REU image it
   still prints how to load one. MAIN free: 2776 (normal), 2750
   (`DUME_BENCH`), 3079 (`DUME_BENCH DUME_PROF`); BSS 583 bytes smaller.
+- **The step ring** (2026-12-16, stage 5 step 2 of
+  `notes/dume-multiplayer.md`): `DUME_NET` runs the steps from a ring of
+  32 (`ring_put`, `ring_take`, `net_due`: waits for steps, catches up, a
+  `$FF` slot leaves); `DUME_NETTEST` fills it from the replay scripts,
+  late, out of order and twice. VICE: one- and two-player replays give
+  the stage-3 checksums; a leave removes the player. 324 bytes of MAIN.
+  Nothing sends or receives yet (the IRQ, step 3).
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay
