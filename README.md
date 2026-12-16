@@ -87,7 +87,10 @@ over. Where the next image is not there, and in VICE, the level starts
 again, as it does after dying. `dume-menu.prg` is the menu: it starts any
 level (the images under the names above, E1M1's as `dume-hd.reu` unless
 `DUME_MENU_E1M1` names another), and run/stop in the game asks whether to
-quit back to it. Its episode, map and full-kit lines are for debugging;
+quit back to it, and offers five skills by Freedoom's names (1 and 2 the
+maps' easy things, 3 to 5 the medium ones; 1 halves the damage and doubles
+ammunition, 4 and 5 make monsters attack more often, 5 also faster and with
+double ammunition). Its episode, map and full-kit lines are for debugging;
 `DUME_RELEASE=1` builds it without them. The Ultimate's command interface must be on. On a MiSTer, `dume.mgl` loads the C64X
 core, `dume.reu` and `dume.prg` from `games/C64X/vicx-demos`.
 

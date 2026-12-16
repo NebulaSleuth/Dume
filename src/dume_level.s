@@ -47,16 +47,43 @@ game_init:
         sta kills
         sta flasht
         sta $D020
-        lda #MAP_NMONS                  ; how many monsters there are
+        ldx SKILL                       ; the skill: what it changes,
+        cpx #NSKILL
+        bcc :+
+        ldx #0
+:       lda skf_sk,x
+        sta skf
+        lda sk2_sk,x
+        sta sk2
+        lda nmons_sk,x                  ; and how many monsters there are
         sta nmons
 .ifndef DUME_PROF
 .ifdef TEST_BOSS
         lda #0                          ; (a test: the boss lines at once)
 .else
-        lda #BOSS_N
+        lda bossn_sk,x
 .endif
         sta bossn
 .endif
+        ldx #PK_N - 1                   ; what pick-ups give: twice the ammunition at skills 1, 5
+:       lda pk_add0,x
+        ldy pk_stat,x
+        cpy #2
+        bcc @pk
+        bit skf
+        bpl @pk
+        asl
+@pk:    sta pk_add,x
+        dex
+        bpl :-
+        ldx #MON_N - 1                  ; the monsters' steps: twice as long at skill 5
+:       lda mon_speed0,x
+        bit sk2
+        bvc @ms
+        asl
+@ms:    sta mon_speed,x
+        dex
+        bpl :-
         lda #50
         sta bullets
         lda #3                          ; fist and pistol
@@ -123,6 +150,16 @@ msg_hint: .byte "SPACE OPENS DOORS AND WORKS SWITCHES", 0
 .endif
 hud_val: .byte " HEALTH      ARMOUR      AMMO     KEY   "
 hud_wpn: .byte "1FIST 2PISTOL 3SHOTGUN 4CHAINGUN 5ROCKET"   ; (wpn_col, wpn_len)
+; by SKILL (skills 3, 4, 5, 1, 2): the things' monsters (the converter's
+; sets: 0 medium, 1 easy), bosses, and what else the skill changes
+nmons_sk:  .byte MAP_NMONS0, MAP_NMONS0, MAP_NMONS0, MAP_NMONS1, MAP_NMONS1
+bossn_sk:  .byte BOSS_N0, BOSS_N0, BOSS_N0, BOSS_N1, BOSS_N1
+skf_sk:    .byte 0, $40, $C0, $80, 0  ; skf: bit 7 twice the ammunition (skills 1, 5), 6 attacks twice as often (4, 5)
+sk2_sk:    .byte 0, 0, $40, $80, 0    ; sk2: bit 7 half the damage (1), 6 monsters walk twice as fast (5)
+pk_add0:   .byte 1, 1, 10, 25, 10, 50, 4, 20, 8, 100, 200, 0, 100, 0, 0, 20, 2, 1, 5   ; dume_ai.s's pk_add
+.assert * - pk_add0 = PK_N, error, "pk_add0 is not pk_add"
+mon_speed0: .byte 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 3 * STEP_DT, 3 * STEP_DT, 3 * STEP_DT   ; and mon_speed
+.assert * - mon_speed0 = MON_N, error, "mon_speed0 is not mon_speed"
 
 ; --- the end of the level ---------------------------------------------------------------------
 ; The exit switch: the lists run out, the picture goes, the time comes up;

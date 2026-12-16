@@ -41,6 +41,9 @@
 CARRY       = $02A7             ; what the player brings to the next level: a magic byte, then pstat's 8
                                 ; (health, armour, bullets, shells, keys, weapons, weapon, rockets)
 CARRY_MAGIC = $A5
+SKILL       = $02B0             ; the skill the menu chose, kept from level to level: 0-4 for skills 3,
+                                ; 4, 5 (the medium things), 1, 2 (the easy things); anything else is 0
+NSKILL      = 5
 OVL_LOAD    = $6880             ; where the overlay lands when the program is loaded (dume.cfg)
 OVL_RUN     = PREC              ; where it runs
 OVL_ROOM    = $0D80             ; (dume.cfg's OVLMEM; up to OVL_RUN - OVL_LOAD)
@@ -214,6 +217,14 @@ zn_switch:
 
 ; --- the level from the start: its state as it was, the start zone -------------------
 zn_level:
+        ldx SKILL                       ; the skill's start state: its things' (lv0_hi, lv0_bk)
+        cpx #NSKILL
+        bcc :+
+        ldx #0
+:       lda lv0_hi,x
+        sta @hi + 1
+        lda lv0_bk,x
+        sta @bk + 1
         ldx #0
 @c:     stx ov_k
         lda #0
@@ -241,10 +252,10 @@ zn_level:
         lda #<LV0_X
         adc t0
         sta rx_x
-        lda #>LV0_X
+@hi:    lda #>LV0_X                     ; (set above)
         adc t1
         sta rx_x + 1
-        lda #^LV0_X
+@bk:    lda #^LV0_X
         adc #0
         sta rx_x + 2
         lda #$91
@@ -678,6 +689,15 @@ zhdr_get:
         RXSET zhdr, 32
         lda #$91
         jmp rx
+
+; Each skill's start state (zn_level), by SKILL: its address's top two
+; bytes.  The converter writes one for each set of things (dume_conv.py's
+; SKILL_BITS): the medium things' at LV0_X, the easy things' LV0_STEP on.
+.assert <LV0_STEP = 0, error, "a skill's start state is not 256-aligned"
+LV0_MED  = LV0_X
+LV0_EASY = LV0_X + LV0_STEP
+lv0_hi: .byte >LV0_MED, >LV0_MED, >LV0_MED, >LV0_EASY, >LV0_EASY
+lv0_bk: .byte ^LV0_MED, ^LV0_MED, ^LV0_MED, ^LV0_EASY, ^LV0_EASY
 
 ; rx set for level thing ov_id's record and recb.
 lvrec:  lda ov_id

@@ -6,8 +6,10 @@
 ;
 ; The title picture (src/art/dume-title.png, made 16 colours by
 ; tools/dume_title.py) is a VIC-X 4-bit bitmap layer behind the text screen.
-; NEW GAME starts E1M1.  Unless DUME_RELEASE is defined (build.py's
-; DUME_RELEASE=1), debug lines follow it: the level by its episode and map,
+; NEW GAME starts E1M1, at the skill the SKILL line chooses, 1 to 5 by
+; Freedoom's names for them (3 at first, or the game's last); the game keeps
+; it at $02B0 from level to level (dume_zone.s's SKILL).  Unless DUME_RELEASE is defined (build.py's
+; DUME_RELEASE=1), debug lines follow: the level by its episode and map,
 ; and the full kit (200 health and armour, the most bullets, shells and
 ; rockets, every weapon).  Multiplayer is to come (notes/dume-multiplayer.md).
 ; Up and down (cursor keys or a joystick in port 2) choose a line, left and
@@ -28,6 +30,7 @@ PRG_X    = $FE0000                      ; the level's program: its length, then 
 PRG_END  = $6880 + $0D80                ; its overlay loads at $6880 (dume.cfg): nothing past that
 SIG_X    = $FFFFF0                      ; the image's signature: "DUME" first (vicx-kit's pack)
 CARRY    = $02A7                        ; what a level brings to the next (dume_zone.s)
+SKILL    = $02B0                        ; the skill, as the game has it: 0-4 for skills 3, 4, 5, 1, 2 (dume_zone.s)
 TRAMP    = $0340                        ; the last steps, out of the program's way
 REU_CMD  = $DF01
 REU_C64  = $DF02
@@ -60,13 +63,14 @@ ld_sig        = 0
 
 ; the menu's lines
 L_PLAY = 0
+L_SKILL = 1
 .ifndef DUME_RELEASE
-L_EP   = 1                              ; the debug lines
-L_MAP  = 2
-L_KIT  = 3
-NLINES = 4
+L_EP   = 2                              ; the debug lines
+L_MAP  = 3
+L_KIT  = 4
+NLINES = 5
 .else
-NLINES = 1
+NLINES = 2
 .endif
 ROW_STATUS = 23
 ROW_LOAD   = 17                     ; the loading line, in the dark below the logo
@@ -127,6 +131,12 @@ start:  sei
         lda #1
         sta ep
         sta map
+        lda #3                          ; the skill the game had, else 3
+        ldx SKILL
+        cpx #5
+        bcs :+
+        lda sk_of,x
+:       sta sk
         lda #$80                        ; upper case, and no switching it
         sta $0291
         jsr draw
@@ -189,10 +199,17 @@ down:   ldx sel
 left:   lda #$FF
         bne change
 right:  lda #1
-change:
-.ifndef DUME_RELEASE
-        sta dir
+change: sta dir
         ldx sel
+        cpx #L_SKILL
+        bne :+
+        lda sk
+        ldy #5
+        jsr step
+        sta sk
+        jmp redraw
+:
+.ifndef DUME_RELEASE
         cpx #L_EP
         bne :+
         lda ep
@@ -216,7 +233,6 @@ change:
 redraw: jsr lines
         jmp loop
 
-.ifndef DUME_RELEASE
 ; A (1 to Y) one up or down (dir), round.
 step:   sty hi
         clc
@@ -230,10 +246,12 @@ step:   sty hi
         rts
 @one:   lda #1
         rts
-.endif
 
 ; --- playing ----------------------------------------------------------------------
-play:   lda kit_on                      ; the full kit, as if brought from the level before,
+play:   ldx sk                          ; the skill, as the game has it
+        lda skill_of,x
+        sta SKILL
+        lda kit_on                      ; the full kit, as if brought from the level before,
         beq :+                          ; or a new game's
         ldx #8
 @kit:   lda kit,x
@@ -535,63 +553,133 @@ texts_draw:
         sta tp + 1
         jmp @txt
 
-; The lines: the chosen one bright, with a mark, and their values.
+; The lines, each centred on its row: its name and value, the chosen one
+; bright between marks ("> SKILL: MAYHEM! <").
 lines:  ldx #NLINES - 1
 @line:  stx t
-        lda line_row,x
-        tax
-        lda #9
-        jsr at
-        ldx t
-        lda #' '
+        lda #' '                        ; the mark, or room for it
         cpx sel
         bne :+
         lda #'>'
-:       ldy #0
-        sta (ptr),y
+:       sta buf
+        lda #' '
+        sta buf + 1
+        lda #2
+        sta bl
+        lda lab_lo,x                    ; the name
+        sta sp
+        lda lab_hi,x
+        sta sp + 1
+        jsr app
+        jsr value                       ; the value
+        bcs :+
+        jsr app
+:       ldy bl
+        lda #' '
+        sta buf,y
+        iny
+        ldx t
+        cpx sel
+        bne :+
+        lda #'<'
+:       sta buf,y
+        iny
+        sty bl
+        lda #0
+        sta buf,y
+        lda #<buf
+        sta sp
+        lda #>buf
+        sta sp + 1
+        ldx t
         lda #C_TEXT
         cpx sel
         bne :+
         lda #C_SEL
-:       ldy #22
-:       sta (cp),y
-        dey
-        bpl :-
+:       sta col
+        lda line_row,x
+        jsr centre
         ldx t
         dex
         bpl @line
-.ifdef DUME_RELEASE
         rts
-.else
-        ldx line_row + L_EP             ; the values
-        lda #27
-        jsr at
-        lda ep
-        ora #'0'
-        ldy #0
-        sta (ptr),y
-        ldx line_row + L_MAP
-        lda #27
-        jsr at
+
+; The text at sp after buf's bl bytes.
+app:    ldy #0
+        ldx bl
+:       lda (sp),y
+        beq :+
+        sta buf,x
+        inx
+        iny
+        bne :-
+:       stx bl
+        rts
+
+; sp to line t's value; carry set if it has none.
+value:  ldx t
+        cpx #L_SKILL
+        bne :+
+        ldx sk
+        lda sk_lo,x
+        sta sp
+        lda sk_hi,x
+        sta sp + 1
+        clc
+        rts
+.ifndef DUME_RELEASE
+:       lda ep
+        cpx #L_EP
+        beq @dig
         lda map
-        ora #'0'
-        ldy #0
-        sta (ptr),y
-        ldx line_row + L_KIT
-        lda #26
-        jsr at
+        cpx #L_MAP
+        beq @dig
+        cpx #L_KIT
+        bne :+
         ldx #<m_no
         ldy #>m_no
         lda kit_on
-        beq :+
+        beq @sp
         ldx #<m_yes
         ldy #>m_yes
-:       stx sp
+@sp:    stx sp
         sty sp + 1
-        lda #$FF                        ; (puts keeps the colours)
-        sta col
-        jmp puts
+        clc
+        rts
+@dig:   ora #'0'
+        sta dig
+        lda #0
+        sta dig + 1
+        ldx #<dig
+        ldy #>dig
+        bne @sp
 .endif
+:       sec
+        rts
+
+; Row A cleared, and the text at sp (in colour col) centred on it.
+centre: tax
+        stx t + 1
+        lda #0
+        jsr at
+        ldy #39
+        lda #' '
+:       sta (ptr),y
+        dey
+        bpl :-
+        ldy #0                          ; its length
+:       lda (sp),y
+        beq :+
+        iny
+        bne :-
+:       sty bl
+        sec
+        lda #40
+        sbc bl
+        lsr
+        ldx t + 1
+        jsr at
+        jmp puts
 
 ; The picture: its palette (entries 0-15) and bitmap to VIC-X, layer 0 on
 ; behind the text screen (the VIC-II's black background transparent; entry
@@ -647,18 +735,8 @@ puts:   ldy #0
 status: stx sp
         sty sp + 1
         sta col
-        ldx #ROW_STATUS
-        lda #0
-        jsr at
-        ldy #39
-        lda #' '
-:       sta (ptr),y
-        dey
-        bpl :-
-        ldx #ROW_STATUS
-        lda #2
-        jsr at
-        jmp puts
+        lda #ROW_STATUS
+        jmp centre
 
 UCI_PATIENCE = 255                      ; a 16 MB image takes seconds, and after a game the turbo is on
 .include "uci.inc"
@@ -666,26 +744,48 @@ UCI_PATIENCE = 255                      ; a 16 MB image takes seconds, and after
 .rodata
 .include "dume_menu.inc"                ; GO_DIR, GO_DIR_LEN, GO_E1M1, GO_E1M1_LEN (build.py)
 ; the fixed texts: row, column, colour, then the text (a row of $FF ends them)
-texts:  .byte 12, 11, 0, "NEW GAME", 0
+.macro TEXT row, colour, str                ; centred
+        .byte row, (40 - .strlen(str)) / 2, colour, str, 0
+.endmacro
+texts:
 .ifndef DUME_RELEASE
-        .byte 14, 11, C_DEBUG, "DEBUG", 0
-        .byte 15, 11, 0, "EPISODE      <     >", 0
-        .byte 16, 11, 0, "MAP          <     >", 0
-        .byte 17, 11, 0, "FULL KIT     <     >", 0
-        .byte 19, 11, C_DIM, "MULTIPLAYER  TO COME", 0
-        .byte 21, 1, C_DIM, "UP, DOWN: CHOOSE   LEFT, RIGHT: CHANGE", 0
+        TEXT 15, C_DEBUG, "DEBUG"
+        TEXT 20, C_DIM, "MULTIPLAYER: TO COME"
 .else
-        .byte 14, 11, C_DIM, "MULTIPLAYER  TO COME", 0
-        .byte 21, 12, C_DIM, "UP, DOWN: CHOOSE", 0
+        TEXT 15, C_DIM, "MULTIPLAYER: TO COME"
 .endif
-        .byte 22, 10, C_DIM, "FIRE OR RETURN: PLAY", 0
-        .byte 24, 9, C_DIM, "FOR THE C64 WITH VIC-X", 0
+        TEXT 21, C_DIM, "UP, DOWN: CHOOSE   LEFT, RIGHT: CHANGE"
+        TEXT 22, C_DIM, "FIRE OR RETURN: PLAY"
+        TEXT 24, C_DIM, "FOR THE C64 WITH VIC-X"
         .byte $FF
+lab_lo:  .byte <m_new, <m_skill         ; the lines' names
 .ifndef DUME_RELEASE
-line_row: .byte 12, 15, 16, 17
-.else
-line_row: .byte 12
+         .byte <m_ep, <m_map, <m_kit
 .endif
+lab_hi:  .byte >m_new, >m_skill
+.ifndef DUME_RELEASE
+         .byte >m_ep, >m_map, >m_kit
+.endif
+m_new:   .byte "NEW GAME", 0
+m_skill: .byte "SKILL: ", 0
+m_ep:    .byte "EPISODE: ", 0
+m_map:   .byte "MAP: ", 0
+m_kit:   .byte "FULL KIT: ", 0
+.ifndef DUME_RELEASE
+line_row: .byte 12, 13, 16, 17, 18
+.else
+line_row: .byte 12, 13
+.endif
+sk_of:   .byte 3, 4, 5, 1, 2            ; the game's skill (SKILL) to sk, 1 to 5
+skill_of = * - 1                        ; and back, from sk
+         .byte 3, 4, 0, 1, 2
+sk_lo:   .byte 0, <m_sk1, <m_sk2, <m_sk3, <m_sk4, <m_sk5
+sk_hi:   .byte 0, >m_sk1, >m_sk2, >m_sk3, >m_sk4, >m_sk5
+m_sk1:   .byte "PLEASE DON'T KILL ME!", 0    ; Freedoom's names
+m_sk2:   .byte "WILL THIS HURT?", 0
+m_sk3:   .byte "BRING ON THE PAIN.", 0
+m_sk4:   .byte "EXTREME CARNAGE.", 0
+m_sk5:   .byte "MAYHEM!", 0
 pic:    .incbin "dume_title.bin"        ; 16 palette entries, then the bitmap (tools/dume_title.py)
 row_lo: .repeat 25, r
         .byte <(SCREEN + 40 * r)
@@ -694,7 +794,7 @@ row_hi: .repeat 25, r
         .byte >(SCREEN + 40 * r)
         .endrepeat
 m_yes:   .byte "YES", 0
-m_no:    .byte " NO", 0
+m_no:    .byte "NO", 0
 m_dume:  .byte "DUME"
 sys:     .byte $9E, "2061"
 m_load:  .byte "LOADING", 0
@@ -719,6 +819,10 @@ flen:    .res 1
 len:     .res 2 + 9                     ; the program's length, then its first bytes
 sig:     .res 4
 sel:     .res 1                         ; the chosen line
+sk:      .res 1                         ; the skill, 1 to 5
+buf:     .res 40                        ; a line, as it is drawn
+bl:      .res 1                         ; its length
+dig:     .res 2                         ; a digit, as a text
 ep:      .res 1
 map:     .res 1
 kit_on:  .res 1

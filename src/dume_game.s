@@ -1094,6 +1094,13 @@ kdown:    .res 1
 kprev:    .res 1
 kedge:    .res 1
 gstate:   .res 1                ; 1: the level is done
+.ifndef DUME_PROF
+skf:      .res 1                ; the skill (game_init): bit 7 twice the ammunition, 6 attacks twice as often
+sk2:      .res 1                ; and bit 7 half the damage, 6 monsters walking twice as fast
+.else
+skf = t0                        ; (a profiling build: game_init's alone)
+sk2 = t1
+.endif
 pstat:                          ; the counts pickups add to: health, armour, bullets, shells, rockets (+7)
 health:   .res 1
 armour:   .res 1

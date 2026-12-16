@@ -127,8 +127,8 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   is cut to 160 x 200 in 16 colours by `tools/dume_title.py` and shown on
   VIC-X layer 0 as a 4-bit bitmap behind the text screen (VRAM 0, which
   the game clears; the game loads its own palette). Up and down (cursor
-  keys or a joystick in port 2) choose a line: NEW GAME (E1M1), then the
-  debug lines episode, map and full kit, which a release build
+  keys or a joystick in port 2) choose a line: NEW GAME (E1M1), SKILL,
+  then the debug lines episode, map and full kit, which a release build
   (`DUME_RELEASE=1` when building) leaves out; left and right change
   them; fire, return or space plays. It loads that level's image through the command interface
   (`dume-hd.reu` for E1M1, else `dume-eXmY.reu`, from the folder on show,
@@ -140,6 +140,35 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   so and stays. Without the command interface (VICE) it plays the level
   the REU holds. It sets the machine up again itself (VIC-X off, the SID
   quiet, the KERNAL's IOINIT, RESTOR and CINT), as the game starts it.
+  Every line is centred, the chosen one between marks ("> SKILL:
+  MAYHEM! <").
+- **Skills (2026-12-16):** five, by Freedoom's own names (Doom's may not
+  be used): 1 PLEASE DON'T KILL ME!, 2 WILL THIS HURT?, 3 BRING ON THE
+  PAIN. (at first), 4 EXTREME CARNAGE., 5 MAYHEM!. The menu writes the
+  skill to `SKILL` ($02B0, after `CARRY`: 0-4 for skills 3, 4, 5, 1, 2, so
+  a cleared $02B0 is skill 3), where it stays from level to level and back
+  to the menu. A level keeps two sets of things, medium (map flag 2) and
+  easy (flag 1); the converter writes a start state for each (`LV0_X`,
+  `LV0_X + LV0_STEP`) and `zn_level` copies the skill's. Skills 1-2 play
+  the easy things, 3-5 the medium ones. The hard things (flag 4 alone)
+  are left out: keeping them cost about 20 levels zones or shades (E1M1
+  went from 1 zone to 3) and E4M7, E4M9 stopped building; the user chose
+  easy and medium only. A zone's things are counted as the most of either
+  set (a thing not in the skill's set is gone, kind 0, and the zone
+  switch skips it). E4M9 cannot hold both sets (72 zones): the converter
+  falls back to the medium things alone there (`SETS`), and its easy
+  skills play them. Besides the things: skill 1 halves the damage taken
+  and doubles ammunition picked up; 4 halves the wait between a
+  monster's attacks; 5 does that, doubles ammunition and doubles the
+  monsters' walking speed. The respawning monsters of the original's
+  hardest skill are not done. `game_init` (overlay) writes `skf`, `sk2`,
+  the monster and boss counts, and `pk_add` and `mon_speed` from its own
+  copies (doubled where the skill says), so only the half damage and the
+  shorter wait cost MAIN (10 bytes, left out of `DUME_PROF` builds).
+  Checked in VICE (E1M1 from the menu at skills 1, 3, 4, 5: `SKILL`,
+  `skf`, `sk2`, the monster count and the monsters loaded, 17 easy and
+  29 medium); not yet on the board. Changes against before: E1M4 7 shades
+  (was 8), E4M7 37 zones (35); E2M5, E3M4 and E4M3 have fewer zones.
 - **Run/stop in the game** asks "QUIT TO THE MENU? Y OR N" in the status
   bar, the game waiting and quiet. Y copies the menu from `MENU_X` over the
   program (from the overlay, which the menu does not reach) and starts it;
@@ -149,9 +178,12 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   the menu, and `DUME_QUITTEST`'s quit back to it); not yet on the board.
   The command interface must be on for the game too: any level with a next
   one stops at start without it (E4M8 does not check).
-  Room after it: MAIN has 41 bytes free (normal), 26 (`DUME_BENCH`), 4
+  Room after it: MAIN had 41 bytes free (normal), 26 (`DUME_BENCH`), 4
   (`DUME_BENCH DUME_PROF`, which leaves run/stop out); the overlay
-  $D80 - $CB2 = 206. The menu is 18,262 bytes (18,012 in a release
+  $D80 - $CB2 = 206. The skills (2026-12-16) took 10 more of MAIN (not in
+  `DUME_PROF` builds) and about 90 of the overlay. E3M7's `DUME_PROF`
+  builds did not link before them either (RODATA 3 bytes over, the
+  variables into the profile). The menu is 18,496 bytes (18,377 in a release
   build), most of it the picture; `quit_ask` takes one up to $7600 - $0801.
 - Upload by FTP to `/SD/vicx-demos/` under your own file names. This
   session's are `dume-hd.prg`, `dume-hd.reu` (E1M1) and `dume-e1m2.reu` ...
