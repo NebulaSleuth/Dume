@@ -789,6 +789,7 @@ ZREC = 32                        # a zone's entry in the zone table
 NZMAX = 48
 OVL_X = 0xFD0000                 # the program's overlay (dume.s), copied there at start
 PRG_X = 0xFE0000                 # the program itself (build.py), for the level chain
+MENU_X = 0xFF0000                # the menu (build.py, dume_menu.s), for run/stop's quit
 DATA_END = OVL_X
 
 
@@ -1546,6 +1547,7 @@ def write_inc(info, path):
               f"LIDS_X        = ${info['lids_x']:06X}     ; the loaded zone's things' level numbers",
               f"OVL_X         = ${OVL_X:06X}     ; the overlay, copied there at start",
               f"PRG_X         = ${PRG_X:06X}     ; the program (build.py): length, then from $0801",
+              f"MENU_X        = ${MENU_X:06X}     ; the menu (build.py): the same",
               f"VIEWZ_EYE     = {info['viewz']}",
               f"GRID_ORG_X    = {info['grid_org'][0]}",
               f"GRID_ORG_Y    = {info['grid_org'][1]}",
