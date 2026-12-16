@@ -70,7 +70,8 @@ NLINES = 1
 .endif
 ROW_STATUS = 23
 ROW_LOAD   = 17                     ; the loading line, in the dark below the logo
-COL_LOAD   = (40 - 13 - 16) / 2     ; its text and bar (29 columns) centred: 5
+COL_LOAD   = (40 - 8 - 16) / 2      ; its text and bar centred: "LOADING " (8)
+COL_LOAD_AT = (40 - 13 - 16) / 2    ; or "LOADING EXMY " (13), the debug lines' other levels
 C_DIM  = 12                             ; mid grey
 C_TEXT = 15                             ; light grey
 C_SEL  = 7                              ; yellow
@@ -251,9 +252,20 @@ play:   lda kit_on                      ; the full kit, as if brought from the l
         lda map
         ora #'0'
         sta name + 8
+        lda ep                          ; tmp: 0 for E1M1
+        eor #1
+        sta tmp
+        lda map
+        eor #1
+        ora tmp
+        sta tmp
         jsr blank                       ; the picture alone, and what is loading, centred
-        ldx #ROW_LOAD                   ; below the logo: "LOADING EXMY " and 16 blocks
-        lda #COL_LOAD
+        ldx #COL_LOAD                   ; below the logo: "LOADING " and 16 blocks for a new
+        lda tmp                         ; game, "LOADING EXMY " and 16 for another level
+        beq :+
+        ldx #COL_LOAD_AT
+:       txa
+        ldx #ROW_LOAD
         jsr at
         ldy #13 + 16 - 1                ; all of it bright
         lda #C_TEXT
@@ -267,6 +279,12 @@ play:   lda kit_on                      ; the full kit, as if brought from the l
         lda #C_TEXT
         sta col
         jsr puts
+        iny
+        lda tmp
+        beq :+
+        lda #$05                        ; E
+        sta (ptr),y
+        iny
         lda name + 6
         sta (ptr),y                     ; (puts leaves ptr and Y at the text's end)
         iny
@@ -277,7 +295,7 @@ play:   lda kit_on                      ; the full kit, as if brought from the l
         sta (ptr),y
         iny
         iny
-        sty dots
+:       sty dots
         lda ep
         cmp #1
         bne :+
@@ -679,7 +697,7 @@ m_yes:   .byte "YES", 0
 m_no:    .byte " NO", 0
 m_dume:  .byte "DUME"
 sys:     .byte $9E, "2061"
-m_load:  .byte "LOADING E", 0
+m_load:  .byte "LOADING", 0
 m_fail:  .byte "THAT LEVEL'S IMAGE DID NOT LOAD", 0
 m_bad:   .byte "THE REU HOLDS NO DUME LEVEL", 0
 m_nouci: .byte "NO COMMAND INTERFACE: THE REU'S LEVEL", 0
