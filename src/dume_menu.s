@@ -585,7 +585,7 @@ texts_draw:
         jmp @txt
 
 ; The lines, each centred on its row: its name and value, the chosen one
-; bright between marks ("> SKILL: MAYHEM! <").
+; bright between marks ("> MAYHEM! <").
 lines:  ldx #NLINES - 1
 @line:  stx t
         lda #' '                        ; the mark, or room for it
@@ -798,7 +798,7 @@ lab_hi:  .byte >m_new, >m_skill
          .byte >m_ep, >m_map, >m_kit
 .endif
 m_new:   .byte "NEW GAME", 0
-m_skill: .byte "SKILL: ", 0
+m_skill: .byte 0                       ; (the skill line is its name alone)
 m_ep:    .byte "EPISODE: ", 0
 m_map:   .byte "MAP: ", 0
 m_kit:   .byte "FULL KIT: ", 0
