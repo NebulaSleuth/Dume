@@ -1047,7 +1047,11 @@ irq:    pha
         pla
         tax
         lda pendok
+.ifdef DUME_NET
+        beq @net
+.else
         beq @out
+.endif
         txa
         pha
         ldx pendbuf
@@ -1068,6 +1072,13 @@ irq:    pha
         sta pendok
         pla
         tax
+.ifdef DUME_NET
+@net:   txa                             ; one command to the relay, after the flip
+        pha
+        jsr net_irq                     ; (keeps Y)
+        pla
+        tax
+.endif
 @out:   pla
         sta $01
         pla
@@ -5691,9 +5702,8 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         jsr keys
 .if .defined(DUME_NET)
 .ifndef DUME_NETTEST
-        jsr inp_read                    ; what this machine sends (the relay's step 3)
-        lda inp
-        sta linp
+        jsr inp_read                    ; what this machine sends
+        jsr linp_set
 .endif
 @step:  jsr ring_take                   ; every player's byte from the ring
 .elseif .defined(DUME_REPLAY)
@@ -5703,6 +5713,9 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
 @step:
 .endif
         jsr pl_steps
+.ifdef DUME_NET
+        jsr net_sum
+.endif
 .ifdef DUME_REPLAY
         jsr rp_sum
 .endif
@@ -6038,6 +6051,13 @@ net_start:
         sta linp
         lda #NET_DELAY
         sta delay
+        lda #$FF                        ; no checksum yet
+        sta sum_step
+        sta sum_step + 1
+        lda #1
+        sta lsent
+        lda #0
+        sta ns_n
         ldx #RING - 1
         lda #$80                        ; (step 0-31's tag is 0)
 :       sta rtag,x
@@ -6186,6 +6206,7 @@ pl_leave:
 ; Step rs_st (16 bits; its bytes in rs_in) into the ring, if it is one the
 ; ring has room for and not played yet; then `held' moves on over the
 ; steps held in order.  A step held already is written again (the same).
+; (Called in the IRQ: no zero page of the main loop's.)
 ring_put:
         sec
         lda rs_st
@@ -6225,12 +6246,12 @@ ring_put:
         lda held + 1
         ldx held
         jsr tag_of
-        sta t0
+        sta rg_d
         lda held
         and #RING - 1
         tax
         lda rtag,x
-        cmp t0
+        cmp rg_d
         bne @out
         inc held
         bne @h
@@ -6239,13 +6260,365 @@ ring_put:
 @out:   rts
 
 ; A = the tag of step A:X (high:low): the step >> RING_SH, 8 bits.
-tag_of: sta t1
+tag_of: sta rg_t
         txa
         .repeat RING_SH
-        lsr t1
+        lsr rg_t
         ror
         .endrepeat
         rts
+
+
+; --- the relay, in the frame IRQ ------------------------------------------------------
+; One command-interface command an IRQ (60 a second on the board), as Arena
+; does one a frame: the IRQ collects the last one's reply when it is done,
+; then sends what is due (HELLO every 30 IRQs in the lobby, INPUT every 4 in
+; the match: 15 a second; RESULT and INPUT in turn when the round is over)
+; or READs a datagram.  STEPS go into the ring; anything else into the
+; mailbox (mbox, mbox_n its length) for the main loop, which empties it;
+; while it is full the rest are dropped (the relay repeats what matters).
+; nmode: 0 off (no socket: VICE, or before the lobby), 1 the lobby, 2 the
+; match, 3 the round over, 4 leaving (BYE, then off).  nhold: the main loop
+; is using the command interface (net_quiet).
+NET_T      = $03                        ; the command interface's network target
+N_READ     = $10
+N_WRITE    = $11
+UST_BUSY   = $01
+UST_DACC   = $02
+UST_ERR    = $08
+UST_STATE  = $30
+UST_STATAV = $40
+UST_DATAAV = $80
+UCT_PUSH   = $01
+UCT_DACC   = $02
+UCT_CLRERR = $08
+NS_IDLE    = 0
+NS_WRITE   = 1
+NS_READ    = 2
+NRMAX      = 80                         ; a READ's most: STEPS is 69, START 41
+NRBUF      = NRMAX + 2                  ; (the reply: 2 bytes of length, then the datagram)
+MBOX       = 48
+NM_OFF     = 0
+NM_LOBBY   = 1
+NM_MATCH   = 2
+NM_OVER    = 3
+NM_BYE     = 4
+
+net_irq:
+        lda nmode
+        beq @no
+        lda nhold
+        beq :+
+@no:    rts
+:       tya
+        pha
+        inc ntick
+        lda ns
+        beq @issue
+        jsr u_ready
+        bcc @done                       ; the last one still runs
+        jsr u_collect
+        lda ns
+        cmp #NS_READ
+        bne :+
+        jsr on_read
+:       lda #NS_IDLE
+        sta ns
+@issue: lda nmode
+        cmp #NM_BYE
+        beq @bye
+        ldx #30                         ; HELLO twice a second
+        cmp #NM_LOBBY
+        beq :+
+        ldx #4                          ; INPUT 15 times a second
+:       stx nper
+        sec
+        lda ntick
+        sbc nlast
+        cmp nper
+        bcc @read
+        lda ntick
+        sta nlast
+        lda nmode
+        cmp #NM_LOBBY
+        beq @hello
+        cmp #NM_OVER
+        bne @input
+        lda ntog
+        eor #1
+        sta ntog
+        beq @input
+        ldx #<fbuf                      ; RESULT
+        ldy #>fbuf
+        lda #12
+        bne @send
+@hello: ldx #<hbuf
+        ldy #>hbuf
+        lda #34
+        bne @send
+@bye:   lda #NM_OFF
+        sta nmode
+        ldx #<bye_m
+        ldy #>bye_m
+        lda #1
+@send:  jsr n_write
+        jmp @done
+@input: jsr n_input
+        jmp @done
+@read:  jsr n_read
+@done:  pla
+        tay
+        rts
+
+; INPUT: the first step not held, the local byte, the last checksum.
+n_input:
+        lda #'I'
+        sta ibuf
+        lda held
+        sta ibuf + 1
+        lda held + 1
+        sta ibuf + 2
+        lda linp
+        sta ibuf + 3
+        lda #1                          ; (linp_set may change it now)
+        sta lsent
+        ldx #3
+:       lda sum_step,x
+        sta ibuf + 4,x
+        dex
+        bpl :-
+        ldx #<ibuf
+        ldy #>ibuf
+        lda #8
+; WRITE_SOCKET: the datagram at Y:X, A bytes, then start it.
+n_write:
+        sta nlen
+        stx @src + 1
+        sty @src + 2
+        lda #NET_T
+        sta UCI_CMD
+        lda #N_WRITE
+        sta UCI_CMD
+        lda nsock
+        sta UCI_CMD
+        ldx #0
+@src:   lda $FFFF,x                     ; (the datagram's address, written above)
+        sta UCI_CMD
+        inx
+        cpx nlen
+        bne @src
+        lda #NS_WRITE
+        bne n_push
+; READ_SOCKET: one datagram, NRMAX bytes at most.
+n_read: lda #NET_T
+        sta UCI_CMD
+        lda #N_READ
+        sta UCI_CMD
+        lda nsock
+        sta UCI_CMD
+        lda #NRMAX
+        sta UCI_CMD
+        lda #0
+        sta UCI_CMD
+        lda #NS_READ
+n_push: sta ns
+        lda #UCT_PUSH
+        sta UCI_CTRL
+        rts
+
+; Carry set: the command has finished.
+u_ready:
+        lda UCI_CTRL
+        tax
+        and #UST_STATE
+        cmp #$10
+        beq :+
+        txa
+        and #UST_BUSY
+        bne :+
+        sec
+        rts
+:       clc
+        rts
+
+; The reply into nrbuf (NRBUF bytes kept, the rest read and dropped; nrlen
+; how many kept), the status's first two characters into nst ("00": done).
+u_collect:
+        lda UCI_CTRL
+        and #UST_ERR
+        beq :+
+        lda #UCT_CLRERR
+        sta UCI_CTRL
+:       ldx #0
+@data:  lda UCI_CTRL
+        and #UST_DATAAV
+        beq @stat
+        lda UCI_RESP
+        cpx #NRBUF
+        bcs @data
+        sta nrbuf,x
+        inx
+        bne @data
+@stat:  stx nrlen
+        ldx #0
+@st:    lda UCI_CTRL
+        and #UST_STATAV
+        beq @end
+        lda UCI_STAT
+        cpx #2
+        bcs @st
+        sta nst,x
+        inx
+        bne @st
+@end:   lda UCI_CTRL                    ; acknowledge (a reply here is one block)
+        and #UST_STATE
+        beq @idle
+        lda #UCT_DACC
+        sta UCI_CTRL
+:       lda UCI_CTRL
+        and #UST_DACC
+        bne :-
+@idle:  rts
+
+; A datagram read: STEPS into the ring (in the match), anything else into
+; the mailbox.
+on_read:
+        lda nrlen
+        cmp #3
+        bcc @out
+        lda nrbuf + 1                   ; $FFFF: nothing came
+        bne @out
+        ldx nrbuf
+        beq @out
+        lda nrbuf + 2
+        cmp #'T'
+        beq on_steps
+        lda mbox_n
+        bne @out                        ; full: dropped
+        cpx #MBOX + 1
+        bcs @out
+        stx t9n
+        ldx #0
+:       lda nrbuf + 2,x
+        sta mbox,x
+        inx
+        cpx t9n
+        bne :-
+        stx mbox_n
+@out:   rts
+
+; STEPS: first (2), count, 4 bytes a step, then the steps.
+on_steps:
+        lda nmode
+        cmp #NM_MATCH
+        bcc @out
+        lda nrbuf + 6
+        cmp #4
+        bne @out
+        lda nrbuf + 5
+        beq @out
+        cmp #17
+        bcs @out
+        sta t9n
+        asl
+        asl
+        adc #5                          ; (carry clear: count <= 16)
+        cmp nrbuf                       ; the length must fit
+        bne @out
+        lda nrbuf + 3
+        sta rs_st
+        lda nrbuf + 4
+        sta rs_st + 1
+        ldx #7
+@row:   lda nrbuf,x
+        sta rs_in
+        lda nrbuf + 1,x
+        sta rs_in + 1
+        lda nrbuf + 2,x
+        sta rs_in + 2
+        lda nrbuf + 3,x
+        sta rs_in + 3
+        stx t9x
+        jsr ring_put
+        lda t9x
+        clc
+        adc #4
+        tax
+        inc rs_st
+        bne :+
+        inc rs_st + 1
+:       dec t9n
+        bne @row
+@out:   rts
+
+bye_m:  .byte "B"
+
+; The main loop takes the command interface (to load the next level): the
+; IRQ leaves it alone from now, and a command it left running is finished.
+net_quiet:
+        lda #1
+        sta nhold
+        lda nmode
+        beq @out
+        lda ns
+        beq @out
+:       jsr u_ready
+        bcc :-
+        jsr u_collect
+        lda #NS_IDLE
+        sta ns
+@out:   rts
+
+; linp, the byte INPUT sends, from inp: a weapon's pick or a use not sent
+; yet stays (a frame can be shorter than the 4 IRQs between INPUTs).
+linp_set:
+        lda inp
+        php
+        sei
+        ldx lsent
+        bne @new                        ; the last one went: this one
+        sta t9n
+        lda linp
+        and #INP_PICK
+        cmp #INP_PICK
+        beq @keep                       ; a pick not sent: kept as it is
+        lda linp
+        and #INP_USE
+        ora t9n
+@new:   sta linp
+        lda #0
+        sta lsent
+@keep:  plp
+        rts
+
+; Every 15th step a checksum of the state every machine shares (the players'
+; records, not the working set, which is each machine's own player), for
+; INPUT to carry; the step and the sum written together (the IRQ reads them).
+net_sum:
+        inc ns_n
+        lda ns_n
+        cmp #15
+        bcc @out
+        lda #0
+        sta ns_n
+        ldx #ns_tab - rp_tab
+        lda #ns_end - rp_tab
+        jsr sum_state
+        php
+        sei
+        sec
+        lda played
+        sbc #1
+        sta sum_step
+        lda played + 1
+        sbc #0
+        sta sum_step + 1
+        lda rp_s
+        sta sum_val
+        lda rp_s + 1
+        sta sum_val + 1
+        plp
+@out:   rts
 
 .ifdef DUME_NETTEST
 ; The test's relay: each call makes nt_pat's next count of steps (fewer
@@ -6561,9 +6934,41 @@ rp_sum: inc rp_n
         bne rp_ret
         lda #0
         sta rp_n
+        tax
+        lda #rp_end - rp_tab
+        jsr sum_state
+        ldx rp_i
+        lda rp_s
+        sta RLOG,x
+        lda rp_s + 1
+        sta RLOG + 1,x
+        inx
+        inx
+        stx rp_i
+rp_log: txa                             ; (a breakpoint here: a checksum is done)
+        lsr
+        sta RLOG - 1
+.ifdef RP_STOPAT                        ; (a test may stop after so many checksums)
+        cpx #2 * RP_STOPAT
+        beq rp_stop
+.endif
+        cpx #2 * 88                     ; (88 at most: RESULTS + 176 on is the play's timing block, rbase)
+        beq rp_stop
+rp_ret: rts
+rp_stop:
+        jmp rp_stop
+rp_n:   .byte 0
+rp_i:   .byte 0
+.endif
+
+.if .defined(DUME_REPLAY) .or .defined(DUME_NET)
+; rp_s: a 16-bit sum of the state the table's entries from X up to A
+; (offsets in rp_tab) name: each byte rotated in and added.
+sum_state:
+        sta sum_stop
+        lda #0
         sta rp_s
         sta rp_s + 1
-        tax
 @r:     lda rp_tab,x
         sta t6
         lda rp_tab + 1,x
@@ -6597,28 +7002,9 @@ rp_sum: inc rp_n
         clc
         adc #4
         tax
-        cpx #rp_end - rp_tab
+        cpx sum_stop
         bne @r
-        ldx rp_i
-        lda rp_s
-        sta RLOG,x
-        lda rp_s + 1
-        sta RLOG + 1,x
-        inx
-        inx
-        stx rp_i
-rp_log: txa                             ; (a breakpoint here: a checksum is done)
-        lsr
-        sta RLOG - 1
-.ifdef RP_STOPAT                        ; (a test may stop after so many checksums)
-        cpx #2 * RP_STOPAT
-        beq rp_stop
-.endif
-        cpx #2 * 88                     ; (88 at most: RESULTS + 176 on is the play's timing block, rbase)
-        beq rp_stop
-rp_ret: rts
-rp_stop:
-        jmp rp_stop
+        rts
 rp_tab: .word px, 6                     ; the viewer's place and angle
         .word pstat, 8                  ; health ... rockets
         .word seed, 2
@@ -6632,9 +7018,16 @@ rp_tab: .word px, 6                     ; the viewer's place and angle
         .word pl_rec, NPL * RECL        ; the players
 .endif
 rp_end:
-rp_n:   .byte 0
-rp_i:   .byte 0
+ns_tab: .word seed, 2                   ; (the network's: no working set, each machine's own)
+        .word kills, 1
+        .word th_x, th_tm + MAP_MAXTH - th_x
+        .word fl_lo, ce_hi + MAP_NSECT - fl_lo
+        .word mv_st, MAP_NMOVERS
+        .word ln_kind, MAP_NLINES
+        .word pl_rec, NPL * RECL
+ns_end:
 rp_s:   .word 0
+sum_stop: .byte 0
 .endif
 
 TURN  = 400                     ; binary angle units a VIC-X frame
@@ -7183,6 +7576,31 @@ playing:  .res 1                ; 1: the delay's steps came
 linp:     .res 1                ; the local input byte, to send
 rs_st:    .res 2                ; ring_put's step
 rs_in:    .res 4                ; and its bytes
+rg_d:     .res 1                ; ring_put's and tag_of's own scratch
+rg_t:     .res 1
+sum_step: .res 2                ; the last checksum's step ($FFFF: none) and sum: INPUT's
+sum_val:  .res 2
+ns_n:     .res 1                ; steps since the last checksum
+lsent:    .res 1                ; 1: linp has gone in an INPUT
+nmode:    .res 1                ; NM_*: what the IRQ does
+nhold:    .res 1                ; 1: the main loop has the command interface
+nsock:    .res 1                ; the socket
+ns:       .res 1                ; NS_*: the command running
+ntick:    .res 1                ; IRQs
+nlast:    .res 1                ; the IRQ of the last send
+nper:     .res 1
+ntog:     .res 1
+nlen:     .res 1
+nrlen:    .res 1
+nst:      .res 2                ; the last command's status, 2 characters
+t9n:      .res 1                ; the IRQ's own scratch
+t9x:      .res 1
+mbox_n:   .res 1                ; the mailbox: a datagram's length, 0 empty
+mbox:     .res MBOX
+nrbuf:    .res NRBUF            ; a READ's reply
+ibuf:     .res 8                ; INPUT
+hbuf:     .res 34               ; HELLO (the lobby, step 4)
+fbuf:     .res 12               ; RESULT (step 5)
 .ifdef DUME_NETTEST
 nt_pi:    .res 1
 nt_k:     .res 1

@@ -783,6 +783,9 @@ th_get: lda th_x,x
 ; command interface or no image.
 zn_next:
 .if NEXT_LEN > 0
+.ifdef DUME_NET
+        jsr net_quiet                   ; (the IRQ's relay commands stop)
+.endif
         lda UCI_CMD
         cmp #UCI_ID
         beq :+

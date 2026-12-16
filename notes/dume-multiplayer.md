@@ -632,7 +632,8 @@ of BSS, more than the 1.2 KB guessed.
    a `$FF` slot leaves. Replay checksums must match the stage-3 logs.
    (Done 2026-12-16: "The step ring, built" below.)
 3. **The IRQ state machine** (INPUT/READ, the mailbox, `net_hold`),
-   ported from Arena.
+   ported from Arena. (Built 2026-12-16, not run: "The IRQ state machine,
+   built" below.)
 4. **The lobby and START** in the overlay; seed, slot, `me`.
 5. **RESULT, END and the chain**, kills and deaths per player, CARRY.
 6. **The menu's MULTIPLAYER line**: name, group, level; VICX.RLY and the
@@ -674,6 +675,41 @@ and 173 of BSS; a build without it is byte for byte the same.
 Not tested: the ring with the real clock (`DUME_NETTEST` needs
 `DUME_JOYTEST`, whose clock is 2 steps a frame); `DUME_NET` alone waits
 for ever until the IRQ fills the ring (step 3).
+
+### The IRQ state machine, built (2026-12-16)
+
+Not run anywhere yet: VICE has no command interface, and the socket is
+opened only in step 4, so `nmode` stays 0 and the IRQ does nothing. It is
+Arena's `net_poll` / `uci_*` / `on_steps`, moved into the frame IRQ
+(`net_irq`, after the buffer flip):
+
+- One command an IRQ. `nmode` 1 (the lobby): HELLO from `hbuf` every 30
+  IRQs; 2 (the match): INPUT every 4 (15 a second); 3 (the round over):
+  RESULT from `fbuf` and INPUT in turn; 4: BYE, then off. A READ (80 bytes
+  at most) on every other IRQ.
+- STEPS (checked: 4 bytes a step, 1-16 steps, the length) go to
+  `ring_put` row by row, only in the match. Anything else goes to the
+  mailbox (`mbox`, `mbox_n`) if it is empty, for the main loop (step 4).
+- INPUT: `held`, `linp`, `sum_step`, `sum_val`. `linp_set` keeps a weapon
+  pick or a use that no INPUT has carried yet (a frame can be shorter than
+  the 4 IRQs between INPUTs); the IRQ sets `lsent`.
+- `net_sum`: every 15th step a checksum (`sum_state`, shared with the
+  replay's `rp_sum`) of `ns_tab`: the seed, kills, things, sectors, movers,
+  lines and every player's record, not the working set (`px` ... are each
+  machine's own player). Its step and value are written with interrupts
+  off. In the VICE ring replay the last is after step 1319, as it should.
+- `net_quiet` (in `zn_next`, before the next level's load): the IRQ leaves
+  the command interface alone and a command it left running is finished.
+- `ring_put` and `tag_of` use their own scratch (`rg_d`, `rg_t`): the
+  IRQ calls them.
+
+Room: `DUME_NET` now takes 1163 bytes of MAIN (1615 free) and 380 of BSS
+(it ends at $CD7B). The replays (one and two players, with and without the
+ring, and the leave) still give the stage-3 checksums.
+
+Not handled yet: a pick superseded at the relay by the next INPUT before
+a step was made from it (Arena has the same); errors from the command
+interface beyond clearing them.
 
 ### Testing
 
