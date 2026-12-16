@@ -155,6 +155,9 @@ game_init:
         ldx #0
         jsr pl_in
 .endif
+        ldx npl_on                      ; co-op: a match of two or more, even when
+        dex                             ; the others have left: a death respawns
+        stx coop
 .endif
         jmp hud
 

@@ -662,12 +662,13 @@ joystick script, slot 1 from `p2tab` (`DUME_P2TEST`), `$FF` from step
 |---|---|---|---|---|---|
 | one player | 22, the same as stage 3's | 74 | 62 | 6 | 32 |
 | two players | 88, the same as stage 3's | 280 | 240 | 6 | 120 |
-| two, slot 1 leaves at 600 | the first 40 the same | 130 | 110 | 6 | 56 |
+| two, slot 1 leaves at 600 | 88, the first 40 the same | 280 | 240 | 6 | 120 |
 
 In the last, player 2's thing is gone at step 600 and the local player,
-alone now, dies at step 603: one player gets YOU DIED, where two respawn.
-(Over the network a player left alone should perhaps go on respawning:
-a question below.) Room: `DUME_NET` costs 324 bytes of MAIN (2452 free)
+alone now, dies at step 603 and comes back at its start: a game that began
+with two or more players (`coop`, set in `game_init`) respawns a dead
+player to the level's end, even when the others have left (the user's
+choice, 2026-12-16; before, a lone player got YOU DIED). Room: `DUME_NET` costs 324 bytes of MAIN (2452 free)
 and 173 of BSS; a build without it is byte for byte the same.
 
 Not tested: the ring with the real clock (`DUME_NETTEST` needs
@@ -693,8 +694,7 @@ lock; nothing goes to /SD/vicx-demos.
 ### Questions for the user
 
 - (Answered: the vicx-kit has the switch, `DATA_NO_DISK`.)
-- A co-op player left alone (the others have left): game over at its
-  death as in single player (now), or respawn until the level ends?
+- (Answered: a co-op player left alone respawns until the level ends.)
 - Is the level picked in the menu and agreed by group code acceptable, or
   should the level come from the relay (it has no field for it: a game
   code per level, `DUM1`..., would be the only way)?

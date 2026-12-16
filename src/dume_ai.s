@@ -366,9 +366,8 @@ player_hurt:
 @dead:  lda #SND_PLDETH
         jsr snd_play
 .if NPL > 1
-        lda npl_on                      ; co-op: back at its start at the step's end (pl_after)
-        cmp #2
-        bcs @zero
+        lda coop                        ; co-op: back at its start at the step's end (pl_after),
+        bne @zero                       ; to the level's end, even when alone now
 .endif
         lda #2
         sta gstate

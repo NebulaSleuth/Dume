@@ -7167,6 +7167,7 @@ cur:      .res 1                ; the player in the working set
 me:       .res 1                ; the local player's slot
 tgt:      .res 1                ; mon_delta's player
 npl_on:   .res 1                ; players on
+coop:     .res 1                ; not 0: the game began with two or more (a death respawns)
 pl_dir:   .res 1                ; pl_in or pl_out
 pl_i:     .res 1
 md_p:     .res 1

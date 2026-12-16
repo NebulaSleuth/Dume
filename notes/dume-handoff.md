@@ -440,6 +440,8 @@ Verified on the board by the user unless marked.
   late, out of order and twice. VICE: one- and two-player replays give
   the stage-3 checksums; a leave removes the player. 324 bytes of MAIN.
   Nothing sends or receives yet (the IRQ, step 3).
+  A co-op game (`coop`: it began with two or more) respawns the dead to
+  the level's end, even a player the others have left alone.
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay
