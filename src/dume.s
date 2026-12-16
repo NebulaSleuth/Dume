@@ -296,6 +296,18 @@ NPL       = 1                   ; (a profiling build is short of room: one)
 NPL       = 4
 .endif
 
+.if NPL > 1
+; The players' arrays, in the cassette buffer ($0340-$03FF: nothing uses it
+; while the game runs; the menu's trampoline is there only before it starts).
+pl_rec  = $0340                 ; the players' records (PL_FIELDS), NPL * RECL
+pl_on   = pl_rec + 4 * 22       ; 1: the slot plays
+pl_inp  = pl_on + 4             ; its step's input byte
+pl_th   = pl_inp + 4            ; the thing it is drawn as (another player)
+msave   = pl_th + 4             ; mon_delta's nearest so far (mdx ... mdist)
+mbest   = msave + 10
+.assert mbest + 2 <= $0400, error, "the players' arrays run past the cassette buffer"
+.endif
+
 ; the game's steps
 .ifndef STEP_DT                         ; (a build may set them: STEP_DT=8 STEP_SLOW=1 is the old game in VICE)
 STEP_DT   = 4                   ; VIC-X frames a step: 15 a second at 60 Hz (the board)
@@ -5921,6 +5933,7 @@ pl_ahi: .hibytes PL_FIELDS
 RECL     = 22                   ; a record's bytes
 F_HEALTH = 9                    ; (health's place in it)
 pl_ofs: .byte 0, RECL, 2 * RECL, 3 * RECL
+.assert RECL = 22 .and NPL <= 4, error, "pl_rec's room ($0340) is for 4 records of 22"
 
 ; Player X's thing (another player, drawn as a thing): where it is now.
 pl_thing:
@@ -6807,12 +6820,6 @@ pl_dir:   .res 1                ; pl_in or pl_out
 pl_i:     .res 1
 md_p:     .res 1
 hurt_n:   .res 1
-mbest:    .res 2
-msave:    .res 10               ; mon_delta's nearest so far (mdx ... mdist)
-pl_on:    .res NPL              ; 1: the slot plays
-pl_inp:   .res NPL              ; its step's input byte
-pl_th:    .res NPL              ; the thing it is drawn as (another player)
-pl_rec:   .res NPL * RECL       ; the players' records (PL_FIELDS)
 .endif
 st_nodes: .res 2                ; this frame's counters
 st_ssecs: .res 2

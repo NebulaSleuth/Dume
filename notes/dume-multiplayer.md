@@ -429,9 +429,11 @@ would take up to half a second to notice the player.
 **Room first.** The overlay grew from $D80 to $1180 (its load copy may
 reach into the records' room, empty until `zone_once` has copied it to
 XRAM), and `activate` (303 bytes) and `pick` with its tables (what an
-item gives, about 270) moved there. E1M1, MAIN free: 111 (normal), 85
-(`DUME_BENCH`), 414 (`DUME_BENCH DUME_PROF`); overlay 273 left; BSS ends
-at $CEB5.
+item gives, about 270) moved there. The players' arrays (`pl_rec`,
+`pl_on`, `pl_inp`, `pl_th`, 110 bytes) are in the cassette buffer at
+$0340, free while the game runs: in the BSS, E3M7 (whose BSS is the
+largest) did not link. E1M1, MAIN free: 111 (normal), 85 (`DUME_BENCH`),
+414 (`DUME_BENCH DUME_PROF`); overlay 273 left; BSS ends at $CE45.
 
 **What it does** (`NPL` = 4 players; 1 in a profiling build, which
 keeps the old one-player code):
