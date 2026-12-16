@@ -130,7 +130,8 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   keys or a joystick in port 2) choose a line: NEW GAME (E1M1), SKILL,
   then the debug lines episode, map and full kit, which a release build
   (`DUME_RELEASE=1` when building) leaves out; left and right change
-  them; fire, return or space plays. It loads that level's image through the command interface
+  them; fire, return or space on NEW GAME or FULL KIT plays (on the
+  other lines it does nothing). It loads that level's image through the command interface
   (`dume-hd.reu` for E1M1, else `dume-eXmY.reu`, from the folder on show,
   home or `DUME_DIR`) and starts its program, with the full kit (200
   health and armour, the backpack, 250 bullets, 100 shells, 100 rockets,
@@ -184,7 +185,7 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   $D80 - $CB2 = 206. The skills (2026-12-16) took 10 more of MAIN (not in
   `DUME_PROF` builds) and about 90 of the overlay. E3M7's `DUME_PROF`
   builds did not link before them either (RODATA 3 bytes over, the
-  variables into the profile). The menu is 18,547 bytes (18,428 in a release
+  variables into the profile). The menu is 18,559 bytes (18,436 in a release
   build), most of it the picture; `quit_ask` takes one up to $7600 - $0801.
 - Upload by FTP to `/SD/vicx-demos/` under your own file names. This
   session's are `dume-hd.prg`, `dume-hd.reu` (E1M1) and `dume-e1m2.reu` ...

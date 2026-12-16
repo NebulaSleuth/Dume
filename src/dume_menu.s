@@ -13,8 +13,9 @@
 ; and the full kit (200 health and armour, the most bullets, shells and
 ; rockets, every weapon).  Multiplayer is to come (notes/dume-multiplayer.md).
 ; Up and down (cursor keys or a joystick in port 2) choose a line, left and
-; right change it, and fire, return or space plays: the level's REU image is loaded
-; through the Ultimate's command interface (from the folder on show, else
+; right change it, and fire, return or space on NEW GAME or FULL KIT
+; plays: the level's REU image is loaded through the Ultimate's command
+; interface (from the folder on show, else
 ; the home directory, else the folder the build names), then the level's
 ; own program copied from the image (at PRG_X) over this one and started,
 ; as the game does at an exit.  Without the command interface (VICE,
@@ -202,7 +203,8 @@ loop:   jsr GETIN
         lsr
         bcs @play
 @idle:  jmp loop
-@play:  jmp play
+@play:  jmp fire
+
 
 up:     ldx sel
         dex
@@ -269,6 +271,14 @@ step:   sty hi
         rts
 
 ; --- playing ----------------------------------------------------------------------
+fire:   ldx sel                         ; only NEW GAME and FULL KIT play
+        beq :+
+.ifndef DUME_RELEASE
+        cpx #L_KIT
+        beq :+
+.endif
+        jmp loop
+:
 play:   ldx sk                          ; the skill, as the game has it
         lda skill_of,x
         sta SKILL
