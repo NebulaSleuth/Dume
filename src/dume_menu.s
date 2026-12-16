@@ -248,6 +248,7 @@ play:   lda kit_on                      ; the full kit, as if brought from the l
         lda map
         ora #'0'
         sta name + 8
+        jsr blank                       ; the picture alone, and what is loading
         ldx #<m_load
         ldy #>m_load
         lda #C_TEXT
@@ -283,6 +284,7 @@ play:   lda kit_on                      ; the full kit, as if brought from the l
 :       sta flen
         jsr load
         bcc go
+        jsr draw                        ; the menu back
         ldx #<m_fail
         ldy #>m_fail
         lda #C_BAD
@@ -321,7 +323,8 @@ go:     lda #<sig                       ; the signature and the program's first 
         dex
         bpl :-
         bmi @go
-@bad:   ldx #<m_bad
+@bad:   jsr draw
+        ldx #<m_bad
         ldy #>m_bad
         lda #C_BAD
         jsr status
@@ -410,7 +413,7 @@ load:   lda #$0C                        ; abort anything pending
         jsr open
         bcc @load
         rts
-@load:  lda #0                          ; a megabyte at a time, a dot for each
+@load:  lda #0                          ; a megabyte at a time, a block of the bar for each
         sta c_mb + 4
 @mb:    ldx #<c_mb
         ldy #>c_mb
@@ -419,8 +422,10 @@ load:   lda #$0C                        ; abort anything pending
         jsr uci_exec
         bcs @bad
         ldy dots
-        lda #'.'
+        lda #$A0                        ; a block of the bar, as the game's at an exit
         sta (ptr),y
+        lda #C_TEXT
+        sta (cp),y
         inc dots
         clc
         lda c_mb + 4
@@ -449,8 +454,10 @@ close:  ldx #<uci_c_close
         jmp uci_exec
 
 ; --- the screen --------------------------------------------------------------
-; The whole menu: the name, the fixed texts, the lines.
-draw:   ldx #0                          ; clear, in the dim colour
+; The whole menu: the fixed texts, the lines (blank: none of it).
+draw:   jsr blank
+        jmp texts_draw
+blank:  ldx #0                          ; clear, in the dim colour
 :       lda #' '
         sta SCREEN,x
         sta SCREEN + $100,x
@@ -463,6 +470,8 @@ draw:   ldx #0                          ; clear, in the dim colour
         sta COLOUR + $2E8,x
         inx
         bne :-
+        rts
+texts_draw:
         lda #<texts                     ; the fixed texts: row, column, colour, text
         sta tp
         lda #>texts
