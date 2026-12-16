@@ -141,7 +141,8 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   the REU holds. It sets the machine up again itself (VIC-X off, the SID
   quiet, the KERNAL's IOINIT, RESTOR and CINT), as the game starts it.
   Every line is centred, the chosen one between marks ("> SKILL:
-  MAYHEM! <").
+  MAYHEM! <"). The joystick is read once a frame and taken only after 3
+  frames the same: its switches bounce, and each bounce was a move.
 - **Skills (2026-12-16):** five, by Freedoom's own names (Doom's may not
   be used): 1 PLEASE DON'T KILL ME!, 2 WILL THIS HURT?, 3 BRING ON THE
   PAIN. (at first), 4 EXTREME CARNAGE., 5 MAYHEM!. The menu writes the
@@ -183,7 +184,7 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   $D80 - $CB2 = 206. The skills (2026-12-16) took 10 more of MAIN (not in
   `DUME_PROF` builds) and about 90 of the overlay. E3M7's `DUME_PROF`
   builds did not link before them either (RODATA 3 bytes over, the
-  variables into the profile). The menu is 18,496 bytes (18,377 in a release
+  variables into the profile). The menu is 18,547 bytes (18,428 in a release
   build), most of it the picture; `quit_ask` takes one up to $7600 - $0801.
 - Upload by FTP to `/SD/vicx-demos/` under your own file names. This
   session's are `dume-hd.prg`, `dume-hd.reu` (E1M1) and `dume-e1m2.reu` ...

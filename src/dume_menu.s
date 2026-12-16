@@ -73,6 +73,7 @@ NLINES = 5
 NLINES = 2
 .endif
 ROW_STATUS = 23
+JSTILL     = 2                      ; the joystick taken after 3 frames the same (switch bounce)
 ROW_LOAD   = 17                     ; the loading line, in the dark below the logo
 COL_LOAD   = (40 - 8 - 16) / 2      ; its text and bar centred: "LOADING " (8)
 COL_LOAD_AT = (40 - 13 - 16) / 2    ; or "LOADING EXMY " (13), the debug lines' other levels
@@ -126,8 +127,13 @@ start:  sei
         sta $D021
         sta sel
         sta kit_on
-        sta jold
+        sta jcnt
         sta $C6                         ; no keys waiting
+        lda $DC00                       ; the joystick as it is now: not a press
+        eor #$FF
+        and #$1F
+        sta jold
+        sta jraw
         lda #1
         sta ep
         sta map
@@ -163,10 +169,25 @@ loop:   jsr GETIN
         beq @play
         cmp #' '
         beq @play
-        lda $DC00                       ; the joystick in port 2: what is newly pressed
+        lda $A2                         ; the joystick in port 2, once a frame (the KERNAL's clock),
+        cmp jtime                       ; taken once it has held still for JSTILL frames: its
+        beq @idle                       ; switches bounce, and each bounce was a press
+        sta jtime
+        lda $DC00
         eor #$FF
         and #$1F
-        tax
+        cmp jraw
+        beq :+
+        sta jraw                        ; changed: count again
+        lda #0
+        sta jcnt
+        beq @idle
+:       inc jcnt
+        lda jcnt
+        cmp #JSTILL
+        bne @idle
+        ldx jraw                        ; still: what is newly pressed
+        txa
         eor jold
         stx jold
         and jold
@@ -180,7 +201,7 @@ loop:   jsr GETIN
         bcs right
         lsr
         bcs @play
-        jmp loop
+@idle:  jmp loop
 @play:  jmp play
 
 up:     ldx sel
@@ -826,7 +847,10 @@ dig:     .res 2                         ; a digit, as a text
 ep:      .res 1
 map:     .res 1
 kit_on:  .res 1
-jold:    .res 1
+jold:    .res 1                         ; the joystick as last taken
+jraw:    .res 1                         ; as last read
+jcnt:    .res 1                         ; frames it has read the same since
+jtime:   .res 1                         ; the clock at the last read
 dir:     .res 1
 hi:      .res 1
 col:     .res 1
