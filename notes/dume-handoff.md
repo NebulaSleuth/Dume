@@ -426,6 +426,13 @@ Verified on the board by the user unless marked.
   targeted, hurt, back at its start). `pick` (what an item gives) is in
   the overlay now. MAIN free: 111 (normal), 85 (`DUME_BENCH`), 414
   (`DUME_BENCH DUME_PROF`, one player); overlay 273. Not on the board.
+- **The kit's disk loader left out** (2026-12-16, stage 5's first step):
+  `DATA_NO_DISK`, which Dume already set, now also leaves out the kit's
+  disk path, fast loader, unpacker and loading screen (vicx-kit commit
+  `139b4c9` on its branch `claude/no-disk-loader`, not pushed; Dume's
+  `kit` points at it). Nothing Dume runs changes: with no REU image it
+  still prints how to load one. MAIN free: 2776 (normal), 2750
+  (`DUME_BENCH`), 3079 (`DUME_BENCH DUME_PROF`); BSS 583 bytes smaller.
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay

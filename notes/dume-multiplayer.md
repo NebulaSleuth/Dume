@@ -62,7 +62,7 @@ through the Ultimate's command interface.
    takes things with flag 2 (medium skill) and drops those with flag 16
    (multiplayer only); it keeps start 1 and ignores starts 2-4 and the
    deathmatch starts (type 11).
-7. **Memory is full.** `notes/dume-handoff.md`: about 120 bytes free in
+7. **Memory is full** (before stage 5's first step). `notes/dume-handoff.md`: about 120 bytes free in
    `ONCE`, 200 in the BSS; new code that is not needed every frame goes in
    the overlay (`src/dume_level.s`, $D80 room, fetched from XRAM).
 
@@ -609,23 +609,23 @@ Arena's equivalent is about 450 bytes; with the ring, a 72-byte reply
 buffer (STEPS is at most 69), a 16-byte command buffer and the state,
 about 750 bytes in all.
 
-- Data (about 300 bytes): page 2 and 3 below the players' records,
-  $0200-$02A6 and $02B0-$033F (CARRY is $02A7-$02AF; `JLOG` at $0200 is
-  only in JOYTEST builds, which have no network).
-- Code (about 450 bytes): MAIN has 111 bytes free (E1M1). The kit's disk
-  fast loader, about 1.2 KB in MAIN, is never used by Dume (it loads from
-  the REU): leaving it out needs a switch in the vicx-kit submodule. That is
-  the plan; the other way is moving more frame code to the overlay, which
-  costs a fetch each time it runs.
-- Once-only code (socket open, HELLO, lobby, START, RESULT/END, VICX.RLY):
-  the overlay, about 600 bytes. The overlay has room for it only if the
-  test-build texts stay out (`TEST_TEXTLESS`) or something else moves out;
-  measured as the first step.
+Room, measured after step 1 below (E1M1): MAIN has 2776 bytes free
+(normal), 2750 (`DUME_BENCH`), 3079 (`DUME_BENCH DUME_PROF`), 2824
+(`DUME_SLOW`); the overlay 273. The kit's disk loader is left out
+(`DATA_NO_DISK`, vicx-kit `139b4c9`): it was 2665 bytes of MAIN and 583
+of BSS, more than the 1.2 KB guessed.
+
+- All of it goes in MAIN: the resident part (about 750 bytes with its
+  buffers) and the once-only part (socket open, HELLO, lobby, START,
+  RESULT/END, VICX.RLY: about 600), about 1350 of the 2776. The overlay
+  (273 left) stays for what it holds.
+- Pages 2 and 3 ($0200-$02A6, $02B0-$033F; CARRY is $02A7-$02AF) are a
+  reserve for the buffers if MAIN gets short again.
 
 ### The order of the work
 
-1. **Room**: the kit switch for the fast loader (needs the user's OK: it
-   is a change to vicx-kit), then measure MAIN, the overlay and pages 2-3.
+1. **Room**: the kit switch for the fast loader. (Done 2026-12-16: about
+   2.7 KB in MAIN, figures above.)
 2. **The step ring and the clock** in a `DUME_NET` build, tested in VICE
    by a fake ring filled from the replay script (no command interface): the
    steps run from the ring, late steps make the game wait, catch-up works,
@@ -657,7 +657,7 @@ lock; nothing goes to /SD/vicx-demos.
 
 ### Questions for the user
 
-- May the vicx-kit get a switch to leave out the disk fast loader?
+- (Answered: the vicx-kit has the switch, `DATA_NO_DISK`.)
 - Is the level picked in the menu and agreed by group code acceptable, or
   should the level come from the relay (it has no field for it: a game
   code per level, `DUM1`..., would be the only way)?
