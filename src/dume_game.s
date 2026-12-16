@@ -381,8 +381,8 @@ boss_go:
         jmp ovl_boss
 .endif
 
-; Game line X does what it does (ACTIVATE: in the overlay in a profiling
-; build, which is short of room in MAIN; X is lnx there).
+; Game line X does what it does (ACTIVATE: in the overlay, activate_ovl, as
+; it is wanted only when a line is used or crossed; X is lnx).
 .macro ACTIVATE
         lda ln_kind,x
         sta t0
@@ -528,15 +528,10 @@ boss_go:
         jsr snd_play
 @out:   rts
 .endmacro
-.ifndef DUME_PROF
-activate:
-        ACTIVATE
-.else
 activate:
         jsr ovl_fetch
         ldx lnx
         jmp ovl_activate
-.endif
 
 ; The message "YOU HAVE THE" (A = 0) or "YOU NEED THE" (A = kp_need - kp_have)
 ; and name X: in the overlay with its texts (dume_level.s), as it is wanted

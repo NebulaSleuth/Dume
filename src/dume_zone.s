@@ -43,9 +43,12 @@ CARRY       = $02A7             ; what the player brings to the next level: a ma
 CARRY_MAGIC = $A5
 OVL_LOAD    = $6880             ; where the overlay lands when the program is loaded (dume.cfg)
 OVL_RUN     = PREC              ; where it runs
-OVL_ROOM    = $0D80             ; (dume.cfg's OVLMEM; up to OVL_RUN - OVL_LOAD)
+OVL_ROOM    = $1180             ; (dume.cfg's OVLMEM)
 .import __OVL_SIZE__
-.assert OVL_LOAD + OVL_ROOM <= OVL_RUN, error, "the overlay loads over where it runs"
+; Loaded, the overlay reaches into where it runs ($7600, the records' room):
+; nothing is there until zone_once has copied it to XRAM, the first thing
+; `once' does.  It must end below the kit loader's buffers.
+.assert OVL_LOAD + OVL_ROOM <= LD_IN, error, "the overlay loads over the loader's buffers"
 
 ovl_zone  = OVL_RUN             ; A = a zone: save this one's state, load that one
 ovl_level = OVL_RUN + 3         ; the level from the start
@@ -56,8 +59,8 @@ ovl_keys  = OVL_RUN + 15        ; the detail keys (dume_level.s)
 ovl_keymsg = OVL_RUN + 18       ; a key's, weapon's or power-up's message (dume_level.s)
 ovl_rocket = OVL_RUN + 21       ; the viewer fires a rocket (dume_level.s)
 ovl_boom  = OVL_RUN + 24        ; a rocket bursts
-ovl_boss  = OVL_RUN + 27        ; the last boss is dead
-ovl_activate = OVL_RUN + 27     ; (a profiling build's) game line X does what it does
+ovl_activate = OVL_RUN + 27     ; game line X does what it does
+ovl_boss  = OVL_RUN + 30        ; the last boss is dead
 
 ; --- resident ------------------------------------------------------------------
 ; The viewer is in a sector the zone is not home to: A = the zone to load + 1.
@@ -145,10 +148,9 @@ zone_once:
         jmp keymsg_ovl
         jmp rocket_ovl
         jmp boom_ovl
+        jmp activate_ovl
 .ifndef DUME_PROF
         jmp boss_ovl
-.else
-        jmp activate_ovl
 .endif
 
 .include "dume_level.s"

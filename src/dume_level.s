@@ -611,12 +611,10 @@ boss_ovl:
         ldy ln_mv,x
         lda #0
         sta mv_hit,y
-        jsr activate
+        jsr activate_ovl                ; (here in the overlay already)
         ldx lnx
         jmp @l
 @out:   rts
 .endif
-.ifdef DUME_PROF
 activate_ovl:
         ACTIVATE
-.endif

@@ -404,6 +404,18 @@ Verified on the board by the user unless marked.
   the same log (VICE, E1M6). `rocket_new`, `boom` and `boss_go` are in the
   overlay now, which has 14 bytes left; MAIN 55 free (normal), 29
   (`DUME_BENCH`), 173 (`DUME_BENCH DUME_PROF`). Not on the board.
+- **Overlay room** (2026-12-15): $D80 -> $1180 (`dume.cfg`, `OVL_ROOM`,
+  the menu's `PRG_END`, `build.py`'s length check). Loaded, the overlay
+  now reaches past $7600 into the records' room, which is empty until
+  `zone_once` has copied it to XRAM (the first thing `once` does); it
+  must end below the kit loader's buffers at $7C00 (asserted), and its
+  buffers (`SCR`, now to $90BC) below the node cache at $9240 (asserted).
+  `activate` (303 bytes) moved there for every build. MAIN free: 349
+  (normal), 323 (`DUME_BENCH`), 173 (`DUME_BENCH DUME_PROF`); the overlay
+  has 732 left. VICE: the replay's checksums unchanged; doors opened by
+  use (E1M1, scripts 2 and 7), E1M8's boss lines (`TEST_BOSS`) and a zone
+  switch (E1M2, `TEST_Z=1`) work. Not on the board: the menu's copy of a
+  longer program, and a program loaded to $7A00.
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay

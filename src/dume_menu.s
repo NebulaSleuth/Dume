@@ -25,7 +25,7 @@
 ; (dume_menu.inc, written by build.py), the others dume-eXmY.reu.
 
 PRG_X    = $FE0000                      ; the level's program: its length, then its bytes from $0801
-PRG_END  = $6880 + $0D80                ; its overlay loads at $6880 (dume.cfg): nothing past that
+PRG_END  = $6880 + $1180                ; its overlay loads at $6880 (dume.cfg, OVL_ROOM): nothing past that
 SIG_X    = $FFFFF0                      ; the image's signature: "DUME" first (vicx-kit's pack)
 CARRY    = $02A7                        ; what a level brings to the next (dume_zone.s)
 TRAMP    = $0340                        ; the last steps, out of the program's way
