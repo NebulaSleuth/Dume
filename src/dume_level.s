@@ -55,6 +55,13 @@ game_init:
         sta skf
         lda sk2_sk,x
         sta sk2
+.ifdef DUME_RISE
+        lda #$2C                        ; game_tick's rsp_op: a bit (no corpse rises),
+        bit sk2                         ; an inc at skill 5 (sk2 bit 6)
+        bvc :+
+        lda #$EE
+:       sta rsp_op
+.endif
         lda nmons_sk,x                  ; and how many monsters there are
         sta nmons
 .ifndef DUME_PROF
@@ -270,6 +277,27 @@ put2:   ldy #$30
         sta $0400 + 12 * 40 + 20,x
         rts
 
+.ifdef DUME_RISE
+; Carry clear where A:X (high, low) is within 64 map units of 0.
+near:   sta t0
+        txa
+        clc
+        adc #64
+        tax
+        lda t0
+        adc #0
+        bne :+
+        txa
+        asl
+        rts
+:       sec
+        rts
+
+; A monster's health as it rises (dume_conv.py's MONSTERS, in TK order).
+mon_hp0: .byte 20, 30, 94, 60, 100, 125, 125, 150, 150, 100
+.assert TK_LOST - TK_TROOPER + 1 = 10, error, "mon_hp0: one for each monster"
+.endif
+
 msg_done: .byte "LEVEL COMPLETE", 0
 msg_dead: .byte "YOU DIED", 0
 msg_kills: .byte "KILLS", 0
@@ -279,6 +307,60 @@ msg_fire: .byte "PRESS FIRE", 0
 ; --- the detail keys ---------------------------------------------------------------------------
 ; X, + and -, F3, F5 and F1, when one is pressed (dume_game.s, detail_tick).
 detail_keys:
+.ifdef DUME_RISE
+        lda rsp                         ; skill 5: a 4.3 s round (game_tick) for the corpses
+        beq @keys
+        lda #0
+        sta rsp
+        ldy #MAP_MAXTH - 1
+@rl:    lda th_kind,y
+        cmp #TK_CORPSE
+        bne @rn
+        lda th_tm,y                     ; its rounds dead, from 7 (mon_tick): about 12 s
+        cmp #7 + 3                      ; at the least, as in the original
+        bcs @try
+        adc #1
+        sta th_tm,y
+        bcc @rn
+@try:   jsr rnd                         ; then one in four a round: about 17 s more on average
+        and #3
+        bne @rn
+        sec                             ; not under the viewer
+        lda px
+        sbc th_x,y
+        tax
+        lda px + 1
+        sbc th_x + MAP_MAXTH,y
+        jsr near
+        bcs @rise
+        sec
+        lda py
+        sbc th_y,y
+        tax
+        lda py + 1
+        sbc th_y + MAP_MAXTH,y
+        jsr near
+        bcc @rn
+@rise:  lda th_hp,y                     ; the monster it was (mon_tick), where it fell, asleep
+        sta th_kind,y                   ; (the original's rise at the map's spot, which no
+        tax                             ; record keeps: the zone's corpses alone rise)
+        lda mon_hp0 - TK_TROOPER,x
+        sta th_hp,y
+        lda #0
+        sta th_st,y
+        sta th_frame,y
+        sta th_tm,y
+        cpx #BOSS_TK                    ; a boss: one more left (not once the boss lines have run:
+        bne @rn                         ; bossn 255 then, and the kills take it down from there)
+        ldx bossn
+        inx
+        beq @rn
+        stx bossn
+@rn:    dey
+        cpy #$FF                        ; (more than 128 slots)
+        bne @rl
+@keys:
+.endif
         bit ktedge                      ; run/stop: quit to the menu?
         bvc :+
         jmp quit_ask

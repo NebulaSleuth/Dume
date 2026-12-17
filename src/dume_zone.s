@@ -28,7 +28,7 @@
 ;
 ; The code that does it runs where the piece records are ($7600), which is
 ; free between frames: the overlay (segment OVL) is loaded behind the program
-; at $6880, kept in XRAM at OVL_X from the start, and fetched when needed.
+; after ONCE (up to $7600), kept in XRAM at OVL_X from the start, and fetched when needed.
 ; Program space is too short for it otherwise.
 ;
 ; At the exit the next level's REU image is loaded through the Ultimate's
@@ -44,11 +44,11 @@ CARRY_MAGIC = $A5
 SKILL       = $02B0             ; the skill the menu chose, kept from level to level: 0-4 for skills 3,
                                 ; 4, 5 (the medium things), 1, 2 (the easy things); anything else is 0
 NSKILL      = 5
-OVL_LOAD    = $6880             ; where the overlay lands when the program is loaded (dume.cfg)
+.import __OVL_LOAD__, __OVL_SIZE__
+OVL_LOAD    = __OVL_LOAD__      ; where the overlay lands when the program is loaded: after ONCE (dume.cfg)
 OVL_RUN     = PREC              ; where it runs
-OVL_ROOM    = $0D80             ; (dume.cfg's OVLMEM; up to OVL_RUN - OVL_LOAD)
-.import __OVL_SIZE__
-.assert OVL_LOAD + OVL_ROOM <= OVL_RUN, error, "the overlay loads over where it runs"
+OVL_ROOM    = $0E00             ; (dume.cfg's OVLMEM)
+.assert OVL_LOAD + __OVL_SIZE__ <= OVL_RUN, lderror, "the overlay loads over where it runs"
 
 ovl_zone  = OVL_RUN             ; A = a zone: save this one's state, load that one
 ovl_level = OVL_RUN + 3         ; the level from the start

@@ -632,6 +632,10 @@ mon_tick:
         sta th_frame,y
         lda #TK_CORPSE
         sta th_kind,y
+.ifdef DUME_RISE
+        txa                             ; (its health: the monster it was, to rise at skill 5)
+        sta th_hp,y
+.endif
         cpx #TK_SPIDER                  ; a trooper leaves a clip, a sergeant its shotgun
         bcs @nodrop
         jsr spare_new

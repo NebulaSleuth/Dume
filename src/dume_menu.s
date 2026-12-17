@@ -28,7 +28,7 @@
 ; (dume_menu.inc, written by build.py), the others dume-eXmY.reu.
 
 PRG_X    = $FE0000                      ; the level's program: its length, then its bytes from $0801
-PRG_END  = $6880 + $0D80                ; its overlay loads at $6880 (dume.cfg): nothing past that
+PRG_END  = $7600                        ; its overlay loads after ONCE, up to $7600 (dume.cfg): nothing past that
 SIG_X    = $FFFFF0                      ; the image's signature: "DUME" first (vicx-kit's pack)
 CARRY    = $02A7                        ; what a level brings to the next (dume_zone.s)
 SKILL    = $02B0                        ; the skill, as the game has it: 0-4 for skills 3, 4, 5, 1, 2 (dume_zone.s)

@@ -282,6 +282,9 @@ fdt     = $E7                   ; VIC-X frames since the last frame (8 at most: 
 inp     = $E8                   ; the step's input byte (INP_*)
 
 ; the game's steps
+.if .not (.defined(DUME_PROF) .or .defined(DUME_BENCH))
+DUME_RISE = 1                   ; skill 5's monsters rise again (dume_level.s): not in the measuring builds
+.endif
 .ifndef STEP_DT                         ; (a build may set them: STEP_DT=8 STEP_SLOW=1 is the old game in VICE)
 STEP_DT   = 4                   ; VIC-X frames a step: 15 a second at 60 Hz (the board)
 .endif

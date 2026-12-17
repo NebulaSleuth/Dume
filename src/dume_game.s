@@ -182,6 +182,11 @@ game_tick:
         lda gclk
         adc #STEP_DT
         sta gclk
+.ifdef DUME_RISE                        ; every 4.3 s (gclk round): the corpses that rise (skill 5:
+        bcc :+                          ; game_init makes this a bit at the others; dume_level.s)
+rsp_op: inc rsp
+:
+.endif
         lda flasht                      ; the border back to black
         beq :+
         sec
@@ -296,6 +301,9 @@ game_tick:
 detail_tick:
         lda ktedge                      ; the keys (X, + and -, run/stop, F3, F5, F1): in the overlay
         and #$D2
+.ifdef DUME_RISE
+        ora rsp                         ; (and the corpses that rise, in the overlay)
+.endif
         bne @k
         lda kf3
         ora kf5
@@ -1097,6 +1105,7 @@ gstate:   .res 1                ; 1: the level is done
 .ifndef DUME_PROF
 skf:      .res 1                ; the skill (game_init): bit 7 twice the ammunition, 6 attacks twice as often
 sk2:      .res 1                ; and bit 7 half the damage, 6 monsters walking twice as fast
+rsp:      .res 1                ; the corpses' 4.3 s rounds not yet looked at (skill 5)
 .else
 skf = t0                        ; (a profiling build: game_init's alone)
 sk2 = t1
