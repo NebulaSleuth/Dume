@@ -479,6 +479,11 @@ Verified on the board by the user unless marked.
   does not join** after the level before closed its socket: keep the
   socket open across the load (`notes/dume-multiplayer.md`). Build with
   `MSYS_NO_PATHCONV=1` in Git Bash, or `DUME_DIR` becomes a Windows path.
+- **The chain's fix** (built, VICE only): a match's end keeps the socket
+  open for the next level (`NC_SOCK`, `$02F1`) with HELLO's cookie in
+  `NB`; the next lobby reuses both instead of IDENTIFY and OPEN_UDP. A
+  game alone and RUN/STOP still close it. `DUME_NET` MAIN free 251 (E2M2
+  co-op). Run 7 on the board still to do.
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay

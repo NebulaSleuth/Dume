@@ -342,6 +342,8 @@ NCARRY    = $02B0
 NC_NAMES  = NCARRY + 1
 NC_KITS   = NC_NAMES + 32
 .assert NC_KITS + 32 <= $0300, error, "NCARRY runs into the KERNAL's vectors"
+NC_SOCK   = NC_KITS + 32        ; NC_JOIN and NC_KIT: the socket, left open for the next level
+.assert NC_SOCK < $0300, error, "NCARRY runs into the KERNAL's vectors"
 NC_ALONE  = $D0                 ; a game alone: the next level is alone too
 NC_JOIN   = $D1                 ; a match the relay ended early: the next joins, no kits
 NC_KIT    = $D3                 ; a match to the level's end: the next joins, the kits by name
@@ -6736,8 +6738,18 @@ net_lobby:
         sta NB,x
         dex
         bpl :-
-@nb:    jsr net_open
+@nb:    lda NCARRY                      ; the match before: its socket, still open
+        cmp #NC_JOIN
+        beq @keep
+        cmp #NC_KIT
+        beq @keep
+        jsr net_open
         bcs @out
+        bcc @hel
+@keep:  jsr u_abort                     ; (the interface idle: the IRQ's first command works)
+        lda NC_SOCK
+        jsr net_sock
+@hel:
         ldx #HELLO_T_LEN - 1
 :       lda NB_HELLO,x
         sta hbuf,x
@@ -6793,13 +6805,7 @@ net_open:
         cmp #'0'
         bne @retry
         lda nrbuf
-        sta nsock
-        sta c_bye + 3
-        sta c_close + 3
-        lda #1
-        sta nopen
-        clc
-        rts
+        jmp net_sock
 @retry: jsr u_abort
         dec rg_l
         bne @open
@@ -6807,6 +6813,15 @@ net_open:
         ldy #>m_nonet
         jsr message
         sec
+        rts
+; A, the socket: into the commands that name it; carry clear.
+net_sock:
+        sta nsock
+        sta c_bye + 3
+        sta c_close + 3
+        lda #1
+        sta nopen
+        clc
         rts
 
 ; The command at Y:X (its length, then its bytes) to its end, its reply
@@ -7079,10 +7094,27 @@ net_go: lda mbox + 1
 
 ; The level's end.  In a match: RESULT (the step, no winner, each slot's
 ; kills and deaths) with every INPUT until END, 6 s at most; every
-; player's kit and START's names kept in NCARRY for the next START.  Then
-; the socket closed, and NCARRY says how the next level begins.
+; player's kit and START's names kept in NCARRY for the next START.
+; NCARRY says how the next level begins; for a match (NC_JOIN, NC_KIT) the
+; socket stays open for it, its handle in NC_SOCK and HELLO's cookie in NB
+; (a level that opened a new socket was not heard: the second board test),
+; else it is closed.  RUN/STOP before the next level still closes it.
 nc_keep: sta NCARRY
-        jmp net_close
+        cmp #NC_ALONE
+        beq net_close
+        lda nopen
+        beq @out
+        jsr net_quiet
+        lda nsock
+        sta NC_SOCK
+        ldx #7
+:       lda hbuf + 26,x
+        sta NB_HELLO + 26,x
+        dex
+        bpl :-
+        lda #0
+        sta nmode
+@out:   rts
 net_end:
         lda #NC_ALONE
         ldx nwas
@@ -7093,7 +7125,7 @@ net_end:
         bne nc_keep                     ; the relay ended it early: no kits
         jsr ovl_fetch                   ; (in the overlay)
         jsr ovl_netend
-        sta NCARRY
+        jmp nc_keep
 ; The socket closed, if open (the IRQ left alone from now).
 net_close:
         lda nopen

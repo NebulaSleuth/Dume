@@ -1124,7 +1124,42 @@ closed socket's PCB (`MEMP_NUM_UDP_PCB` is 8, shared with the
 firmware's own UDP), or whether socket 6 is bad. The plan's first
 design avoids it: keep the socket open across the level's load, its
 handle in `NCARRY` (one more byte, `$02F1`), and close it only on
-RUN/STOP. To try next.
+RUN/STOP. Built since (below).
+
+One correction: "the relay never hears it" is more than the test shows.
+The relay answers a version 4 HELLO without a valid cookie with
+CHALLENGE and does not log that, so a HELLO it heard and challenged
+looks the same in its log as one it never got. What is known is that
+the level never joined: either the datagrams did not arrive, or the
+CHALLENGE did not come back on the new socket.
+
+**The chain's fix, built.** At a match's end (`NC_JOIN` or `NC_KIT`)
+`nc_keep` no longer closes the socket: it stops the IRQ (`net_quiet`,
+`nmode` 0), puts the handle in `NC_SOCK` (`$02F1`, after `NC_KITS`) and
+HELLO's cookie into NB's HELLO. The next level's `net_lobby` sees
+`NC_JOIN` or `NC_KIT`, waits for the interface to be idle (`u_abort`) and
+takes the socket from `NC_SOCK` (`net_sock`: `nsock`, BYE's and CLOSE's
+byte, `nopen`) instead of IDENTIFY and OPEN_UDP. Its HELLO goes out with
+the cookie of the level before, so the relay takes it without a
+CHALLENGE while the cookie is good (this minute or the one before);
+after that a CHALLENGE comes on the same socket that took them before.
+The same address comes back to the relay: it forgets the player once
+the game's END repeats are over (2 s), ignores HELLO until then, and
+sends no second START to a player that sent inputs. STEPS and END left
+over from the match are dropped in the lobby. A game alone (`NC_ALONE`)
+still closes the socket; RUN/STOP before the next level still closes it
+(`nopen` stays 1 for that); `net_bye` sets `NCARRY` 0, so a menu start
+never reuses a handle, and a reset clears page 2 and closes the
+interface's sockets. The level's load does not reset the C64, so the
+firmware keeps the socket (only `c64_reset` closes them all).
+
+Checked in VICE (E2M2 co-op, `DUME_NET DUME_SLOW`, routines called from
+the monitor): `NC_KIT` and `NC_JOIN` keep the socket and the cookie and
+stop the IRQ; `NC_ALONE` without a socket keeps nothing; `net_lobby`
+after `NC_KIT` takes socket 7 from `NC_SOCK` into `nsock`, CLOSE and BYE,
+`nopen` 1, HELLO with the cookie, the lobby running. Room: `DUME_NET`
+MAIN free 251 (E2M2 co-op, was 308); a build without the network is
+unchanged (E1M1 2778). Not yet on the board: run 7 again.
 
 Also seen:
 - The board was up to 48 steps behind in the relay's figures
