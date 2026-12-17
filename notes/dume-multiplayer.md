@@ -1159,7 +1159,31 @@ stop the IRQ; `NC_ALONE` without a socket keeps nothing; `net_lobby`
 after `NC_KIT` takes socket 7 from `NC_SOCK` into `nsock`, CLOSE and BYE,
 `nopen` 1, HELLO with the cookie, the lobby running. Room: `DUME_NET`
 MAIN free 251 (E2M2 co-op, was 308); a build without the network is
-unchanged (E1M1 2778). Not yet on the board: run 7 again.
+unchanged (E1M1 2778).
+
+**Run 7 again, on the board (2026-12-17): passes.** Against the relay on
+this PC with BOT (`fakeplayer.py --matches 2 --wait 600`; its default
+`--wait` gave up while the board loaded). The first try was spoiled: the
+X-Racer session reset the board and loaded its own REU at the level's
+end, by mistake, and the whole run was done again. Then:
+- E2M2 from the menu (group TEST, the built-in relay): joined on socket 5
+  from port 62530, after a few slower HELLOs, and START.
+- The exit with health 77 and 123 bullets: "LEVEL DONE", the relay's
+  `result` (1 of 2 reported) and `end` reason 2; `NCARRY` `$D3`,
+  `NC_SOCK` 5, the cookie in NB; "LOADING LEVEL".
+- E2M3: its lobby on socket 5 again (`nopen` 1, no OPEN_UDP), the relay's
+  `join` from the same 192.168.1.141:62530, "PLAYERS 2, STARTING IN",
+  `start` game 2, `nmode` 2.
+- The kits: the board's slot (MIKE) started E2M3 with 77 and 123 (61 and
+  119 a little later, in play; a new game starts with 100 and 50).
+  BOT's record began from its own kit, but its random input soon
+  changed it, so that part can't be read back exactly.
+- The user saw BOT seem to run away facing them at times: its random
+  stick (0-31) includes down, which walks backwards facing forward, and
+  the rotation is chosen from its facing as a monster's is. Not a bug
+  as far as this shows; `--stick` with a fixed byte would show it plainly.
+
+The relay's `behind_max` was 47 steps for the board again (2 for BOT).
 
 Also seen:
 - The board was up to 48 steps behind in the relay's figures

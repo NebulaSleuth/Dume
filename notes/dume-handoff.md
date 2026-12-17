@@ -483,7 +483,8 @@ Verified on the board by the user unless marked.
   open for the next level (`NC_SOCK`, `$02F1`) with HELLO's cookie in
   `NB`; the next lobby reuses both instead of IDENTIFY and OPEN_UDP. A
   game alone and RUN/STOP still close it. `DUME_NET` MAIN free 251 (E2M2
-  co-op). Run 7 on the board still to do.
+  co-op). Run 7 on the board (2026-12-17) passes: E2M3 joined on the
+  same socket and started with the board's kit from E2M2.
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay
