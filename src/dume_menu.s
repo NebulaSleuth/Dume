@@ -9,9 +9,23 @@
 ; NEW GAME starts E1M1.  Unless DUME_RELEASE is defined (build.py's
 ; DUME_RELEASE=1), debug lines follow it: the level by its episode and map,
 ; and the full kit (200 health and armour, the most bullets, shells and
-; rockets, every weapon).  Multiplayer is to come (notes/dume-multiplayer.md).
+; rockets, every weapon).
+;
+; MULTIPLAYER plays a level with others over the relay (co-op,
+; notes/dume-multiplayer.md): the name (typed, or VICX.ID's), the group code
+; (every player in a match types the same: that is how they agree on the
+; level) and the level (MP_LV, those that are one zone in co-op).  The first
+; time a MULTIPLAYER line is chosen, VICX.ID (the name and the relay's token
+; for it) and VICX.RLY (the relay, host[:port]) are read where every VIC-X
+; game looks for them: the root of /SD, /Usb0, /Usb1, else the home folder.
+; A name typed is saved there as a guest's (no token), unless the file holds
+; a registered name: that is renamed in Arena or X-Racer, and a new name
+; here plays as a guest.  The level is dume-mp-eXmY.reu (a DUME_COOP
+; DUME_NET build); what it needs is left in page 2 (NB, dume.s's).
+;
 ; Up and down (cursor keys or a joystick in port 2) choose a line, left and
-; right change it, and fire, return or space plays: the level's REU image is loaded
+; right change it, letters type on the name's and group's lines (DEL
+; deletes), and fire, return or space plays: the level's REU image is loaded
 ; through the Ultimate's command interface (from the folder on show, else
 ; the home directory, else the folder the build names), then the level's
 ; own program copied from the image (at PRG_X) over this one and started,
@@ -60,15 +74,34 @@ reu_name      = 0
 ld_sig        = 0
 
 ; the menu's lines
-L_PLAY = 0
+L_PLAY  = 0
+L_MP    = 1                             ; MULTIPLAYER, and its name, group and level
+L_NAME  = 2
+L_GROUP = 3
+L_LEVEL = 4
 .ifndef DUME_RELEASE
-L_EP   = 1                              ; the debug lines
-L_MAP  = 2
-L_KIT  = 3
-NLINES = 4
+L_EP   = 5                              ; the debug lines
+L_MAP  = 6
+L_KIT  = 7
+NLINES = 8
+R_MP   = 13                             ; MULTIPLAYER's row
 .else
-NLINES = 1
+NLINES = 5
+R_MP   = 14
 .endif
+COL_VAL = 24                            ; the values' column
+
+; What MULTIPLAYER leaves the level (dume.s's NB): "MP", HELLO, OPEN_UDP's
+; command (its length first), and the level chosen, for this menu's next
+; start (with the group, from HELLO).
+NB       = $0200
+NB_HELLO = NB + 2
+NB_OPEN  = NB_HELLO + 34
+NB_LV    = NB_OPEN + 5 + 63 + 1
+.assert NB_LV < $0277, error, "NB runs into the keyboard buffer"
+NET_T    = $03                          ; the command interface's network target
+N_UDP    = $08                          ; its OPEN_UDP
+RBUF     = 128                          ; a command's reply kept (uci_get)
 ROW_STATUS = 23
 ROW_LOAD   = 17                     ; the loading line, in the dark below the logo
 COL_LOAD   = (40 - 8 - 16) / 2      ; its text and bar centred: "LOADING " (8)
@@ -128,6 +161,7 @@ start:  sei
         lda #1
         sta ep
         sta map
+        jsr nb_read
         lda #$80                        ; upper case, and no switching it
         sta $0291
         jsr draw
@@ -154,7 +188,13 @@ loop:   jsr GETIN
         beq @play
         cmp #' '
         beq @play
-        lda $DC00                       ; the joystick in port 2: what is newly pressed
+        ldx sel                         ; the name's or the group's line: typing
+        cpx #L_NAME
+        beq :+
+        cpx #L_GROUP
+        bne @joy
+:       jsr type
+@joy:   lda $DC00                       ; the joystick in port 2: what is newly pressed
         eor #$FF
         and #$1F
         tax
@@ -179,21 +219,34 @@ up:     ldx sel
         bpl :+
         ldx #NLINES - 1
 :       stx sel
-        jmp redraw
+        jmp moved
 down:   ldx sel
         inx
         cpx #NLINES
         bcc :+
         ldx #0
 :       stx sel
-        jmp redraw
+moved:  jsr lines
+        jsr hint
+        jmp loop
 left:   lda #$FF
         bne change
 right:  lda #1
-change:
-.ifndef DUME_RELEASE
-        sta dir
+change: sta dir
         ldx sel
+        cpx #L_LEVEL                    ; MULTIPLAYER's level, round
+        bne @dbg
+        clc
+        adc nlv
+        bpl :+
+        lda #MP_NLV - 1
+:       cmp #MP_NLV
+        bcc :+
+        lda #0
+:       sta nlv
+        jmp redraw
+@dbg:
+.ifndef DUME_RELEASE
         cpx #L_EP
         bne :+
         lda ep
@@ -234,7 +287,19 @@ step:   sty hi
 .endif
 
 ; --- playing ----------------------------------------------------------------------
-play:   lda kit_on                      ; the full kit, as if brought from the level before,
+play:   lda sel                         ; a MULTIPLAYER line: its level, with the relay
+        cmp #L_MP
+        bcc @sp
+        cmp #L_LEVEL + 1
+        bcs @sp
+        jmp mp_play
+@sp:    lda ep
+        sta pe
+        lda map
+        sta pm
+        lda #0
+        sta mp
+        lda kit_on                      ; the full kit, as if brought from the level before,
         beq :+                          ; or a new game's
         ldx #8
 @kit:   lda kit,x
@@ -245,22 +310,26 @@ play:   lda kit_on                      ; the full kit, as if brought from the l
 :       sta CARRY
 :       lda #0                          ; nothing from a match before (NCARRY, dume.s)
         sta NCARRY
-        lda UCI_CMD
+; level pe, map pm (mp: MULTIPLAYER's image)
+ld:     lda UCI_CMD
         cmp #UCI_ID
         beq :+
         jmp go
-:       lda ep                          ; the image's name: dume-eXmY.reu, or GO_E1M1
-        ora #'0'
+:       lda pe                          ; the image's name: dume-eXmY.reu, dume-mp-eXmY.reu
+        ora #'0'                        ; or GO_E1M1
         sta name + 6
-        lda map
+        sta mpname + 9
+        lda pm
         ora #'0'
         sta name + 8
-        lda ep                          ; tmp: 0 for E1M1
+        sta mpname + 11
+        lda pe                          ; tmp: 0 for E1M1 alone
         eor #1
         sta tmp
-        lda map
+        lda pm
         eor #1
         ora tmp
+        ora mp
         sta tmp
         jsr blank                       ; the picture alone, and what is loading, centred
         ldx #COL_LOAD                   ; below the logo: "LOADING " and 16 blocks for a new
@@ -299,24 +368,28 @@ play:   lda kit_on                      ; the full kit, as if brought from the l
         iny
         iny
 :       sty dots
-        lda ep
-        cmp #1
-        bne :+
-        lda map
-        cmp #1
-        bne :+
+        lda mp
+        bne @mp
+        lda tmp
+        bne @other
         lda #<GO_E1M1
         sta fname
         lda #>GO_E1M1
         sta fname + 1
         lda #GO_E1M1_LEN
-        bne :++
-:       lda #<name
+        bne @len
+@other: lda #<name
         sta fname
         lda #>name
         sta fname + 1
         lda #NAME_LEN
-:       sta flen
+        bne @len
+@mp:    lda #<mpname
+        sta fname
+        lda #>mpname
+        sta fname + 1
+        lda #MPNAME_LEN
+@len:   sta flen
         jsr load
         bcc go
         jsr draw                        ; the menu back
@@ -563,6 +636,38 @@ lines:  ldx #NLINES - 1
         ldx t
         dex
         bpl @line
+        ldx line_row + L_NAME           ; the name and the group, a cursor on the one chosen
+        ldy #0
+        lda #8
+        jsr field
+        ldx line_row + L_GROUP
+        ldy #8
+        lda #4
+        jsr field
+        ldx line_row + L_LEVEL          ; MULTIPLAYER's level: EXMY
+        lda #COL_VAL + 2
+        jsr at
+        ldy nlv
+        lda MP_LV,y
+        lsr
+        lsr
+        lsr
+        lsr
+        ora #'0'
+        ldy #1
+        sta (ptr),y
+        ldy nlv
+        lda MP_LV,y
+        and #$0F
+        ora #'0'
+        ldy #3
+        sta (ptr),y
+        lda #$05                        ; E
+        ldy #0
+        sta (ptr),y
+        lda #$0D                        ; M
+        ldy #2
+        sta (ptr),y
 .ifdef DUME_RELEASE
         rts
 .else
@@ -595,6 +700,40 @@ lines:  ldx #NLINES - 1
         sta col
         jmp puts
 .endif
+
+; A text field, at row X, COL_VAL: nf from Y (0 the name, 8 the group), A
+; long, its length in nl (Y / 8); a cursor after it when its line is chosen
+; and it is not full.
+field:  sty fo
+        sta fn
+        lda #COL_VAL
+        jsr at
+        ldx fo
+        ldy #0
+@c:     lda nf,x
+        bne :+
+        lda #' '
+:       and #$3F
+        sta (ptr),y
+        inx
+        iny
+        cpy fn
+        bne @c
+        lda fo                          ; its line: L_NAME + fo / 8
+        lsr
+        lsr
+        lsr
+        tax
+        clc
+        adc #L_NAME
+        cmp sel
+        bne @r
+        ldy nl,x
+        cpy fn
+        bcs @r
+        lda #$A0
+        sta (ptr),y
+@r:     rts
 
 ; The picture: its palette (entries 0-15) and bitmap to VIC-X, layer 0 on
 ; behind the text screen (the VIC-II's black background transparent; entry
@@ -663,6 +802,636 @@ status: stx sp
         jsr at
         jmp puts
 
+; --- MULTIPLAYER --------------------------------------------------------------
+; Its level, once the name and the group are there: VICX.ID saved if the
+; name is new, NB made, the image loaded and started as any level's.
+mp_play:
+        jsr id_load
+        ldx #L_NAME                     ; a name and a group first: their lines
+        lda nl
+        beq @need
+        ldx #L_GROUP
+        lda nl + 1
+        bne @go
+@need:  stx sel
+        jsr lines
+        jsr hint
+        jmp loop
+@go:    jsr id_save
+        jsr nb_make
+        lda #0                          ; a new game (START gives every player the pistol)
+        sta CARRY
+        sta NCARRY
+        ldx nlv
+        lda MP_LV,x
+        and #$0F
+        sta pm
+        lda MP_LV,x
+        lsr
+        lsr
+        lsr
+        lsr
+        sta pe
+        lda #1
+        sta mp
+        jmp ld
+
+; The group and the level from the NB a match before left (a game quit
+; back to here), if there is one.
+nb_read:
+        lda NB
+        cmp #'M'
+        bne @r
+        lda NB + 1
+        cmp #'P'
+        bne @r
+        ldx #3
+:       lda NB_HELLO + 14,x
+        sta nf + 8,x
+        dex
+        bpl :-
+        ldx #0
+:       lda nf + 8,x
+        beq :+
+        inx
+        cpx #4
+        bne :-
+:       stx nl + 1
+        lda NB_LV
+        cmp #MP_NLV
+        bcs @r
+        sta nlv
+@r:     rts
+
+; NB for the level: "MP", HELLO (the name, the group, VICX.ID's token if the
+; name is VICX.ID's, no cookie), OPEN_UDP to the relay, the level.
+nb_make:
+        ldx #5
+:       lda m_hello,x                   ; "H", 4, "DUME"
+        sta NB_HELLO,x
+        dex
+        bpl :-
+        ldx #11
+:       lda nf,x                        ; the name, the group
+        sta NB_HELLO + 6,x
+        dex
+        bpl :-
+        ldx #15
+        lda #0
+:       sta NB_HELLO + 18,x             ; no token, no cookie
+        dex
+        bpl :-
+        ldx #7
+:       lda nf,x
+        cmp oname,x
+        bne @open
+        dex
+        bpl :-
+        ldx #7
+:       lda ftok,x
+        sta NB_HELLO + 18,x
+        dex
+        bpl :-
+@open:  jsr host_at                     ; length, target, command, port, the host, 0
+        sta fn
+        clc
+        adc #5
+        sta NB_OPEN
+        lda #NET_T
+        sta NB_OPEN + 1
+        lda #N_UDP
+        sta NB_OPEN + 2
+        lda tw
+        sta NB_OPEN + 3
+        lda tw + 1
+        sta NB_OPEN + 4
+        ldy #0
+:       lda (tp),y
+        sta NB_OPEN + 5,y
+        iny
+        cpy fn
+        bne :-
+        lda #0
+        sta NB_OPEN + 5,y
+        lda nlv
+        sta NB_LV
+        lda #'M'
+        sta NB
+        lda #'P'
+        sta NB + 1
+        rts
+
+; The relay: tp at its host, A its length, tw its port (VICX.RLY's, else
+; the build's).
+host_at:
+        lda rhlen
+        beq @def
+        lda #<rhost
+        sta tp
+        lda #>rhost
+        sta tp + 1
+        lda rport
+        sta tw
+        lda rport + 1
+        sta tw + 1
+        lda rhlen
+        rts
+@def:   lda #<RELAY_DEF
+        sta tp
+        lda #>RELAY_DEF
+        sta tp + 1
+        lda #<RELAY_DEF_PORT
+        sta tw
+        lda #>RELAY_DEF_PORT
+        sta tw + 1
+        lda #RELAY_DEF_LEN
+        rts
+
+; The status line for the line chosen: on MULTIPLAYER's, what to type, or
+; the relay (VICX.ID and VICX.RLY read the first time).
+hint:   lda sel
+        cmp #L_MP
+        bcc @plain
+        cmp #L_LEVEL + 1
+        bcs @plain
+        jsr id_load
+        lda sel
+        ldx #<m_hname
+        ldy #>m_hname
+        cmp #L_NAME
+        beq @st
+        ldx #<m_hgroup
+        ldy #>m_hgroup
+        cmp #L_GROUP
+        beq @st
+        ldx #<m_relay                   ; "RELAY " and its host, 30 at most
+        ldy #>m_relay
+        lda #C_DIM
+        jsr status
+        tya                             ; ptr past "RELAY "
+        clc
+        adc ptr
+        sta ptr
+        bcc :+
+        inc ptr + 1
+:       jsr host_at
+        cmp #30
+        bcc :+
+        lda #30
+:       sta fn
+        ldy #0
+@h:     lda (tp),y                      ; ASCII: lower case as upper
+        cmp #$60
+        bcc :+
+        and #$1F
+:       and #$3F
+        sta (ptr),y
+        iny
+        cpy fn
+        bne @h
+        rts
+@plain: ldx #<m_none
+        ldy #>m_none
+        lda UCI_CMD
+        cmp #UCI_ID
+        beq @st
+        ldx #<m_nouci
+        ldy #>m_nouci
+@st:    lda #C_DIM
+        jmp status
+
+; A key typed on the name's line (A-Z, 0-9, -) or the group's (A-Z, 0-9);
+; DEL deletes.  A: the key (0 none).
+type:   tay
+        beq @r
+        ldx #0                          ; fo: its place in nf, fn its size, fi its nl
+        stx fi
+        lda #8
+        sta fn
+        lda sel
+        cmp #L_NAME
+        beq :+
+        ldx #8
+        lda #4
+        sta fn
+        inc fi
+:       stx fo
+        tya
+        cmp #$14                        ; DEL
+        beq @del
+        cmp #'-'
+        bne :+
+        ldx fi                          ; (in a name only)
+        beq @add
+        rts
+:       cmp #'0'
+        bcc @r
+        cmp #'9' + 1
+        bcc @add
+        cmp #'A'
+        bcc @r
+        cmp #'Z' + 1
+        bcs @r
+@add:   ldx fi
+        ldy nl,x
+        cpy fn
+        bcs @r                          ; full
+        pha
+        tya
+        clc
+        adc fo
+        tax
+        pla
+        sta nf,x
+        ldx fi
+        inc nl,x
+        jmp lines
+@del:   ldx fi
+        ldy nl,x
+        beq @r
+        dec nl,x
+        dey
+        tya
+        clc
+        adc fo
+        tax
+        lda #0
+        sta nf,x
+        jmp lines
+@r:     rts
+
+; --- VICX.ID and VICX.RLY, every VIC-X game's ---------------------------------
+; Read once, the first time a MULTIPLAYER line is chosen; the folder on
+; show (where the levels load from first) put back after.
+id_load:
+        lda idone
+        bne @r
+        inc idone
+        lda UCI_CMD
+        cmp #UCI_ID
+        bne @r
+        ldx #<m_read
+        ldy #>m_read
+        lda #C_DIM
+        jsr status
+        lda #$0C                        ; abort anything pending
+        sta UCI_CTRL
+        jsr path_get
+        lda #C_IDR_LEN
+        ldx #<c_idr
+        ldy #>c_idr
+        jsr f_open
+        bcs @rly
+        jsr f_read
+        lda rlen                        ; (judged by its bytes: a read has no "00")
+        cmp #16
+        bcc :+
+        jsr id_take
+:       jsr f_close
+@rly:   lda #C_RLR_LEN
+        ldx #<c_rlr
+        ldy #>c_rlr
+        jsr f_open
+        bcs @back
+        jsr f_read
+        jsr rly_parse
+        jsr f_close
+@back:  jmp path_put
+@r:     rts
+
+; VICX.ID's 16 bytes (rbuf): the name (A-Z 0-9 -, then $00s) and its
+; token ($00s: a guest's); anything else is not taken.
+id_take:
+        ldx #0
+@c:     lda rbuf,x
+        beq @pad
+        cmp #'-'
+        beq @ok
+        cmp #'0'
+        bcc @r
+        cmp #'9' + 1
+        bcc @ok
+        cmp #'A'
+        bcc @r
+        cmp #'Z' + 1
+        bcs @r
+@ok:    inx
+        cpx #8
+        bne @c
+        stx fn
+        beq @tk
+@pad:   stx fn
+        txa
+        beq @r                          ; (no name)
+:       lda rbuf,x
+        bne @r
+        inx
+        cpx #8
+        bne :-
+@tk:    ldx #7
+:       lda rbuf,x
+        sta nf,x
+        sta oname,x
+        lda rbuf + 8,x
+        sta ftok,x
+        ora reg
+        sta reg
+        dex
+        bpl :-
+        lda fn
+        sta nl
+@r:     rts
+
+; A new name saved, as a guest's: not over a registered name's file (a
+; name of a profile is changed with its token, in Arena or X-Racer; here
+; a new one plays as a guest).
+id_save:
+        ldx #7
+:       lda nf,x
+        cmp oname,x
+        bne :+
+        dex
+        bpl :-
+        rts                             ; (VICX.ID's)
+:       lda reg
+        bne @r
+        lda UCI_CMD
+        cmp #UCI_ID
+        bne @r
+        jsr path_get
+        lda #C_IDR_LEN
+        ldx #<c_idw
+        ldy #>c_idw
+        jsr f_open
+        bcs @back
+        ldx #7
+:       lda nf,x
+        sta wbuf + 4,x
+        sta oname,x
+        dex
+        bpl :-
+        lda #4 + 16
+        ldx #<wbuf
+        ldy #>wbuf
+        jsr uci_get
+        jsr f_close
+@back:  jmp path_put
+@r:     rts
+
+; The file the open command at Y:X (A long) names, in /SD, else /Usb0,
+; else /Usb1, else the home folder: the first that has it (or takes it).
+; Carry set: none.
+f_open: stx fo_p
+        sty fo_p + 1
+        sta fo_l
+        lda #0
+        sta fo_i
+@dir:   ldx fo_i
+        lda pl_n,x
+        ldy pl_h,x
+        pha
+        lda pl_l,x
+        tax
+        pla
+        jsr uci_get
+        bcs @next
+        lda fo_l
+        ldx fo_p
+        ldy fo_p + 1
+        jsr uci_get
+        bcc @r
+@next:  inc fo_i
+        lda fo_i
+        cmp #4                          ; (carry set at the end)
+        bcc @dir
+@r:     rts
+f_read: lda #4                          ; RLY_MAX bytes at most, into rbuf
+        ldx #<c_rd
+        ldy #>c_rd
+        jmp uci_get
+f_close:
+        lda #2
+        ldx #<uci_c_close
+        ldy #>uci_c_close
+        jmp uci_get
+
+; The folder on show into opath (GET_PATH), and back (CHANGE_DIR to it);
+; a path too long to keep is not put back.
+path_get:
+        lda #0
+        sta olen
+        lda #2
+        ldx #<c_gp
+        ldy #>c_gp
+        jsr uci_get
+        bcs @r
+        ldx rlen
+        beq @r
+        cpx #RBUF
+        bcs @r
+        stx olen
+        dex
+:       lda rbuf,x
+        sta opath,x
+        dex
+        cpx #$FF
+        bne :-
+@r:     rts
+path_put:
+        lda olen
+        beq @r
+        clc
+        adc #2
+        ldx #<opath_c
+        ldy #>opath_c
+        jmp uci_get
+@r:     rts
+
+; VICX.RLY's line (rbuf, rlen bytes), host[:port], into rhost, rhlen and
+; rport: a host of 1-63 characters to ":", a space or the end, a port of
+; 1-65535 (none: the build's).  Anything else leaves the build's relay.
+rly_parse:
+        ldx #0
+        lda rlen                        ; (a UTF-8 mark at the start: passed)
+        cmp #3
+        bcc @sp
+        lda rbuf
+        cmp #$EF
+        bne @sp
+        ldx #3
+@sp:    cpx rlen                        ; spaces and tabs before it: passed
+        bcs @no
+        lda rbuf,x
+        cmp #' '
+        beq :+
+        cmp #9
+        bne @host
+:       inx
+        bne @sp
+@host:  ldy #0
+@hc:    cpx rlen
+        bcs @hend
+        lda rbuf,x
+        cmp #':'
+        beq @hend
+        cmp #'!'
+        bcc @hend
+        cmp #$7F
+        bcs @no
+        cpy #63
+        bcs @no
+        sta rhost,y
+        iny
+        inx
+        bne @hc
+@no:    rts
+@hend:  sty fn
+        tya
+        beq @no
+        lda #<RELAY_DEF_PORT
+        sta rport
+        lda #>RELAY_DEF_PORT
+        sta rport + 1
+        cpx rlen
+        bcs :+
+        lda rbuf,x
+        cmp #':'
+        beq @port
+:       jmp @ok
+@port:  lda #0                          ; the port: digits, to a space or the end
+        sta rport
+        sta rport + 1
+        ldy #0
+@pd:    inx
+        cpx rlen
+        bcs @pend
+        lda rbuf,x
+        cmp #'!'
+        bcc @pend
+        sec
+        sbc #'0'
+        cmp #10
+        bcs @x
+        sta dig
+        lda rport                       ; rport * 10 + the digit, 65535 at most
+        sta tw
+        lda rport + 1
+        sta tw + 1
+        asl rport
+        rol rport + 1
+        bcs @x
+        asl rport
+        rol rport + 1
+        bcs @x
+        lda rport
+        adc tw
+        sta rport
+        lda rport + 1
+        adc tw + 1
+        sta rport + 1
+        bcs @x
+        asl rport
+        rol rport + 1
+        bcs @x
+        lda rport
+        adc dig
+        sta rport
+        lda rport + 1
+        adc #0
+        sta rport + 1
+        bcs @x
+        iny
+        bne @pd
+@pend:  tya
+        beq @x
+        lda rport
+        ora rport + 1
+        beq @x
+@ok:    lda fn
+        sta rhlen
+@x:     rts
+
+; The command A bytes at Y:X to its end, as uci.inc's uci_exec, but its
+; reply kept: rbuf, rlen bytes (RBUF at most, the rest dropped).  Carry
+; clear for the status "00".
+uci_get:
+        jsr uci_send
+        lda #$01                        ; push
+        sta UCI_CTRL
+        lda #0
+        sta rlen
+        sta ld_cnt
+        sta ld_cnt + 1
+        lda #UCI_PATIENCE
+        sta uci_t
+@wait:  lda UCI_CTRL
+        and #$31                        ; busy bit, or state "processing"
+        cmp #$10
+        beq @tick
+        and #$01
+        beq @done
+@tick:  inc ld_cnt
+        bne @wait
+        inc ld_cnt + 1
+        bne @wait
+        dec uci_t
+        bne @wait
+        lda #$04                        ; timed out: abort
+        sta UCI_CTRL
+        sec
+        rts
+@done:  lda #0
+        sta uci_st
+        sta uci_st + 1
+@rep:   lda UCI_CTRL                    ; the reply
+        bpl @st
+        lda UCI_RESP
+        ldx rlen
+        cpx #RBUF
+        bcs @rep
+        sta rbuf,x
+        inc rlen
+        bcc @rep
+@st:    ldx #0
+@s:     lda UCI_CTRL                    ; the status, e.g. "00,OK"
+        and #$40
+        beq @ack
+        lda UCI_STAT
+        cpx #2
+        bcs @s
+        sta uci_st,x
+        inx
+        bne @s
+@ack:   lda UCI_CTRL
+        tax
+        and #$30                        ; data state: acknowledge it
+        beq :+
+        lda #$02
+        sta UCI_CTRL
+:       txa
+        and #$08                        ; error bit
+        beq :+
+        lda #$08
+        sta UCI_CTRL
+        sec
+        rts
+:       ldx #0                          ; wait for the acknowledge to land
+:       lda UCI_CTRL
+        and #$02
+        beq :+
+        dex
+        bne :-
+:       lda uci_st
+        cmp #'0'
+        bne :+
+        lda uci_st + 1
+        cmp #'0'
+        bne :+
+        clc
+        rts
+:       sec
+        rts
+
 UCI_PATIENCE = 255                      ; a 16 MB image takes seconds, and after a game the turbo is on
 .include "uci.inc"
 
@@ -670,24 +1439,24 @@ UCI_PATIENCE = 255                      ; a 16 MB image takes seconds, and after
 .include "dume_menu.inc"                ; GO_DIR, GO_DIR_LEN, GO_E1M1, GO_E1M1_LEN (build.py)
 ; the fixed texts: row, column, colour, then the text (a row of $FF ends them)
 texts:  .byte 12, 11, 0, "NEW GAME", 0
+        .byte R_MP, 11, 0, "MULTIPLAYER", 0
+        .byte R_MP + 1, 13, 0, "NAME", 0
+        .byte R_MP + 2, 13, 0, "GROUP", 0
+        .byte R_MP + 3, 13, 0, "LEVEL      <      >", 0
 .ifndef DUME_RELEASE
-        .byte 14, 11, C_DEBUG, "DEBUG", 0
-        .byte 15, 11, 0, "EPISODE      <     >", 0
-        .byte 16, 11, 0, "MAP          <     >", 0
-        .byte 17, 11, 0, "FULL KIT     <     >", 0
-        .byte 19, 11, C_DIM, "MULTIPLAYER  TO COME", 0
-        .byte 21, 1, C_DIM, "UP, DOWN: CHOOSE   LEFT, RIGHT: CHANGE", 0
-.else
-        .byte 14, 11, C_DIM, "MULTIPLAYER  TO COME", 0
-        .byte 21, 12, C_DIM, "UP, DOWN: CHOOSE", 0
+        .byte 17, 11, C_DEBUG, "DEBUG", 0
+        .byte 18, 11, 0, "EPISODE      <     >", 0
+        .byte 19, 11, 0, "MAP          <     >", 0
+        .byte 20, 11, 0, "FULL KIT     <     >", 0
 .endif
+        .byte 21, 1, C_DIM, "UP, DOWN: CHOOSE   LEFT, RIGHT: CHANGE", 0
         .byte 22, 10, C_DIM, "FIRE OR RETURN: PLAY", 0
         .byte 24, 9, C_DIM, "FOR THE C64 WITH VIC-X", 0
         .byte $FF
 .ifndef DUME_RELEASE
-line_row: .byte 12, 15, 16, 17
+line_row: .byte 12, R_MP, R_MP + 1, R_MP + 2, R_MP + 3, 18, 19, 20
 .else
-line_row: .byte 12
+line_row: .byte 12, R_MP, R_MP + 1, R_MP + 2, R_MP + 3
 .endif
 pic:    .incbin "dume_title.bin"        ; 16 palette entries, then the bitmap (tools/dume_title.py)
 row_lo: .repeat 25, r
@@ -704,6 +1473,25 @@ m_load:  .byte "LOADING", 0
 m_fail:  .byte "THAT LEVEL'S IMAGE DID NOT LOAD", 0
 m_bad:   .byte "THE REU HOLDS NO DUME LEVEL", 0
 m_nouci: .byte "NO COMMAND INTERFACE: THE REU'S LEVEL", 0
+m_hname: .byte "TYPE YOUR NAME: A-Z, 0-9 AND -", 0
+m_hgroup: .byte "ALL PLAYERS TYPE THE SAME GROUP CODE", 0
+m_relay: .byte "RELAY ", 0
+m_read:  .byte "READING VICX.ID AND VICX.RLY", 0
+m_none:  .byte 0
+m_hello: .byte "H", 4, "DUME"           ; HELLO, protocol 4, the game
+c_idr:   .byte $01, $02, $01, "VICX.ID" ; DOS1, OPEN_FILE: to read
+C_IDR_LEN = * - c_idr
+c_idw:   .byte $01, $02, $0A, "VICX.ID" ; to write, anew
+c_rlr:   .byte $01, $02, $01, "VICX.RLY"
+C_RLR_LEN = * - c_rlr
+c_rd:    .byte $01, $04, 80, 0          ; READ_DATA, 80 bytes at most
+c_gp:    .byte $01, $12                 ; GET_PATH
+c_sd:    .byte $01, $11, "/SD"          ; CHANGE_DIR
+c_u0:    .byte $01, $11, "/Usb0"
+c_u1:    .byte $01, $11, "/Usb1"
+pl_l:    .byte <c_sd, <c_u0, <c_u1, <uci_c_home   ; where VICX.ID is, in order
+pl_h:    .byte >c_sd, >c_u0, >c_u1, >uci_c_home
+pl_n:    .byte 5, 7, 7, 2
 kit:     .byte $A5                      ; CARRY_MAGIC, then dume_game.s's pstat:
          .byte 200, 200, 250, 100       ;   health, armour, bullets, shells (the most, with the backpack)
          .byte 0, $9F, 2                ;   no keys; every weapon and the backpack; the shotgun in hand
@@ -713,6 +1501,22 @@ c_cd:    .byte $01, $11                 ; DOS1, CHANGE_DIR
 .data
 name:    .byte "dume-e1m1.reu"
 NAME_LEN = * - name
+mpname:  .byte "dume-mp-e2m2.reu"       ; MULTIPLAYER's
+MPNAME_LEN = * - mpname
+nf:      .res 8, 0                      ; the name (ASCII, $00s after it): VICX.ID's or typed
+         .byte "COOP"                   ; the group code
+nl:      .byte 0, 4                     ; their lengths
+nlv:     .byte 0                        ; MULTIPLAYER's level, in MP_LV
+idone:   .byte 0                        ; 1: VICX.ID and VICX.RLY read
+oname:   .res 8, 0                      ; VICX.ID's name,
+ftok:    .res 8, 0                      ; its token
+reg:     .byte 0                        ; not 0: a token (a registered name)
+rhlen:   .byte 0                        ; VICX.RLY's host's length (0: the build's relay)
+olen:    .byte 0                        ; opath's length (0: nothing to put back)
+opath_c: .byte $01, $11                 ; CHANGE_DIR to the folder on show:
+opath:   .res RBUF
+wbuf:    .byte $01, $05, 0, 0           ; WRITE_DATA: VICX.ID's 16 bytes
+         .res 16, 0
 c_mb:    .byte $01, $21                 ; DOS1, LOAD_REU: to this REU address,
          .dword 0, $100000              ;   a megabyte
 
@@ -732,3 +1536,18 @@ col:     .res 1
 dots:    .res 1
 t:       .res 2
 tmp:     .res 1
+pe:      .res 1                         ; the level played: its episode, map
+pm:      .res 1
+mp:      .res 1                         ; 1: MULTIPLAYER's
+fo:      .res 1                         ; scratch: a field's place, size, which
+fn:      .res 1
+fi:      .res 1
+fo_p:    .res 2                         ; f_open's command, its length, the place tried
+fo_l:    .res 1
+fo_i:    .res 1
+tw:      .res 2
+dig:     .res 1
+rhost:   .res 63                        ; VICX.RLY's host
+rport:   .res 2                         ;   and port
+rlen:    .res 1                         ; uci_get's reply
+rbuf:    .res RBUF

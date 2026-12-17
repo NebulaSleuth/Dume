@@ -641,7 +641,9 @@ of BSS, more than the 1.2 KB guessed.
    (Built 2026-12-16, not run against a relay: "The level's end and the
    chain, built" below.)
 6. **The menu's MULTIPLAYER line**: name, group, level; VICX.RLY and the
-   name file shared with Arena and X-Racer.
+   name file shared with Arena and X-Racer. (Built 2026-12-16, tested in
+   VICE without the command interface: "The menu's MULTIPLAYER line,
+   built" below.)
 7. **`DUME` in the relay's `games.json`** (the operator's file: the user's
    change, the entry above with `"players": [2, 4]`).
 
@@ -722,12 +724,12 @@ interface beyond clearing them.
 - `net_open`: no command interface, or IDENTIFY and three OPEN_UDPs fail:
   "NO COMMAND INTERFACE: PLAYING ALONE" or "NO NETWORK: PLAYING ALONE" on
   the message line, and the game is played alone.
-- HELLO (`hello_t` into `hbuf`: protocol 4, `DUME`, the name, the group,
-  no token, the cookie) goes out from the IRQ twice a second. Until the
-  menu asks (step 6), the build sets them: `DUME_RELAY` (host[:port],
-  default arena.nebulasleuth.com:6465), `DUME_NAME` (default DUME),
-  `DUME_GROUP` (default COOP), into `build/dume/dume_net.inc`. VICX.RLY is
-  not read yet (step 6, with the menu's name file).
+- HELLO (protocol 4, `DUME`, the name, the group, the token, the cookie)
+  goes out from the IRQ twice a second from `hbuf`. Since step 6 its
+  name, group and token, and the relay, come from the menu (`NB`, below);
+  a level loaded without the menu uses the build's: `DUME_RELAY`
+  (host[:port], default arena.nebulasleuth.com:6465), `DUME_NAME` (default
+  DUME), `DUME_GROUP` (default COOP), in `build/dume/dume_net.inc`.
 - The main loop empties the mailbox (`net_mail`), in the lobby and every
   frame of the match: CHALLENGE's cookie into HELLO; WELCOME and LOBBY on
   the message line ("PLAYERS 2, STARTING IN 12"); REFUSED: its reason,
@@ -907,12 +909,99 @@ compared) before it reaches the exit itself: it then goes on alone and
 carries no kits, while the others do (a desync at the next level's step
 0). A relay that stops answering still leaves the game waiting.
 
+### The menu's MULTIPLAYER line, built (2026-12-16)
+
+`src/dume_menu.s`:
+
+- Four lines under NEW GAME (above the debug lines in a debug build):
+  MULTIPLAYER, NAME, GROUP and LEVEL. On NAME, letters type the name
+  (A-Z, 0-9 and -, 8 at most); on GROUP, the group code (A-Z and 0-9, 4
+  at most, COOP to begin with). DEL deletes. Left and right change LEVEL
+  among `COOP_LEVELS` (`build.py`: E2M2, E1M8, E2M8, E3M1, E3M2, E3M6,
+  E3M8, the levels that are one zone in co-op). Fire, return or space
+  on any of the four plays. With no name or no group, the cursor goes
+  to that line instead.
+- **The files, every VIC-X game's.** The first time a MULTIPLAYER line is
+  chosen, the menu reads VICX.ID (16 bytes: the name, then the relay's
+  token for it, as X-Racer writes it) and VICX.RLY (one line, host[:port],
+  parsed as Arena and X-Racer do). It looks at the root of /SD, then
+  /Usb0, then /Usb1, then the home folder. Reading moves the DOS target to
+  another folder, but the levels load from the folder on show first. So
+  the menu saves that folder with GET_PATH (`$12`) and goes back to it
+  with CHANGE_DIR. (COPY_UI_PATH would also do it, but `trxuci.cc`
+  answers it "not implemented".) On MULTIPLAYER and LEVEL the status line
+  shows the relay.
+- **Saving the name.** A name that differs from VICX.ID's is written as
+  a guest's (no token), at the first root that takes the file, but only
+  if VICX.ID held no token. A registered name's file is never written
+  here: Arena or X-Racer rename a profile with its token. A different
+  name typed here plays as a guest, and VICX.ID's name sends its token in
+  HELLO.
+- **The images.** A co-op build is named `dume-mp-eXmY.reu`
+  (`dume_conv.reu_name` with `DUME_COOP=1`, E1M1's too), and so is the
+  name of the next level it loads. Single-player and co-op images can
+  share a folder. The menu loads them as it loads the others: from the
+  folder on show, else the home folder, else `DUME_DIR`.
+- **`NB`, what the level gets** (`$0200`, page 2's BASIC input buffer:
+  nothing of the game's is there, and the KERNAL is banked out once a
+  level runs; `$02A6` is read, and is past it):
+  - `MP`;
+  - HELLO's 34 bytes: the name, the group, the token, no cookie;
+  - OPEN_UDP's command, its length first, as `u_do` takes it;
+  - the level chosen, for the menu's next start, which also takes the
+    group from HELLO.
+
+  `net_lobby` copies HELLO from it, and `net_open` opens the socket with
+  its command. A level with no `MP` there (loaded without the menu, as
+  in the first board test) puts the build's own values there first
+  (`nb_t`). `NB` stays for the next levels of the chain.
+- Room: the menu is 20218 bytes (20010 in a release build).
+  - `DUME_NET` MAIN free: 319 (E1M1), 311 (E3M7), 308 (E2M2 co-op),
+    238 with `NET_DBG`. The block's check and copy cost 27-33 bytes.
+  - The overlay still has 241 free.
+  - Builds without `DUME_NET`: unchanged (2778 normal, 2752 `DUME_BENCH`,
+    3079 `DUME_BENCH DUME_PROF`, 2826 `DUME_SLOW`).
+
+Checked in VICE (E2M2 co-op, `DUME_NET DUME_SLOW`, the menu loaded from
+the monitor, no command interface):
+
+- The VICX.RLY parser, 12 cases: a UTF-8 mark, spaces before, the
+  built-in port, 65535, 63 characters; and refused, 65536, 0, no host,
+  `12x`, `e:`, empty, 64 characters.
+- The VICX.ID check, 5 cases: a guest, a token, lower case, empty, a gap.
+- `NB` read back: the group and the level, and a level number out of
+  range is left out.
+- Typing and the level line:
+  - a ninth character is refused, and DEL deletes;
+  - lower case is refused, and so is a fifth group character;
+  - the level goes round (E2M2 to E1M8, E2M8, then back to E1M8).
+- The NB written:
+  - `MP`;
+  - `H 4 DUME TESTER 12AB`, then zeros;
+  - `1b 03 08 41 19 arena.nebulasleuth.com 00`;
+  - level 1.
+- The level started and left NB as it was. A level started on its own
+  filled NB with the build's values.
+- The release menu's layout is right.
+
+Not tested: anything that needs the command interface. That covers:
+- reading VICX.ID and VICX.RLY;
+- writing VICX.ID;
+- going back to the folder on show;
+- loading a `dume-mp-` image;
+- a match started from the menu.
+
+Those need the board. Until co-op agrees on zones (stage 7), the chain
+from a one-zone co-op level leads to a level of several zones (E2M2 to
+E2M3), which needs its own `dume-mp-` image.
+
 ### Testing
 
-- VICE: step 2 only (no command interface). Steps 3-6 need the board.
+- VICE: steps 2 and 6 (no command interface). Steps 3-6 need the board.
 - The board with one player: a relay on this PC (`python relay.py`, with
   the `DUME` entry) and `fakeplayer.py --game DUME --group TEST --no-sums`
-  for slot 1; VICX.RLY on the card pointing at the PC. Proves the lobby,
+  for slot 1; VICX.RLY on the card pointing at the PC (read by the
+  menu's MULTIPLAYER line: start from `dume-menu.prg`). Proves the lobby,
   steps, a leave (`--leave-at`), a forced desync (`--corrupt-at`, with
   sums on), RESULT/END (`--result-at`) and the next level's HELLO.
 - First, on the board: does the socket survive loading the next level's

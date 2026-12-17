@@ -465,6 +465,13 @@ Verified on the board by the user unless marked.
   in `NCARRY` (`$02B0`) for the next START, the socket closed at the
   level's end and on RUN/STOP (BYE). The overlay grew to $12C0. VICE:
   replays unchanged. Not run against a relay. `DUME_NET` MAIN free: 346.
+- **The menu's MULTIPLAYER line** (2026-12-16, stage 5 step 6): the name,
+  the group and the level (the seven one-zone co-op levels); VICX.ID and
+  VICX.RLY read as Arena and X-Racer read them, and a guest's name saved;
+  co-op images are `dume-mp-eXmY.reu`. The menu leaves HELLO and the
+  socket's command at `$0200` (`NB`) for the level. VICE: the parsers,
+  typing and `NB` checked; nothing with the command interface yet.
+  `DUME_NET` MAIN free: 319 (E1M1).
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay

@@ -817,7 +817,11 @@ def next_map(name):
 
 
 def reu_name(name):
-    """the REU image of a map on the Ultimate's USB stick (build.py)"""
+    """the REU image of a map on the Ultimate's USB stick (build.py); a co-op
+    build's (DUME_COOP=1, the multiplayer images the menu's MULTIPLAYER line
+    loads) dume-mp-eXmY.reu, so both kinds can be in one folder"""
+    if COOP:
+        return f"dume-mp-{name.lower()}.reu"
     return "dume.reu" if name == "E1M1" else f"dume-{name.lower()}.reu"
 
 

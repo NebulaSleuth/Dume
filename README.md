@@ -87,7 +87,14 @@ over. Where the next image is not there, and in VICE, the level starts
 again, as it does after dying. `dume-menu.prg` is the menu: it starts any
 level (the images under the names above, E1M1's as `dume-hd.reu` unless
 `DUME_MENU_E1M1` names another), and run/stop in the game asks whether to
-quit back to it. Its episode, map and full-kit lines are for debugging;
+quit back to it. Its MULTIPLAYER line plays a co-op level with others
+over the relay: type a name and a group code (every player in a match
+types the same one), pick the level, and play. The co-op images are
+`dume-mp-eXmY.reu` (built with `DUME_COOP=1` and `DUME_NET` in
+`VICX_DEMO_DEFS`). The name is read from and saved to `VICX.ID`, and the
+relay can be changed with `VICX.RLY` (one line, `host[:port]`). Both are
+the files Arena and X-Racer use, at the root of `/SD`, `/Usb0` or `/Usb1`,
+else in the Ultimate's home folder. Its episode, map and full-kit lines are for debugging;
 `DUME_RELEASE=1` builds it without them. The Ultimate's command interface must be on. On a MiSTer, `dume.mgl` loads the C64X
 core, `dume.reu` and `dume.prg` from `games/C64X/vicx-demos`.
 

@@ -345,6 +345,16 @@ NC_KITS   = NC_NAMES + 32
 NC_ALONE  = $D0                 ; a game alone: the next level is alone too
 NC_JOIN   = $D1                 ; a match the relay ended early: the next joins, no kits
 NC_KIT    = $D3                 ; a match to the level's end: the next joins, the kits by name
+; The menu's MULTIPLAYER line (dume_menu.s) leaves the relay's HELLO and
+; OPEN_UDP here, made from the name, group and token (VICX.ID) and the
+; relay (VICX.RLY): "MP", HELLO's 34 bytes (no cookie), then the command
+; (its length first, as u_do takes it).  A level loaded without the menu
+; (a test) puts the build's own there (net_lobby).  Kept for the next
+; level; the KERNAL's page, not touched once the game runs ($02A6 is).
+NB        = $0200
+NB_HELLO  = NB + 2
+NB_OPEN   = NB_HELLO + 34
+.assert NB_OPEN + 5 + 63 + 1 <= $0277, error, "the menu's block runs into the keyboard buffer"
 .endif
 
 ; the input byte (bit set: pressed)
@@ -6715,10 +6725,21 @@ net_lobby:
         lda NCARRY                      ; the level before was played alone: so is this one
         cmp #NC_ALONE
         beq @out
-        jsr net_open
+        lda NB                          ; no menu's block: the build's own
+        cmp #'M'
+        bne @own
+        lda NB + 1
+        cmp #'P'
+        beq @nb
+@own:   ldx #NB_T_LEN - 1
+:       lda nb_t,x
+        sta NB,x
+        dex
+        bpl :-
+@nb:    jsr net_open
         bcs @out
         ldx #HELLO_T_LEN - 1
-:       lda hello_t,x
+:       lda NB_HELLO,x
         sta hbuf,x
         dex
         bpl :-
@@ -6761,8 +6782,8 @@ net_open:
         jsr u_do
         lda #3
         sta rg_l
-@open:  ldx #<c_open
-        ldy #>c_open
+@open:  ldx #<NB_OPEN
+        ldy #>NB_OPEN
         jsr u_do
         bcs @retry
         lda nst
@@ -7246,18 +7267,21 @@ c_bye:   .byte 4, NET_T, N_WRITE, 0, 'B' ; (the socket: net_open)
 c_close: .byte 3, NET_T, $09, 0          ; CLOSE_SOCKET
 
 c_ident: .byte 2, NET_T, $01
-c_open:  .byte .strlen(RELAY_HOST) + 5, NET_T, N_UDP, <RELAY_PORT, >RELAY_PORT, RELAY_HOST, 0
 
 .macro PADSTR text, n                   ; ASCII, padded with $00 to n bytes
         .byte text
         .res n - .strlen(text), 0
 .endmacro
+nb_t:    .byte "MP"                     ; NB's, for a level loaded without the menu (build.py's)
 hello_t: .byte "H", 4, "DUME"           ; protocol 4: GAME, NAME, GROUP, TOKEN (none), COOKIE (none yet)
         PADSTR NET_NAME, 8
         PADSTR NET_GROUP, 4
         .res 16, 0
 HELLO_T_LEN = * - hello_t
 .assert HELLO_T_LEN = 34, error, "HELLO is 34 bytes"
+c_open:  .byte .strlen(RELAY_HOST) + 5, NET_T, N_UDP, <RELAY_PORT, >RELAY_PORT, RELAY_HOST, 0
+NB_T_LEN = * - nb_t
+.assert nb_t + 2 = hello_t .and hello_t + 34 = c_open, error, "nb_t is NB's layout"
 
 m_nouci:  .byte "NO COMMAND INTERFACE: PLAYING ALONE", 0
 m_nonet:  .byte "NO NETWORK: PLAYING ALONE", 0
