@@ -498,15 +498,14 @@ rd:     sta REU_ADDR + 2
 
 ; --- the image ---------------------------------------------------------------
 ; Carry clear when it is in the REU.
-load:   lda #$0C                        ; abort anything pending
-        sta UCI_CTRL
+load:   jsr u_idle                      ; abort anything pending
         jsr open
         bcc @load
         ldx #<uci_c_home                ; not here: the home directory
         ldy #>uci_c_home
         lda #2
         jsr uci_send
-        jsr uci_exec
+        jsr uci_run
         jsr open
         bcc @load
         ldx #<c_cd                      ; nor there: the folder the build names
@@ -517,7 +516,7 @@ load:   lda #$0C                        ; abort anything pending
         ldy #>GO_DIR
         lda #GO_DIR_LEN
         jsr uci_send
-        jsr uci_exec
+        jsr uci_run
         jsr open
         bcc @load
         rts
@@ -527,7 +526,7 @@ load:   lda #$0C                        ; abort anything pending
         ldy #>c_mb
         lda #10
         jsr uci_send
-        jsr uci_exec
+        jsr uci_run
         bcs @bad
         ldy dots
         lda #$A0                        ; a block of the bar, as the game's at an exit
@@ -554,12 +553,12 @@ open:   ldx #<uci_c_open
         ldy fname + 1
         lda flen
         jsr uci_send
-        jmp uci_exec
+        jmp uci_run
 close:  ldx #<uci_c_close
         ldy #>uci_c_close
         lda #2
         jsr uci_send
-        jmp uci_exec
+        jmp uci_run
 
 ; --- the screen --------------------------------------------------------------
 ; The whole menu: the fixed texts, the lines (blank: none of it).
@@ -1074,8 +1073,7 @@ id_load:
         ldy #>m_read
         lda #C_DIM
         jsr status
-        lda #$0C                        ; abort anything pending
-        sta UCI_CTRL
+        jsr u_idle
         jsr path_get
         lda #C_IDR_LEN
         ldx #<c_idr
@@ -1096,7 +1094,8 @@ id_load:
         jsr f_read
         jsr rly_parse
         jsr f_close
-@back:  jmp path_put
+@back:  jsr path_put
+        jmp lines                       ; (VICX.ID's name on its line)
 @r:     rts
 
 ; VICX.ID's 16 bytes (rbuf): the name (A-Z 0-9 -, then $00s) and its
@@ -1224,7 +1223,13 @@ path_get:
         ldx #<c_gp
         ldy #>c_gp
         jsr uci_get
+        bcc :+
+        lda #2                          ; (once more)
+        ldx #<c_gp
+        ldy #>c_gp
+        jsr uci_get
         bcs @r
+:
         ldx rlen
         beq @r
         cpx #RBUF
@@ -1351,11 +1356,31 @@ rly_parse:
         sta rhlen
 @x:     rts
 
+; Anything pending aborted, its error cleared, and the interface idle
+; (as X-Racer does: the first command after an abort that is still
+; going fails, as GET_PATH did on the board).
+u_idle: lda #$0C
+        sta UCI_CTRL
+        ldx #0
+        ldy #0
+:       lda UCI_CTRL
+        and #$30
+        beq :+
+        dex
+        bne :-
+        dey
+        bne :-
+:       rts
+
 ; The command A bytes at Y:X to its end, as uci.inc's uci_exec, but its
-; reply kept: rbuf, rlen bytes (RBUF at most, the rest dropped).  Carry
-; clear for the status "00".
+; reply kept: rbuf, rlen bytes (RBUF at most, the rest dropped), and its
+; reply and status waited for (at 64 MHz the state can say done before
+; their bits are up, as the game's u_collect found).  Carry clear for the
+; status "00".  uci_run: the command already sent with uci_send (the
+; menu's every command goes through it).
 uci_get:
         jsr uci_send
+uci_run:
         lda #$01                        ; push
         sta UCI_CTRL
         lda #0
@@ -1380,7 +1405,16 @@ uci_get:
         sta UCI_CTRL
         sec
         rts
-@done:  lda #0
+@done:  ldx #0                          ; at 64 MHz the state can say done before the
+        ldy #16                         ; data and status bits are up: wait for one
+@up:    lda UCI_CTRL                    ; (4096 reads at most, as the game's u_collect)
+        and #$C0
+        bne @got
+        dex
+        bne @up
+        dey
+        bne @up
+@got:   lda #0
         sta uci_st
         sta uci_st + 1
 @rep:   lda UCI_CTRL                    ; the reply

@@ -1072,6 +1072,70 @@ hour of the board. Not done yet: it needs the user's go-ahead.
   about 5 s at 50 Hz, 4.3 s at the board's 60 Hz (the frame rate's, not
   the CPU's). Not checked on the board yet.
 
+### The second board test: runs 1-8 done (2026-12-16)
+
+The C64 Ultimate against the relay on this PC (scratch `games.json`, its
+own database and registry) and `fakeplayer.py`. Files in
+`/SD/dume-net/`. Menu keys were typed over REST into the KERNAL's
+keyboard buffer; the level's exit and kit were set over REST. The user's
+`/SD/VICX.ID` (a registered name) and `/SD/VICX.RLY` (`192.168.1.200`)
+were read, not changed: both were downloaded before and compared after.
+
+Three menu bugs, fixed in the same commit:
+
+- **NAME empty after the read.** VICX.ID's name was read, but the lines
+  were drawn before the read: `id_load` now redraws them.
+- **GET_PATH failed** (no reply, no status), so the folder was not put
+  back. It was the first command after the menu's abort (`$0C`), which
+  was still going. `u_idle` now aborts and waits for the interface to be
+  idle, as X-Racer does. GET_PATH then gave `/SD/`, and gets one retry.
+- **The menu's own commands** (the image's open, LOAD_REU, close) used
+  the kit's `uci_exec`, which reads the reply and status as soon as the
+  state says done. They now go through `uci_run` (`uci_get`'s), which
+  waits for those bits first, as the game's `u_collect` does.
+
+And a build pitfall, not in the code: in Git Bash, `export
+DUME_DIR=/SD/dume-net` is turned into `C:/Program Files/Git/SD/dume-net`
+for Python. The menu then looked for the image in a folder that does
+not exist ("THAT LEVEL'S IMAGE DID NOT LOAD", status 84). Build with
+`MSYS_NO_PATHCONV=1`, and check the image for `C:/Program`.
+
+| # | Run | Result |
+|---|---|---|
+| 1 | the menu from `/SD/dume-net` | up, the four lines |
+| 2 | down to MULTIPLAYER | VICX.ID: the name on NAME, its token kept, `reg` set; VICX.RLY: `192.168.1.200` port 6465 on the status line; the folder `/SD/` saved |
+| 3 | GROUP `TEST`, RETURN (the menu's `rhlen` set to 0 over REST, so its built-in relay, this PC) | NB: `MP`, the name, `TEST`, VICX.ID's token, no cookie, `192.168.1.181:6465`, level 0; "LOADING E2M2", the image from `/SD/dume-net`; the relay: join, slot 0, the menu's name and group (a guest: the scratch registry does not know it) |
+| 4 | BOT joins | START, `nmode` 2, 15 steps a second |
+| 6 | health 77, bullets 123, then `gstate` 1 | "LEVEL DONE: WAITING FOR THE OTHERS"; the relay: `result_from` slot 0 (step 250, winner 255, all 0), after 3 s `result` (reported 1 of 2) and `end` reason 2; `NCARRY` `$D3`; `NC_NAMES` MIKE and BOT, `NC_KITS` MIKE 77/123 (keys 0), BOT 90/47; the end screen, then "LOADING LEVEL" |
+| 7 | the chain | **fails.** E2M3 loads from `/SD/dume-net` (the chain's name and folder are right), opens a socket (6), and sends HELLO: every WRITE answers "00", but the relay never hears it, so "JOINING THE RELAY" for good. Seen twice. The same level started from the menu joins at once |
+| 8 | BOT's RESULT at step 100, the board's exit at 104 | the relay: two different results, `result_mismatch`, `end` reason 3; the board ends the level as in 6 (`NCARRY` `$D3`) and loads the next |
+
+Runs 5 (kills and deaths) and 7's START with the kits were not reached:
+5 needs someone at the board, and 7 stops at the join.
+
+**The chain's join, what is known.** Only the first level's socket is
+closed (CLOSE_SOCKET at the level's end, socket 5 the second time), and
+then the next level opens a socket. That level got socket 6, not the
+freed 5, and its datagrams don't reach the relay. A level started from
+the menu (after `runners:run_prg`, which resets the C64 and closes the
+interface's sockets) gets 5 and works. Without a packet capture (no
+admin rights here) it is not clear whether lwIP or the firmware keeps the
+closed socket's PCB (`MEMP_NUM_UDP_PCB` is 8, shared with the
+firmware's own UDP), or whether socket 6 is bad. The plan's first
+design avoids it: keep the socket open across the level's load, its
+handle in `NCARRY` (one more byte, `$02F1`), and close it only on
+RUN/STOP. To try next.
+
+Also seen:
+- The board was up to 48 steps behind in the relay's figures
+  (`behind_max`), against 5 in the first test. Not looked into.
+- `runners:run_prg` types RUN, which lands in `$0200`, so a menu started
+  that way does not find the NB of the match before (GROUP shows COOP).
+  On the quit path (no reset, nothing typed) it should; untested
+  (run 11).
+- The images on the card still hold the menu from before the fixes (at
+  `MENU_X`, used only by RUN/STOP's quit).
+
 ### Testing
 
 - VICE: steps 2 and 6 (no command interface). Steps 3-6 need the board.

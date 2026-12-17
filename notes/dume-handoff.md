@@ -472,6 +472,13 @@ Verified on the board by the user unless marked.
   socket's command at `$0200` (`NB`) for the level. VICE: the parsers,
   typing and `NB` checked; nothing with the command interface yet.
   `DUME_NET` MAIN free: 319 (E1M1).
+- **Second board test** (2026-12-16, runs 1-8): the menu, VICX.ID and
+  VICX.RLY, the lobby, RESULT and END (agreed and mismatched) and the
+  kits saved all work. Three menu bugs fixed (redraw, wait for idle after
+  an abort, every command's reply waited for). **The chain's next level
+  does not join** after the level before closed its socket: keep the
+  socket open across the load (`notes/dume-multiplayer.md`). Build with
+  `MSYS_NO_PATHCONV=1` in Git Bash, or `DUME_DIR` becomes a Windows path.
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay
