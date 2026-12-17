@@ -333,6 +333,12 @@ mon_hurt:
         lda #7
         sta th_tm,y
         inc kills
+.ifdef DUME_NET
+        txa                             ; whose kill (RESULT)
+        ldx ksrc
+        inc pkill,x
+        tax
+.endif
 .ifndef DUME_PROF
         cpx #BOSS_TK                    ; the bosses that are left (the level's: BOSSES in dume_conv.py)
         bne :+
@@ -363,7 +369,15 @@ player_hurt:
         sbc t0
         beq @dead
         bcs :+
-@dead:  lda #SND_PLDETH
+@dead:
+.ifdef DUME_NET
+        lda health                      ; a death for RESULT (not again while dead)
+        beq @was
+        ldx cur
+        inc pdeath,x
+@was:
+.endif
+        lda #SND_PLDETH
         jsr snd_play
 .if NPL > 1
         lda coop                        ; co-op: back at its start at the step's end (pl_after),
@@ -1215,7 +1229,14 @@ ball_tick:
         adc #FR_BOOM + 2
         sta th_frame,y
         rts
-@fly:   ldx #FR_ROCKETB                 ; the viewer's rocket, seen from behind
+@fly:
+.ifdef DUME_NET
+        tax                             ; what it hits or bursts on is its player's kill
+        lda bown - MAP_NTHINGS,y
+        sta ksrc
+        txa
+.endif
+        ldx #FR_ROCKETB                 ; the viewer's rocket, seen from behind
         cmp #OWN_VIEWER
         beq @fr
 .ifndef DUME_PROF

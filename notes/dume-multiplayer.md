@@ -638,6 +638,8 @@ of BSS, more than the 1.2 KB guessed.
    2026-12-16 in MAIN, not run against a relay: "The lobby, built"
    below.)
 5. **RESULT, END and the chain**, kills and deaths per player, CARRY.
+   (Built 2026-12-16, not run against a relay: "The level's end and the
+   chain, built" below.)
 6. **The menu's MULTIPLAYER line**: name, group, level; VICX.RLY and the
    name file shared with Arena and X-Racer.
 7. **`DUME` in the relay's `games.json`** (the operator's file: the user's
@@ -847,6 +849,64 @@ skips its turn; the relay uses the latest, so nothing is lost but a
 pick or use may be (the gap noted above). The relay's largest
 `behind_max` for the board was 5 steps.
 
+### The level's end and the chain, built (2026-12-16)
+
+Step 5. Built and run in VICE where VICE can (alone, and the replays);
+nothing of it is run against a relay yet.
+
+- **Kills and deaths per slot** (`pkill`, `pdeath`, in the network's
+  checksum): a monster's death is the kill of `ksrc`, the player whose
+  turn of the step it is (`pl_steps`), or a rocket's player (`bown`,
+  set when it is fired, read when it flies): every machine gives the same
+  kill to the same slot. A death counts once (not again while dead).
+- **The level's end in a match** (`net_end`, its body `netend_ovl` in the
+  overlay): RESULT (the step, winner `$FF`, score = kills, other =
+  deaths) with every INPUT until END, 6 s at most, "LEVEL DONE: WAITING
+  FOR THE OTHERS" meanwhile. Then every player's kit (pstat's 8, the keys
+  0) and START's names go to `NCARRY`, and the socket is closed
+  (CLOSE_SOCKET, `$09`). The end screen then waits for fire or 5 s (the
+  others are loading the next level), and the next level loads as before.
+- **The socket is not carried.** Each level's program opens its own and
+  closes it at the level's end or on RUN/STOP; the cookie is not kept
+  (a new socket is a new port: one more CHALLENGE, half a second). So the
+  open question of a socket surviving a program load does not matter.
+- **`NCARRY`** (`$02B0`, 65 bytes after CARRY in page 2, which nothing of
+  the KERNAL's, BASIC's or the start-up's touches): `$D3` a match to the
+  level's end (the next level joins, the kits by name), `$D1` a match the
+  relay ended early (joins, no kits), `$D0` alone (the next is alone too;
+  no lobby), anything else (the menu clears it to 0): join, no kits.
+- **START with kits** (`kits_ovl`): only if every player in START has its
+  name in the table, each gets its kit; else nobody does. Every machine
+  of the match before has the same table, and a newcomer has none, so all
+  decide alike. Not alike: a player who left (RUN/STOP, to the menu) and
+  comes back under the same name: the others give it its old kit, its own
+  machine none, and step 0's checksum desyncs. Names that repeat (two
+  `DUME`s) get the first one's kit, the same on every machine.
+- **RUN/STOP to the menu** (`net_bye`): BYE, the socket closed, `NCARRY` 0.
+- END in the match (the relay stopped it, or its longest time): "THE RELAY
+  ENDED THE MATCH", the rest alone; the next level joins without kits.
+
+The relay ends any match after the game's longest time, 10 minutes unless
+`games.json` says more: a Dume level can take longer, so the `DUME` entry
+(step 7) needs a longer one (30-60 minutes).
+
+Room: the overlay grew from $1180 to $12C0 (`dume.cfg`, `OVL_ROOM`, the
+menu's `PRG_END`, `build.py`): its buffers (`SCR`) still end under the
+node cache and its load copy under $7C00 (both asserted), and `zn_next`
+must lie past the next program's end, since that is copied over the
+overlay while `zn_next` runs (asserted now). `DUME_NET` MAIN free: 346
+(E1M1), 338 (E3M7), 341 (E2M2 co-op); `NET_DBG` 265; the overlay 241.
+Builds without `DUME_NET`: MAIN unchanged (2778 normal).
+
+Replays (VICE, E1M6): the ring with one player, with two, two with the
+leave at 600, and the plain one- and two-player replays give the stage-3
+checksums, all of them.
+
+Known gaps: a machine more than 3 s behind could get END (the results
+compared) before it reaches the exit itself: it then goes on alone and
+carries no kits, while the others do (a desync at the next level's step
+0). A relay that stops answering still leaves the game waiting.
+
 ### Testing
 
 - VICE: step 2 only (no command interface). Steps 3-6 need the board.
@@ -877,7 +937,9 @@ lock; nothing goes to /SD/vicx-demos.
 
 - (Answered above: a step is cheap enough for 15 a second except with a
   whole zone awake.)
-- Does the Ultimate keep a UDP socket open while a program loads another?
+- (Not needed: each level's program opens its own socket and closes it at
+  the level's end.) Does the Ultimate keep a UDP socket open while a
+  program loads another?
 - Where do the resident network code and the step buffer go?
 - How to show which player is which (Freedoom's players differ only in
   colour, and Dume draws sprites shaded from the palette).

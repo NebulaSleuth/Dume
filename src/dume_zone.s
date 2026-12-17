@@ -43,7 +43,7 @@ CARRY       = $02A7             ; what the player brings to the next level: a ma
 CARRY_MAGIC = $A5
 OVL_LOAD    = $6880             ; where the overlay lands when the program is loaded (dume.cfg)
 OVL_RUN     = PREC              ; where it runs
-OVL_ROOM    = $1180             ; (dume.cfg's OVLMEM)
+OVL_ROOM    = $12C0             ; (dume.cfg's OVLMEM: its buffers, SCR, end under the node cache)
 .import __OVL_SIZE__
 ; Loaded, the overlay reaches into where it runs ($7600, the records' room):
 ; nothing is there until zone_once has copied it to XRAM, the first thing
@@ -63,6 +63,8 @@ ovl_activate = OVL_RUN + 27     ; game line X does what it does
 ovl_respawn = OVL_RUN + 30      ; player X back at its start (co-op)
 ovl_boss  = OVL_RUN + 33        ; the last boss is dead (not in a profiling build)
 ovl_pick  = OVL_RUN + 36        ; touching thing thi (dume_level.s)
+ovl_netend = OVL_RUN + 39       ; a match's level end: RESULT, END, the kits (dume.s)
+ovl_kits  = OVL_RUN + 42        ; START: the kits from the match before (dume.s)
 
 ; --- resident ------------------------------------------------------------------
 ; The viewer is in a sector the zone is not home to: A = the zone to load + 1.
@@ -164,6 +166,10 @@ zone_once:
         .byte 0, 0
 .endif
         jmp pick_ovl
+.if .defined(DUME_NET) .and .not .defined(DUME_NETTEST)
+        jmp netend_ovl
+        jmp kits_ovl
+.endif
 
 .include "dume_level.s"
 .segment "OVL"
@@ -877,6 +883,7 @@ zn_next:
         lda #$91
         jsr rx
         jmp $080D                       ; its start-up, as from SYS 2061
+.assert * >= OVL_LOAD + __OVL_SIZE__, error, "the next level's program is copied over zn_next while it runs"
 @open:  ldx #<uci_c_open
         ldy #>uci_c_open
         lda #3

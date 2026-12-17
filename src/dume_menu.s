@@ -25,9 +25,10 @@
 ; (dume_menu.inc, written by build.py), the others dume-eXmY.reu.
 
 PRG_X    = $FE0000                      ; the level's program: its length, then its bytes from $0801
-PRG_END  = $6880 + $1180                ; its overlay loads at $6880 (dume.cfg, OVL_ROOM): nothing past that
+PRG_END  = $6880 + $12C0                ; its overlay loads at $6880 (dume.cfg, OVL_ROOM): nothing past that
 SIG_X    = $FFFFF0                      ; the image's signature: "DUME" first (vicx-kit's pack)
 CARRY    = $02A7                        ; what a level brings to the next (dume_zone.s)
+NCARRY   = $02B0                        ; and a match's end to the next (dume.s)
 TRAMP    = $0340                        ; the last steps, out of the program's way
 REU_CMD  = $DF01
 REU_C64  = $DF02
@@ -242,7 +243,9 @@ play:   lda kit_on                      ; the full kit, as if brought from the l
         bpl @kit
         bmi :++
 :       sta CARRY
-:       lda UCI_CMD
+:       lda #0                          ; nothing from a match before (NCARRY, dume.s)
+        sta NCARRY
+        lda UCI_CMD
         cmp #UCI_ID
         beq :+
         jmp go

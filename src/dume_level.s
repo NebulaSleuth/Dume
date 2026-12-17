@@ -244,6 +244,27 @@ level_done:
 :       lda $DC00                       ; fire up, then down
         and #$10
         beq :-
+.ifdef DUME_NET
+        lda NCARRY                      ; a match goes on: fire, or 5 s (the others load
+        and #NC_JOIN                    ; the next level meanwhile)
+        cmp #NC_JOIN
+        bne @fire
+        ldx #0
+        ldy #2                          ; 512 times raster line 0 or 256: 256 frames
+@t:     lda $DC00
+        and #$10
+        beq @go
+:       lda $D012
+        bne :-
+:       lda $D012
+        beq :-
+        dex
+        bne @t
+        dey
+        bne @t
+@go:    rts
+@fire:
+.endif
 :       lda $DC00
         and #$10
         bne :-
@@ -534,6 +555,9 @@ quit_ask:
         lda recb + 1
         sbc #>(OVL_RUN - $0801)
         bcs @no
+.if .defined(DUME_NET) .and .not .defined(DUME_NETTEST)
+        jsr net_bye                     ; BYE to the relay, the socket closed, NCARRY cleared
+.endif
         lda #0                          ; a new game: no kit carried
         sta CARRY
         sei
@@ -579,6 +603,10 @@ rocket_ovl:
         sta th_kind,x
         lda #OWN_VIEWER
         sta th_hp,x
+.ifdef DUME_NET
+        lda cur                         ; (whose rocket: its kills are that player's)
+        sta bown - MAP_NTHINGS,x
+.endif
         lda #240
         sta th_tm,x
         lda cosv + 1                    ; (64 units along the view) / 8

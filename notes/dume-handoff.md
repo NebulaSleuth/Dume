@@ -460,6 +460,11 @@ Verified on the board by the user unless marked.
   test"). The command interface's reply bits lag its state at 64 MHz:
   `u_collect` waits for them. Test files are in `/SD/dume-net/` (not
   `/SD/vicx-demos/`). `NET_DBG` logs each command `u_do` runs (`ndbg`).
+- **The level's end in a match** (2026-12-16, stage 5 step 5): RESULT
+  (kills and deaths per slot) until END, every player's kit kept by name
+  in `NCARRY` (`$02B0`) for the next START, the socket closed at the
+  level's end and on RUN/STOP (BYE). The overlay grew to $12C0. VICE:
+  replays unchanged. Not run against a relay. `DUME_NET` MAIN free: 346.
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay

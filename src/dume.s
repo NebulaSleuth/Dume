@@ -334,6 +334,17 @@ RING_SH   = 5                   ; (its log 2: a step's tag is step >> RING_SH)
 .ifndef NET_DELAY
 NET_DELAY = 2                   ; the input delay (START's, over the relay)
 .endif
+; What a level's end leaves the next level's program (and the same level
+; again), in page 2 after CARRY (nothing of the KERNAL's, BASIC's or the
+; kit's start-up is there): how the level ended, START's names and every
+; player's kit (pstat's 8, the keys 0), slots 0-3.
+NCARRY    = $02B0
+NC_NAMES  = NCARRY + 1
+NC_KITS   = NC_NAMES + 32
+.assert NC_KITS + 32 <= $0300, error, "NCARRY runs into the KERNAL's vectors"
+NC_ALONE  = $D0                 ; a game alone: the next level is alone too
+NC_JOIN   = $D1                 ; a match the relay ended early: the next joins, no kits
+NC_KIT    = $D3                 ; a match to the level's end: the next joins, the kits by name
 .endif
 
 ; the input byte (bit set: pressed)
@@ -5759,6 +5770,9 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
 @end:   jmp rp_stop
 .else
 @end:
+.ifdef DUME_NET
+        jsr net_end                     ; RESULT, END, the kits kept, the socket closed
+.endif
 .endif
         jsr ovl_fetch                   ; the end screen (in the overlay)
         jsr ovl_done
@@ -5914,6 +5928,9 @@ pl_steps:
         jsr pl_out
         ldx #0
 @p:     stx pl_i
+.ifdef DUME_NET
+        stx ksrc                        ; (a monster its shot kills is its)
+.endif
         lda pl_on,x
         beq @n
         jsr pl_in
@@ -6076,6 +6093,16 @@ net_start:
         sta mbox_n
         sta ntick
         sta nlast
+        sta nopen
+        sta nwas
+        ldx #7
+:       sta pkill,x                     ; (and pdeath)
+        dex
+        bpl :-
+        ldx #MAP_MAXTH - MAP_NTHINGS - 1
+:       sta bown,x                      ; (the same on every machine: a cyberdemon's rocket
+        dex                             ; bursts as the last rocket in its place did)
+        bpl :-
         ldx #RING - 1
         lda #$80                        ; (step 0-31's tag is 0)
 :       sta rtag,x
@@ -6685,6 +6712,9 @@ net_lobby:
         dex
         bpl :-
 .endif
+        lda NCARRY                      ; the level before was played alone: so is this one
+        cmp #NC_ALONE
+        beq @out
         jsr net_open
         bcs @out
         ldx #HELLO_T_LEN - 1
@@ -6743,6 +6773,10 @@ net_open:
         bne @retry
         lda nrbuf
         sta nsock
+        sta c_bye + 3
+        sta c_close + 3
+        lda #1
+        sta nopen
         clc
         rts
 @retry: jsr u_abort
@@ -6910,12 +6944,13 @@ net_mail:
         lda nmode
         cmp #NM_MATCH
         bcc @rt6
-        lda #<m_ended
-        ldy #>m_ended
+        bne @off                        ; the round over: what net_end waits for
+        lda #<m_ended                   ; mid-level (the relay stopped it, or its longest
+        ldy #>m_ended                   ; time): the rest alone
         jsr message
-        lda #NM_OFF                     ; (step 5: the level ends here)
+@off:   lda #NM_OFF
         sta nmode
-@done:  rts
+        rts
 
 ; A as two hex digits into m_desync's number at X; X on by 2.
 hex2:   pha
@@ -7008,6 +7043,10 @@ net_go: lda mbox + 1
         ldx npl_on
         dex
         stx coop
+        jsr ovl_fetch                   ; the kits from the match before (NCARRY)
+        jsr ovl_kits
+        lda #1
+        sta nwas
         ldx me
         jsr pl_in
         lda #<m_go
@@ -7017,7 +7056,194 @@ net_go: lda mbox + 1
         sta nmode
         rts
 
+; The level's end.  In a match: RESULT (the step, no winner, each slot's
+; kills and deaths) with every INPUT until END, 6 s at most; every
+; player's kit and START's names kept in NCARRY for the next START.  Then
+; the socket closed, and NCARRY says how the next level begins.
+nc_keep: sta NCARRY
+        jmp net_close
+net_end:
+        lda #NC_ALONE
+        ldx nwas
+        beq nc_keep
+        lda #NC_JOIN
+        ldx nmode
+        cpx #NM_MATCH
+        bne nc_keep                     ; the relay ended it early: no kits
+        jsr ovl_fetch                   ; (in the overlay)
+        jsr ovl_netend
+        sta NCARRY
+; The socket closed, if open (the IRQ left alone from now).
+net_close:
+        lda nopen
+        beq @out
+        jsr net_quiet
+        ldx #<c_close
+        ldy #>c_close
+        jsr u_do
+        lda #0
+        sta nopen
+        sta nmode
+@out:   rts
+
+; Back to the menu (RUN/STOP): BYE if in the lobby or a match, the socket
+; closed, nothing for the next game.
+net_bye:
+        lda #0
+        sta NCARRY
+        lda nmode
+        beq net_close
+        jsr net_quiet
+        ldx #<c_bye
+        ldy #>c_bye
+        jsr u_do
+        jmp net_close
+
+.segment "OVL"
+; START, in the overlay: if the match before went to the level's end
+; (NCARRY), each player's kit, by its name, if every player has one.
+kits_ovl:
+        lda NCARRY                      ; the match before went to the level's end: each
+        cmp #NC_KIT                     ; player's kit, by its name, if every player has one
+        bne @out                        ; (on every machine of that match: the same)
+        ldx #0
+@k:     lda pl_on,x
+        beq :+
+        jsr nc_find
+        bcs @out                        ; one is new: no kits for any
+:       inx
+        cpx #NPL
+        bne @k
+        ldx #0
+@kp:    lda pl_on,x
+        beq @kn
+        jsr nc_find
+        stx pl_i
+        lda pl_ofs,x
+        tax
+        lda #8
+        sta t2
+:       lda NC_KITS,y
+        sta pl_rec + F_HEALTH,x
+        inx
+        iny
+        dec t2
+        bne :-
+        ldx pl_i
+@kn:    inx
+        cpx #NPL
+        bne @kp
+@out:   rts
+
+; Slot X's name (START's) in NC_NAMES: carry clear, Y its kit's place;
+; carry set, not there.  Keeps X.
+nc_find:
+        stx t3
+        txa
+        asl
+        asl
+        asl
+        sta t0
+        ldy #0
+@k:     sty t1
+        ldx t0
+        lda #8
+        sta t2
+:       lda pnames,x
+        cmp NC_NAMES,y
+        bne @no
+        inx
+        iny
+        dec t2
+        bne :-
+        ldy t1
+        ldx t3
+        clc
+        rts
+@no:    lda t1
+        clc
+        adc #8
+        tay
+        cpy #32
+        bne @k
+        ldx t3
+        sec
+        rts
+
+; The level's end in a match, in the overlay: RESULT (the step, no
+; winner, each slot's kills and deaths) with every INPUT until END, 6 s at
+; most; then every player's kit and START's names into NCARRY, for the
+; next START.  A: NC_KIT.
+netend_ovl:
+        lda #'F'
+        sta fbuf
+        lda played
+        sta fbuf + 1
+        lda played + 1
+        sta fbuf + 2
+        lda #$FF                        ; no winner
+        sta fbuf + 3
+        ldx #7
+:       lda pkill,x                     ; (and pdeath)
+        sta fbuf + 4,x
+        dex
+        bpl :-
+        lda #NM_OVER                    ; the IRQ: RESULT and INPUT in turn
+        sta nmode
+        lda #<m_over
+        ldy #>m_over
+        jsr message
+        lda #6                          ; END, or 6 s (6 times 64 IRQs)
+        sta t3
+        lda ntick
+        and #$40
+        sta t4
+@w:     jsr net_mail
+        lda nmode
+        cmp #NM_OVER
+        bne @kits
+        lda ntick
+        and #$40
+        cmp t4
+        beq @w
+        sta t4
+        dec t3
+        bne @w
+@kits:  ldx cur                         ; every player's kit, the keys left behind
+        jsr pl_out
+        ldy #0
+@ks:    tya
+        lsr
+        lsr
+        lsr
+        tax
+        lda pl_ofs,x
+        tax
+        lda #8
+        sta t2
+:       lda pl_rec + F_HEALTH,x
+        sta NC_KITS,y
+        inx
+        iny
+        dec t2
+        bne :-
+        lda #0
+        sta NC_KITS + (pkeys - health) - 8,y
+        cpy #32
+        bne @ks
+        ldx #31
+:       lda pnames,x
+        sta NC_NAMES,x
+        dex
+        bpl :-
+        lda #NC_KIT
+        rts
+m_over:   .byte "LEVEL DONE: WAITING FOR THE OTHERS", 0
+.code
+
 bit_of: .byte 1, 2, 4, 8
+c_bye:   .byte 4, NET_T, N_WRITE, 0, 'B' ; (the socket: net_open)
+c_close: .byte 3, NET_T, $09, 0          ; CLOSE_SOCKET
 
 c_ident: .byte 2, NET_T, $01
 c_open:  .byte .strlen(RELAY_HOST) + 5, NET_T, N_UDP, <RELAY_PORT, >RELAY_PORT, RELAY_HOST, 0
@@ -7483,6 +7709,9 @@ ns_tab: .word seed, 2                   ; (the network's: no working set, each m
         .word mv_st, MAP_NMOVERS
         .word ln_kind, MAP_NLINES
         .word pl_rec, NPL * RECL
+.ifdef DUME_NET
+        .word pkill, 8                  ; (and pdeath)
+.endif
 ns_end:
 rp_s:   .word 0
 sum_stop: .byte 0
@@ -8062,6 +8291,12 @@ fbuf:     .res 12               ; RESULT (step 5)
 rg_l:     .res 1                ; net_alone's byte, net_open's tries
 rg_w:     .res 3                ; u_do's patience
 pnames:   .res 32               ; START's names, slots 0-3 (ASCII)
+pkill:    .res 4                ; each slot's kills this level (RESULT's score)
+pdeath:   .res 4                ; and deaths (RESULT's other): after pkill
+ksrc:     .res 1                ; whose kill a monster's death is
+bown:     .res MAP_MAXTH - MAP_NTHINGS  ; a rocket's player
+nopen:    .res 1                ; 1: the socket is open
+nwas:     .res 1                ; 1: this level began as a match (START)
 .ifdef NET_DBG
 ndbg_i:   .res 1                ; (a test's log of u_do: 8 bytes a command)
 ndbg:     .res 64
