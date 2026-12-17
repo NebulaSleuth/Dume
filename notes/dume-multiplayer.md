@@ -1185,6 +1185,27 @@ end, by mistake, and the whole run was done again. Then:
 
 The relay's `behind_max` was 47 steps for the board again (2 for BOT).
 
+**`behind_max`, explained (2026-12-17): not lag.** The relay counts it
+every step as the steps it has made minus the player's `next` (the
+board's `held`), over the whole match, after the level's end too. At its
+exit the board sends RESULT and stops taking steps (its `held` stays at
+the RESULT's step + 1), while the relay keeps making steps for
+`RESULT_WAIT` (3 s, 45 steps at 15 a second) waiting for BOT's RESULT,
+which never comes. Every match in the logs fits:
+
+| Match | The board's RESULT | `held` | the relay's steps | `behind_max` |
+|---|---|---|---|---|
+| 2026-12-16 game 1 | 250 | 251 | 299 | 48 |
+| 2026-12-16 game 2 | 94 | 95 | 142 | 47 |
+| 2026-12-16 game 3 (BOT's RESULT too, END at once) | 105 | 106 | 108 | 2 |
+| 2026-12-17 game 1 | 282 | 284 | 331 | 47 |
+| first test, no level end | - | 600 | 600 | 3, 5 |
+
+So in play the board is 2-5 steps behind (the input delay is 2). The
+first test's 46 (2026-12-16 08:47) is the same effect with a player gone
+silent. The relay could stop counting a player once it has sent RESULT
+(a change in the relay, not in Dume), to keep the figure meaning lag.
+
 Also seen:
 - The board was up to 48 steps behind in the relay's figures
   (`behind_max`), against 5 in the first test. Not looked into.
