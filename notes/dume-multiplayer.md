@@ -995,6 +995,83 @@ Those need the board. Until co-op agrees on zones (stage 7), the chain
 from a one-zone co-op level leads to a level of several zones (E2M2 to
 E2M3), which needs its own `dume-mp-` image.
 
+### The second board test: the plan (2026-12-16)
+
+Steps 5 and 6 (the level's end, the chain, the menu) against the relay
+on this PC and `fakeplayer.py`, as in the first board test. About an
+hour of the board. Not done yet: it needs the user's go-ahead.
+
+**What the user decides or does first**
+
+1. The go-ahead to use the board (the `c64u-in-use.txt` marker).
+2. VICX.ID and VICX.RLY at the root of /SD are the user's own, shared
+   with Arena and X-Racer. The plan reads them, and changes them only in
+   runs 9-10. Before anything, both are downloaded to the scratchpad,
+   and they are put back as they were at the end, or deleted if they
+   were not there. Runs 9-10 need the user's yes on their own.
+3. The firewall and the Command Interface, as in the first test
+   (allowed then).
+4. Optional: someone at the board's keyboard and joystick for runs 5
+   and 11, which can't be done over REST.
+
+**The pieces** (nothing of the user's changed except as in 2)
+
+- The relay: as in the first test (a scratch `games.json` with `DUME`,
+  its own database, `--countdown 8`). For `DUME`, `"players": [2, 4]`,
+  rate 15, delay 2.
+- The images, all in `/SD/dume-net/`, none in `/SD/vicx-demos/`:
+  - `dume-mp-e2m2.reu`: `DUME_COOP=1 DUME_MAP=E2M2`,
+    `VICX_DEMO_DEFS=DUME_NET`, `DUME_DIR=/SD/dume-net`,
+    `DUME_RELAY=192.168.1.181:6465`. The menu built with it is
+    `dume-menu.prg`. Its built-in relay is this PC, so no VICX.RLY is
+    needed until run 10.
+  - `dume-mp-e2m3.reu`: the next level, the same build with
+    `DUME_MAP=E2M3`. It has several zones in co-op, but that is enough
+    for its lobby and START. The chain's next name is `dume-mp-e2m3.reu`,
+    looked for in `/SD/dume-net` as `DUME_DIR` says.
+  - No `DUME_NAME`/`DUME_GROUP`: the menu gives them.
+- The other player: `python fakeplayer.py --relay 127.0.0.1:6465 --game
+  DUME --group TEST --name BOT --no-sums --matches 2`. It is in two
+  matches, E2M2's and E2M3's.
+- Keys over REST: the menu reads keys with the KERNAL's GETIN, so writing
+  the keyboard buffer (`$0277`, count `$C6`) types into it, as the VICE
+  test did. In a level the keys are read from the CIA, so those runs use
+  memory writes instead (`gstate`, `health`, `bullets`, as noted).
+- Watching:
+  - the message line (`HUD_MSG`, `$07C0`, the screen row 24 text);
+  - over REST: the menu's `nf`, `nl`, `oname`, `reg`, `rhlen`, `olen`,
+    `opath` (from `dume-menu.lbl`), `NB` at `$0200`, and the game's
+    `nmode`, `NCARRY` and `NC_NAMES`/`NC_KITS` at `$02B0`, `pkill`,
+    `pdeath`, `played`, `pl_on` (from `dume.lbl`);
+  - the relay's log (`hello`, `result_from`, `result`, `end` with its
+    reason, `lobby_leave ... bye`).
+
+**The runs, in order**
+
+| # | What | Expected |
+|---|---|---|
+| 1 | `dume-menu.prg` run from `/SD/dume-net` (`runners:run_prg`) | the menu; NEW GAME and the four MULTIPLAYER lines |
+| 2 | Cursor down to MULTIPLAYER (keyboard buffer) | "READING VICX.ID AND VICX.RLY", then "RELAY 192.168.1.181" (the built-in: no VICX.RLY yet, or the user's); `olen` > 0 and `opath` the folder the menu ran from; the user's name on NAME if VICX.ID holds one (`reg` 1 if registered) |
+| 3 | GROUP: DEL x4, `TEST`; LEVEL E2M2; RETURN | NB written (`MP`, the name, `TEST`, VICX.ID's token if the name is its own, the relay's command); "LOADING E2M2" from `/SD/dume-net`; no VICX.ID written (the name unchanged) |
+| 4 | The fake player joins | the relay's log: HELLO with the name and group from the menu (a registered name accepted with its token); "PLAYERS 2", "GO!"; steps at 15 a second |
+| 5 | Optional, by hand: kill a few monsters, die once | `pkill` and `pdeath` of slot `me` count them |
+| 6 | `health` 77, `bullets` 123 written over REST, then `gstate` 1 (the exit) | "LEVEL DONE: WAITING FOR THE OTHERS"; the relay: `result_from` the board (score `pkill`, other `pdeath`, winner 255), and after 3 s with no RESULT from BOT, `result` and `end` reason 2 (agreed); `NCARRY` = `$D3`, `NC_NAMES` the two names, `NC_KITS` the board's 77/123; the end screen for 5 s; the socket closed |
+| 7 | The chain | `dume-mp-e2m3.reu` loads from `/SD/dume-net`; its lobby: HELLO again (NB kept); BOT's second match; START: the board's player starts with health 77 and 123 bullets, BOT's with its own saved kit |
+| 8 | The same with `--result-at 300` for BOT | BOT's RESULT differs from the board's: `result_mismatch`, END reason 3; the board ends the level as in 6, and the kits still carry (any END while waiting) |
+| 9 | Only with the user's yes, VICX.ID backed up: NAME typed anew (`DUMETEST`) and played | a guest's VICX.ID: written to `/SD/VICX.ID` (name, 8 zero bytes); a registered one: not written, HELLO with no token; the relay accepts the guest. Then the backup restored |
+| 10 | Only with the user's yes, VICX.RLY backed up: `/SD/VICX.RLY` = `192.168.1.181:6465`, the menu built with the live relay as its own | "RELAY 192.168.1.181" on the status line, the match as in 4. Then the backup restored (or the file deleted) |
+| 11 | Optional, by hand: RUN/STOP, Y in a match | the relay: `lobby_leave ... bye` or a leave; the menu again with GROUP `TEST` and LEVEL E2M2 (read back from NB) |
+
+**Known gaps it may show**
+
+- The first menu start after power-on may take seconds on CHANGE_DIR
+  (each change reads the folder's listing).
+- If the board is more than 3 s behind, it can get END before its own
+  exit (noted in step 5's section).
+- The end screen waits for `$D012` to read 0 512 times, twice a frame:
+  about 5 s at 50 Hz, 4.3 s at the board's 60 Hz (the frame rate's, not
+  the CPU's). Not checked on the board yet.
+
 ### Testing
 
 - VICE: steps 2 and 6 (no command interface). Steps 3-6 need the board.
