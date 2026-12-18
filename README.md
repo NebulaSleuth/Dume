@@ -28,7 +28,7 @@ build dependency of this repository). It needs:
 - a fast 6502: on an Ultimate, Turbo Control "U64 Turbo Registers" (Dume
   then sets the fastest speed itself) or "Manual" at the highest CPU
   speed; on a MiSTer, the C64X core with the fast CPU (from 2026-12-18) and
-  Turbo mode "U64 Registers" (16 MHz there: about 4 frames a second at
+  Turbo mode "U64 Registers" (32 MHz there: about 8 frames a second at
   E1M1's start, against 12 to 13 on a C64 Ultimate at 64 MHz). At 1 MHz it
   says so and returns to BASIC;
 - on an Ultimate, the command interface on, for the exit to load the next
