@@ -93,7 +93,8 @@ def menu_program():
     an Ultimate, with the images' names as on the board: E1M1's DUME_MENU_E1M1
     (dume-hd.reu), the others dume-eXmY.reu, looked for in DUME_DIR when not
     in the folder on show.  Its title picture is src/art/dume-title.png
-    (tools/dume_title.py); DUME_RELEASE=1 leaves out its debug lines."""
+    (tools/dume_title.py).  Its debug lines (episode, map, full kit) are left
+    out unless DUME_MENU_DEBUG=1."""
     inc = BUILD / "dume"
     inc.mkdir(exist_ok=True)
     e1m1 = os.environ.get("DUME_MENU_E1M1", "dume-hd.reu")
@@ -101,7 +102,7 @@ def menu_program():
         (f'GO_DIR:     .byte "{dume_conv.NEXT_DIR}"\nGO_DIR_LEN = {len(dume_conv.NEXT_DIR)}\n'
          f'GO_E1M1:    .byte "{e1m1}"\nGO_E1M1_LEN = {len(e1m1)}\n').encode())
     K.run([sys.executable, TOOLS / "dume_title.py", HERE / "art" / "dume-title.png", inc / "dume_title.bin"])
-    defs = ["DUME_RELEASE"] if os.environ.get("DUME_RELEASE") == "1" else []
+    defs = [] if os.environ.get("DUME_MENU_DEBUG") == "1" else ["DUME_RELEASE"]
     return K.assemble(HERE / "dume_menu.s", BUILD / "dume-menu.prg", HW, include=(inc,), defs=defs,
                       extra=("--bin-include-dir", inc))
 

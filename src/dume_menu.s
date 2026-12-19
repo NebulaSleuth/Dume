@@ -8,8 +8,8 @@
 ; tools/dume_title.py) is a VIC-X 4-bit bitmap layer behind the text screen.
 ; NEW GAME starts E1M1, at the skill the SKILL line chooses, 1 to 5 by
 ; Freedoom's names for them (3 at first, or the game's last); the game keeps
-; it at $02B0 from level to level (dume_zone.s's SKILL).  Unless DUME_RELEASE is defined (build.py's
-; DUME_RELEASE=1), debug lines follow: the level by its episode and map,
+; it at $02B0 from level to level (dume_zone.s's SKILL).  Unless DUME_RELEASE is defined (build.py
+; defines it unless DUME_MENU_DEBUG=1), debug lines follow: the level by its episode and map,
 ; and the full kit (200 health and armour, the most bullets, shells and
 ; rockets, every weapon).  Multiplayer is to come (notes/dume-multiplayer.md).
 ; Up and down (cursor keys or a joystick in port 2) choose a line, left and

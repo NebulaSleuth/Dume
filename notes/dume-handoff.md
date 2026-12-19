@@ -128,8 +128,9 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   VIC-X layer 0 as a 4-bit bitmap behind the text screen (VRAM 0, which
   the game clears; the game loads its own palette). Up and down (cursor
   keys or a joystick in port 2) choose a line: NEW GAME (E1M1), SKILL,
-  then the debug lines episode, map and full kit, which a release build
-  (`DUME_RELEASE=1` when building) leaves out; left and right change
+  then the debug lines episode, map and full kit, which are left out
+  unless built with `DUME_MENU_DEBUG=1` (2026-12-19: release is the
+  default, the user asked for them off); left and right change
   them; fire, return or space on NEW GAME or FULL KIT plays (on the
   other lines it does nothing). It loads that level's image through the command interface
   (`dume-hd.reu` for E1M1, else `dume-eXmY.reu`, from the folder on show,
