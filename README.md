@@ -27,9 +27,13 @@ build dependency of this repository). It needs:
   an REU image and no disk image;
 - a fast 6502: on an Ultimate, Turbo Control "U64 Turbo Registers" (Dume
   then sets the fastest speed itself) or "Manual" at the highest CPU
-  speed. At 1 MHz it says so and returns to BASIC;
+  speed; on a MiSTer, the C64X core with the fast CPU (from 2026-12-18) and
+  Turbo mode "U64 Registers" (32 MHz there: about 8 frames a second at
+  E1M1's start, against 12 to 13 on a C64 Ultimate at 64 MHz). At 1 MHz it
+  says so and returns to BASIC;
 - on an Ultimate, the command interface on, for the exit to load the next
-  level.
+  level. Without it (a MiSTer, VICE) Dume runs, and the exit starts the
+  level again.
 
 Where it cannot run it says what to set and returns to BASIC. VICE has no
 turbo and no command interface, so run a build made with
