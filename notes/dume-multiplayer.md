@@ -1481,3 +1481,21 @@ set to its built-in one (this PC) over REST, as before. The user's
   (colour RAM reads as 0 through readmem) and the F key (the CIA). VICE
   showed both; they want a look at the screen.
 - A 16 MB image takes about 45-60 s from the card.
+
+## The package on the MiSTer: single player (2026-12-20)
+
+The package (`pkg/pkg-build.sh`, 1fe2a5b: menu, 36 single-player images,
+7 `dume-mp-` images) installed by the MiSTer session in
+`games/C64X/vicx-demos` (checksums all match), launched from
+`_VIC-X/Dume.mgl`. Its report:
+
+- The menu draws; SKILL to MAYHEM!; at QUICK MATCH, VICX.ID's name and
+  "RELAY 192.168.1.200" (GET_PATH, CHANGE_DIR /SD, both files read,
+  CHANGE_DIR back: all "00").
+- NEW GAME: `dume-hd.reu` is not there (folder on show, home, then
+  `/SD/vicx-demos` "83,NO SUCH DIRECTORY"), twice with the retry; then
+  `dume.reu` opens in the folder on show, 16 MB in about 10 s, E1M1 plays.
+  (The retry costs half a second when a name is missing; harmless.)
+- A level's end loads `dume-e1m2.reu` from the folder on show; run/stop's
+  quit returns to the menu from the image's copy.
+- Not yet: the co-op images and the network on the MiSTer.
