@@ -1308,6 +1308,18 @@ brown 9, red 2: the nearest to the sprites'), drawn at START, and a
 name dimmed (grey 11) once its slot leaves. The user said the title and
 the frame rate can go: decided below.
 
+**Decided by the user (2026-12-20).**
+- Quick match starts at the first co-op level (option 1). The list's
+  first is E2M2 only because the board tests used it (`COOP_LEVELS`,
+  build.py). The 7 one-zone co-op levels in game order are E1M8, E2M2,
+  E2M8, E3M1, E3M2, E3M6, E3M8; E1M8 ends episode 1, so its exit
+  chains nowhere, and E2M2 is the earliest that leads on. Once zones
+  are agreed (stage 7) quick match should start at E1M1.
+- The title and the frame rate go from the top row everywhere, alone
+  too. The F key toggles the frame rate on row 0 (off at the start);
+  in a match it shares the row with the names (column 32, as
+  `CPU_TEXT` now).
+
 **Room.** MAIN has 251 bytes free in E2M2 co-op with `DUME_NET`. The
 title and frame-rate code that goes pays for part of it; the names'
 drawing can go in the overlay (`ovl_kits` runs at START already).
