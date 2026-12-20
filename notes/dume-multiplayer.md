@@ -1530,3 +1530,46 @@ replay stops when the local player dies). Scripts: scratchpad `me.sh`,
 for DUME is 2 steps (133 ms; X-Racer's is 1), the frame rate is 8 to 15,
 and a match runs at the slower machine's pace (the MiSTer wrote 12.7
 steps a second where the rate is 15).
+
+### After the fix: a later desync, and what is known (2026-12-20)
+
+With 21f9f24's images on both machines (live relay, quick match): no
+desync for about 108 s, then the relay's checksum verdicts (`44 <step>
+<v>`, first at step 1620) and "DESYNC AT 06F9" on the board, "2607" later
+on the MiSTer. From the MiSTer's bridge log (READ bytes, in
+`/media/fat/vicx-backup/uci_bridge-dume-fix1.log` on the MiSTer):
+
+- Both players' input bytes were 00 around the desync: nobody moving. The
+  MiSTer player never moved in the whole match; the user played on the
+  board earlier in it.
+- The verdicts alternate in runs (v 02 and 01), so the states differ, then
+  agree again, then differ: a transient difference, not one that stays.
+- INPUT is sent every 4th IRQ; the MiSTer's raster IRQ is 50 Hz (the core is
+  PAL), so 12.5 INPUTs a second there and step numbers skipped in its
+  packets: by design (the relay takes the latest byte), not the cause.
+
+**The VICE test now passes on E2M2:** `TEST_ME` sets the slots up as
+`net_go` does (every player at its start, then the local one) and runs
+with slot 0 and with slot 1 local, both players moving and firing: all 88
+checksums (1320 steps) the same. So nothing found in the code depends on
+which player is local any more.
+
+Ruled out by reading: the network IRQ (its own variables and the ring
+only), the step's arithmetic (all in software: mul16's tables), `rnd`
+(only in step code), the weapon keys (through the input byte).
+
+**Still open, in order:**
+1. A replay of a desynced match in VICE: the relay's recorded inputs
+   for every slot, fed step by step (a `DUME_REPLAY` mode that reads them),
+   the checksums compared with each machine's INPUT sums (the MiSTer's
+   bridge log has its own; the relay's replay or log the board's). The
+   machine that disagrees with VICE has the fault; then a state dump on
+   it at that step.
+2. Suspects by kind: the REU's DMA in step code (`cell_at` reads the
+   grid through it), the MiSTer's 50 Hz IRQ against the board's 60 (any
+   step code that reads a frame-paced value), the board's REST polling
+   (only in tests).
+3. Input lag: the relay's DUME delay 2 → 1 (the VM's games.json, the
+   user's call), the joystick read in the IRQ at each INPUT (now once a
+   frame, 8 a second at worst), the MiSTer on NTSC (60 Hz IRQ: 15 INPUTs
+   a second).

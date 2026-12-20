@@ -202,11 +202,14 @@ game_init:
         jsr respawn_ovl
         ldx #0
         jsr pl_in
-.ifdef TEST_ME                          ; (a test: slot TEST_ME the local player, the same game)
-        ldx #0
-        jsr pl_out
-        ldx #TEST_ME
+.ifdef TEST_ME                          ; (a test: slot TEST_ME the local player, set up as net_go
+        ldx #TEST_ME                    ; does: every player at its own start, then the local one)
         stx me
+        ldx #0
+        jsr respawn_ovl
+        ldx #1
+        jsr respawn_ovl
+        ldx me
         jsr pl_in
 .endif
 .endif
