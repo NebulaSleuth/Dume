@@ -1453,3 +1453,31 @@ Headroom after the merge (MAIN free; overlay of `$12C0`): E1M1 2770 and
 `$11AF`; DUME_NET E1M1 248; co-op E2M2 DUME_NET 199 and `$1250`; NET_DBG
 118; BENCH+PROF 3095. VICE: the menu tests (release and debug: SKILL,
 QUICK, ROOM, NEW GAME at MAYHEM) pass; E1M1 plays, pk_add filled.
+
+## Board test 3: quick match, room, the chain, after the merge (2026-12-20)
+
+The C64 Ultimate against the relay on this PC (scratch `games.json`, test
+database and registry) and `fakeplayer.py` (BOT). Images from the merged
+tree (7abd4fe and the menu fix below) in `/SD/dume-net`; the menu's relay
+set to its built-in one (this PC) over REST, as before. The user's
+`/SD/VICX.ID` and `VICX.RLY` were read, not changed (compared after).
+
+| Run | Result |
+|---|---|
+| QUICK MATCH, RETURN at once | "THAT LEVEL'S IMAGE DID NOT LOAD", status "84"; again at once: loaded. Reproduced, fixed below |
+| QUICK MATCH (BOT `--version 4`, no group) | the relay: MIKE and BOT joined `public`, START game 1; the top row `MIKE    BOT`, no title, no FPS; skill 0 |
+| E2M2's end (gstate 1 over REST) | RESULT agreed, END reason 2, desyncs 0; NCARRY `$D3`, NC_SOCK 5; E2M3 joined `public` from the same port (62518), START game 2; the top row `BOT     MIKE` (BOT slot 0 this time) |
+| ROOM, CODE `TEST`, E2M2 | joined group TEST, START game 3, "GO!" |
+| QUICK MATCH, RETURN at once, twice, with the fix | both loaded and joined `public` |
+
+- **The fix:** the menu's `load` tries twice, half a second apart. A load
+  started right after `id_load`'s VICX reads (the last a CHANGE_DIR back)
+  failed every open with "84", even GO_DIR's; half a second later the
+  same load works.
+- **The fake player needs `--version 4`** to be in Dume's quick match: the
+  relay's public lobbies are by protocol version (BOT at 5 sat alone in its
+  own). Every Dume speaks 4, so players are not split.
+- **Not seen over REST:** the names' and the other player's colours
+  (colour RAM reads as 0 through readmem) and the F key (the CIA). VICE
+  showed both; they want a look at the screen.
+- A 16 MB image takes about 45-60 s from the card.

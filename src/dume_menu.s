@@ -558,8 +558,12 @@ rd:     sta REU_ADDR + 2
         rts
 
 ; --- the image ---------------------------------------------------------------
-; Carry clear when it is in the REU.
-load:   jsr u_idle                      ; abort anything pending
+; Carry clear when it is in the REU.  Tried twice: on the board, a load
+; started just after id_load's commands (RETURN at once on QUICK MATCH)
+; failed every open with "84"; half a second later the same load works.
+load:   lda #2
+        sta ltry
+@try:   jsr u_idle                      ; abort anything pending
         jsr open
         bcc @load
         ldx #<uci_c_home                ; not here: the home directory
@@ -580,6 +584,15 @@ load:   jsr u_idle                      ; abort anything pending
         jsr uci_run
         jsr open
         bcc @load
+        dec ltry                        ; once more, after half a second
+        beq @no
+        lda $A2
+        clc
+        adc #30
+:       cmp $A2
+        bne :-
+        jmp @try
+@no:    sec
         rts
 @load:  lda #0                          ; a megabyte at a time, a block of the bar for each
         sta c_mb + 4
@@ -1686,6 +1699,7 @@ jraw:    .res 1                         ; as last read
 jcnt:    .res 1                         ; frames it has read the same since
 jtime:   .res 1                         ; the clock at the last read
 sk:      .res 1                         ; the skill, 1 to 5
+ltry:    .res 1                         ; load's tries left
 dir:     .res 1
 hi:      .res 1
 col:     .res 1
