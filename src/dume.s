@@ -5973,10 +5973,10 @@ pl_after:
         jsr ovl_fetch                   ; (in the overlay: respawn_ovl)
         ldx pl_i
         jsr ovl_respawn
-@alive: ldx pl_i
-        cpx me
-        beq @n
-        jsr pl_thing
+@alive: ldx pl_i                        ; every player's thing, the local one's too: the
+        jsr pl_thing                    ; things are in the checksum, so every machine keeps
+                                        ; the same (the local one is not drawn: it is at the
+                                        ; eye, too near, spr_thing)
 @n:     ldx pl_i
         dex
         bpl @p
@@ -6015,6 +6015,7 @@ pl_out: sec
 pl_alo: .lobytes PL_FIELDS
 pl_ahi: .hibytes PL_FIELDS
 RECL     = 22                   ; a record's bytes
+F_VSEC   = 8                    ; (vsec's place in it)
 F_HEALTH = 9                    ; (health's place in it)
 pl_ofs: .byte 0, RECL, 2 * RECL, 3 * RECL
 .assert RECL = 22 .and NPL <= 4, error, "pl_rec's room ($0340) is for 4 records of 22"
@@ -7711,8 +7712,13 @@ rp_sum: inc rp_n
         bne rp_ret
         lda #0
         sta rp_n
+.ifdef TEST_NS                          ; (a test: the network's checksum, which every machine shares)
+        ldx #ns_tab - rp_tab
+        lda #ns_end - rp_tab
+.else
         tax
         lda #rp_end - rp_tab
+.endif
         jsr sum_state
         ldx rp_i
         lda rp_s

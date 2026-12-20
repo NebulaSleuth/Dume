@@ -1499,3 +1499,34 @@ The package (`pkg/pkg-build.sh`, 1fe2a5b: menu, 36 single-player images,
 - A level's end loads `dume-e1m2.reu` from the folder on show; run/stop's
   quit returns to the menu from the image's copy.
 - Not yet: the co-op images and the network on the MiSTer.
+
+## The first two-machine match: DESYNC, and its two causes (2026-12-20)
+
+The C64 Ultimate and the MiSTer in one quick match on the live relay
+(192.168.1.200): both joined, the top row showed both names, and then
+"DESYNC AT 002D" (step 45), and on every checksum after, also with
+byte-identical images. The fakeplayer runs never compared checksums
+(`--no-sums`), so this was the first real comparison. Two things each
+machine did from its own point of view (`me`), both in the checksum:
+
+- **The players' things:** `pl_after` moved every other player's thing
+  but not the local one's. Each machine's thing table differed in its own
+  player's entry. Now every player's thing is kept on every machine, the
+  local one's too; it is not drawn, being at the eye (`spr_thing`'s
+  too-near test).
+- **A door coming down on a player** turned back only for the local
+  player (`mv_step` looked at `vsec`, a known gap from stage 3). Now
+  `on_sec` looks at every player's record.
+
+**The test** (VICE, `DUME_NETTEST` + `DUME_P2TEST`, co-op E1M6, without
+`TEST_KIT` and the test start, which apply to the local player): new
+switches `TEST_NS` (the replay log takes the network's checksum, `ns_tab`)
+and `TEST_ME=1` (slot 1 local). The same inputs with `me` 0 and 1: the 35
+checksums both runs have are the same (they end at different steps: a
+replay stops when the local player dies). Scripts: scratchpad `me.sh`,
+`rptool/rp3.sh`.
+
+**Input lag** (the user, watching the match): the relay's input delay
+for DUME is 2 steps (133 ms; X-Racer's is 1), the frame rate is 8 to 15,
+and a match runs at the slower machine's pace (the MiSTer wrote 12.7
+steps a second where the rate is 15).

@@ -202,6 +202,13 @@ game_init:
         jsr respawn_ovl
         ldx #0
         jsr pl_in
+.ifdef TEST_ME                          ; (a test: slot TEST_ME the local player, the same game)
+        ldx #0
+        jsr pl_out
+        ldx #TEST_ME
+        stx me
+        jsr pl_in
+.endif
 .endif
         ldx npl_on                      ; co-op: a match of two or more, even when
         dex                             ; the others have left: a death respawns

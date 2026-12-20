@@ -735,17 +735,43 @@ movers: ldx #MAP_NMOVERS - 1
         bpl @l
         rts
 
+.if NPL > 1
+; Carry set: a player on is in sector Y (its record's vsec); X and Y kept.
+on_sec: sty ons
+        stx onx
+        ldx #NPL - 1
+@s:     lda pl_on,x
+        beq @n
+        ldy pl_ofs,x
+        lda pl_rec + F_VSEC,y
+        cmp ons
+        beq @yes
+@n:     dex
+        bpl @s
+        clc
+        .byte $24                       ; (bit zp: skips the sec)
+@yes:   sec
+        ldx onx
+        ldy ons
+        rts
+.endif
+
 mv_step:
         ldy mv_sec,x
         lda mv_kind,x
         sta mvk
-        ; a door coming down on the viewer goes up again
+        ; a door coming down on a player goes up again
         bne :+
         lda mv_st,x
         cmp #MS_BACK
         bne :+
+.if NPL > 1
+        jsr on_sec                      ; (any player's: every machine's the same)
+        bcc :+
+.else
         cpy vsec
         bne :+
+.endif
         lda #MS_GO
         sta mv_st,x
 :       ; where to, and where from
@@ -1102,6 +1128,8 @@ kdown:    .res 1
 kprev:    .res 1
 kedge:    .res 1
 gstate:   .res 1                ; 1: the level is done
+ons:      .res 1                ; on_sec's sector and X
+onx:      .res 1
 .ifndef DUME_PROF
 skf:      .res 1                ; the skill (game_init): bit 7 twice the ammunition, 6 attacks twice as often
 sk2:      .res 1                ; and bit 7 half the damage, 6 monsters walking twice as fast
