@@ -645,7 +645,7 @@ of BSS, more than the 1.2 KB guessed.
    VICE without the command interface: "The menu's MULTIPLAYER line,
    built" below.)
 7. **`DUME` in the relay's `games.json`** (the operator's file: the user's
-   change, the entry above with `"players": [2, 4]`).
+   change, the entry above with `"players": [2, 4]`). Not done yet.
 
 ### The step ring, built (2026-12-16)
 
@@ -1247,9 +1247,9 @@ lock; nothing goes to /SD/vicx-demos.
 
 - (Answered above: a step is cheap enough for 15 a second except with a
   whole zone awake.)
-- (Not needed: each level's program opens its own socket and closes it at
-  the level's end.) Does the Ultimate keep a UDP socket open while a
-  program loads another?
+- (Answered 2026-12-17, yes: a match's level leaves its socket open for
+  the next level's program, which reuses it; run 7 on the board.) Does
+  the Ultimate keep a UDP socket open while a program loads another?
 - Where do the resident network code and the step buffer go?
 - How to show which player is which (Freedoom's players differ only in
   colour, and Dume draws sprites shaded from the palette).
