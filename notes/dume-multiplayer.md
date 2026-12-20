@@ -1363,3 +1363,30 @@ leaving turns grey; the frame rate beside the names. Room: MAIN free
 with `DUME_NET` (was 251), 168 with `NET_DBG`; `DUME_BENCH` 2768,
 `DUME_BENCH DUME_PROF` 3095. Not yet on the board.
 
+### The players' colours, built (2026-12-20)
+
+Step 2 of stage 5b. The converter (`dume_conv.py`) makes the PLAY
+frames three more times in a co-op build, recoloured: `translation(k)`
+moves the sprite's green ramp (`$70-$7F`, Freedoom's player's suit)
+to blue (`$C0`), brown (`$40`) or red (`$20`) for slots 1-3; slot 0
+keeps the green. Not Doom's indigo (`$60`) for slot 1: on screen that is
+plain grey, too near the armour and a departed player's grey name. The
+`Sprites` cache is keyed by the translation too, and the four blocks of
+`M_FRAMES` records are in a row (asserted), so slot n's block is
+`FR_PLAY + n * M_FRAMES`. In `dume_spr.s`, a `TK_PLAYER` thing finds its
+slot (the playing slot whose `pl_th` is it) and adds `slot * M_FRAMES`
+to its frame, in co-op builds (`MAP_PLAYERS`) with `NPL > 1`.
+
+Cost: about 1.15 MB of XRAM at 8 shades (0.72 MB at 5). Every co-op
+level keeps its shades (before -> after, XRAM): E1M8 9.17 -> 10.32 MB,
+E2M2 10.78 -> 11.93, E2M8 7.44 -> 8.59, E3M1 7.31 -> 8.47, E3M2
+12.08 -> 13.24, E3M6 14.45 -> 15.60, E3M8 14.11 -> 15.27, all 8 shades;
+E2M3 (the chain's next) 14.62 -> 15.33, 5 shades as before. MAIN: 211
+free in E2M2 co-op with `DUME_NET` (was 249); builds that are not co-op
+are unchanged.
+
+Checked in VICE (E2M2 co-op, `DUME_SLOW`): slot 1, 2 or 3 turned on with
+the viewer's record moved 110 units ahead, a thing of its own; the
+screenshots show the suit blue, brown and red, the armour grey as in
+green. Not yet on the board.
+

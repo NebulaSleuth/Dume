@@ -7339,7 +7339,7 @@ names_ovl:
         cpy #4 * NAME_W
         bne @ch
         rts
-nm_col:   .byte 5, 14, 8, 2             ; green, light blue, orange, red (Doom's green, indigo, brown, red)
+nm_col:   .byte 5, 14, 8, 2             ; green, light blue, orange, red (the sprites': dume_conv.py, translation)
 .code
 
 bit_of: .byte 1, 2, 4, 8

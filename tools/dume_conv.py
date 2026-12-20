@@ -599,18 +599,31 @@ SPARE_THINGS = 16                # slots for fireballs and what dead monsters dr
 FLOOR_DAMAGE = {7: 1, 5: 2, 16: 3, 4: 3, 11: 3}
 
 
+# The other players' colours, nearly Doom's way: the sprite's green ramp
+# ($70-$7F, Freedoom's player's suit) moved to blue ($C0), brown ($40) or
+# red ($20) for slots 1-3 of a co-op build (slot 0 keeps the green).  Doom's
+# indigo ($60) is grey on screen, too near the armour and a grey name.
+def translation(k):
+    t = list(range(256))
+    if k:
+        for i in range(16):
+            t[0x70 + i] = (0xC0, 0x40, 0x20)[k - 1] + i
+    return t
+
+
 class Sprites:
     """The sprite frames the game uses: each lump's pixels once in XRAM
     (column by column, in pre-shaded copies), and 8-byte frame records
     that point at them: address (3), columns, rows, left and top offset
-    halved (signed), shades | $80 if drawn mirrored."""
+    halved (signed), shades | $80 if drawn mirrored.  A frame may be in
+    another player's colours (tr 1-3, translation())."""
 
     def __init__(self, w, cmaps, levels, pal, trans):
         self.w, self.cmaps, self.levels, self.pal, self.trans = w, cmaps, levels, pal, trans
         self.lumps = w.between(["S_START", "SS_START"], ["S_END", "SS_END"])
         self.data = bytearray()
         self.where = {}                 # (lump, shaded) -> (offset, w2, h2, left, top)
-        self.frames = []                # (lump, shaded, mirrored)
+        self.frames = []                # (lump, shaded, mirrored, tr)
         self.index = {}
         self.swap = nearest(pal, pal[trans], avoid=(trans,))
 
@@ -626,19 +639,19 @@ class Sprites:
                     return n, True
         raise SystemExit(f"no sprite {spr}{frame}{rot}")
 
-    def frame(self, lump, shaded=True, mirrored=False, again=False):
+    def frame(self, lump, shaded=True, mirrored=False, again=False, tr=0):
         """the number of a frame record for the lump (a new one if `again')"""
-        key = (lump, shaded, mirrored)
+        key = (lump, shaded, mirrored, tr)
         if key not in self.index or again:
-            if (lump, shaded) not in self.where:
-                self.where[(lump, shaded)] = self.pixels(lump, shaded)
+            if (lump, shaded, tr) not in self.where:
+                self.where[(lump, shaded, tr)] = self.pixels(lump, shaded, tr)
             self.frames.append(key)
             if key not in self.index:               # (a copy keeps the first one's number for the
                 self.index[key] = len(self.frames) - 1  # things that share its lump: a corpse below 256)
             return len(self.frames) - 1
         return self.index[key]
 
-    def pixels(self, lump, shaded):
+    def pixels(self, lump, shaded, tr=0):
         d = self.w.lump(self.lumps[lump])
         W, H, left, top = struct.unpack_from("<HHhh", d, 0)
         _, _, cols = self.w.picture(self.lumps[lump])
@@ -656,6 +669,7 @@ class Sprites:
             left -= used[0]
             W = w2 = len(base)
         off = len(self.data)
+        tt = translation(tr)
         for lev in (self.levels if shaded else [0]):
             cm = self.cmaps[lev]
             for col in base:
@@ -663,7 +677,7 @@ class Sprites:
                     if v is None:
                         self.data.append(self.trans)
                     else:
-                        v = cm[v]
+                        v = cm[tt[v]]
                         self.data.append(self.swap if v == self.trans else v)
         clamp = lambda v: max(-128, min(127, v))    # noqa: E731
         assert w2 < 256, lump
@@ -671,8 +685,8 @@ class Sprites:
 
     def records(self, base):
         out = bytearray()
-        for lump, shaded, mirrored in self.frames:
-            off, w2, h2, left, top, W = self.where[(lump, shaded)]
+        for lump, shaded, mirrored, tr in self.frames:
+            off, w2, h2, left, top, W = self.where[(lump, shaded, tr)]
             if mirrored:
                 left = max(-128, min(127, (W - left) // 2))
             a = base + off
@@ -731,9 +745,11 @@ def things(m, spr):
     assert fr["LOW"] <= 256, f"{fr['LOW']} item and corpse frames"
     if COOP:
         here.add("PLAY")                            # (a co-op build: the other players)
-    for name in MONSTER_ORDER + ("PLAY",):
+    blocks = list(MONSTER_ORDER) + ["PLAY"] + (["PLAY1", "PLAY2", "PLAY3"] if COOP else [])
+    for block in blocks:                            # (PLAY1-3 right after PLAY: slot n's block is
+        name, tr = block[:4], int(block[4:] or 0)   # FR_PLAY + n * M_FRAMES)
         if name not in here:                        # (frames the map has no use for)
-            fr[name] = 0
+            fr[block] = 0
             continue
         shaded = name not in FULLBRIGHT
         walk, attack, pain, death = MFRAMES[name]
@@ -741,13 +757,15 @@ def things(m, spr):
         for f in walk:                              # records in a row: M_WALK, M_ATTACK, ...
             for rot in range(1, 9):
                 lump, mirrored = spr.lump_for(name, f, rot)
-                ids.append(spr.frame(lump, shaded, mirrored, again=True))
+                ids.append(spr.frame(lump, shaded, mirrored, again=True, tr=tr))
         for f in attack + pain:
             lump, mirrored = spr.lump_for(name, f, 1)
-            ids.append(spr.frame(lump, shaded, mirrored, again=True))
+            ids.append(spr.frame(lump, shaded, mirrored, again=True, tr=tr))
         for f in death:
-            ids.append(spr.frame(spr.lump_for(name, f, 0)[0], shaded, False, again=True))
-        fr[name] = ids
+            ids.append(spr.frame(spr.lump_for(name, f, 0)[0], shaded, False, again=True, tr=tr))
+        fr[block] = ids
+    if COOP:
+        assert fr["PLAY3"][-1] == fr["PLAY"][0] + 4 * M_FRAMES - 1, "the players' blocks are not in a row"
     out = []
     for t in m.things:
         if not kept(t):
@@ -1246,8 +1264,8 @@ def convert(wadpath, mapname, budget):
     fixed += (zbytes // 0x80000 + 1) * max(ram_len + GAME_ROOM + 512 + 2 * lvn, max(len(zd["block"]) for zd in zdata))
     est = Sprites(w, cmaps, [0], pal, 0)            # the sprite frames' bytes: one shade of the shaded, the rest
     things(m, est)
-    sp_one = sum(w2 * h2 for (lump, shaded), (_, w2, h2, *_r) in est.where.items() if shaded)
-    fixed += sum(w2 * h2 for (lump, shaded), (_, w2, h2, *_r) in est.where.items() if not shaded)
+    sp_one = sum(w2 * h2 for (lump, shaded, _tr), (_, w2, h2, *_r) in est.where.items() if shaded)
+    fixed += sum(w2 * h2 for (lump, shaded, _tr), (_, w2, h2, *_r) in est.where.items() if not shaded)
     nshades = max(2, min(8, (budget - fixed) // (one + sp_one + 40 * 1024)))   # (and room for keeping blocks in one bank)
     levels = shade_levels(nshades)
     allused = set()
@@ -1492,7 +1510,7 @@ def convert(wadpath, mapname, budget):
     consts = dict(SPRTAB_X=sprtab_x, MAP_NTHINGS=nth, MAP_MAXTH=nth + SPARE_THINGS, MAP_NMONS=min(255, nmons),
                   BOSS_LINES=nboss, BOSS_N=sum(1 for t in thinglist if t["kind"] == boss_tk),
                   BOSS_TK=boss_tk, BOSS_EXIT=int(BOSSES.get(mapname, (0, ""))[1] == "exit"),
-                  M_WALK=M_WALK, M_ATTACK=M_ATTACK, M_PAIN=M_PAIN, M_DEATH=M_DEATH)
+                  M_WALK=M_WALK, M_ATTACK=M_ATTACK, M_PAIN=M_PAIN, M_DEATH=M_DEATH, M_FRAMES=M_FRAMES)
     consts.update({"TK_" + k: v for k, v in TK.items()})
     consts.update({"FR_" + k: (v[0] if isinstance(v, list) else v) for k, v in frames.items()})
     for k, v in frames.items():

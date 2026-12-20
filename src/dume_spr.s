@@ -176,7 +176,28 @@ spr_thing:
         adc sp_frame
         sta sp_frame
         ldx th_kind,y
-:       lda mon_frh - TK_TROOPER,x      ; its block of records (a number of 16 bits)
+:
+.if .defined(MAP_PLAYERS) .and NPL > 1  ; (a co-op build: the players' blocks in a row, by slot)
+        cpx #TK_PLAYER                  ; another player: its slot's colours, the slot the one
+        bne @blk                        ; whose thing this is (dume_conv.py, translation)
+        ldy #NPL - 1
+@ps:    lda pl_on,y
+        beq @pn
+        lda pl_th,y
+        cmp thi
+        beq @pf
+@pn:    dey
+        bpl @ps
+        bmi @blk                        ; (none: slot 0's)
+@pf:    lda sp_frame                    ; + slot * M_FRAMES (at most 3 * 41 + 40)
+:       dey
+        bmi :+
+        clc
+        adc #M_FRAMES
+        bne :-                          ; (always)
+:       sta sp_frame
+.endif
+@blk:   lda mon_frh - TK_TROOPER,x      ; its block of records (a number of 16 bits)
         sta t1
         clc
         lda sp_frame
