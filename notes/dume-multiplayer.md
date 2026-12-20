@@ -1333,3 +1333,33 @@ drawing can go in the overlay (`ovl_kits` runs at START already).
 4. Stage 6 on the board and the MiSTer: a room, then quick match, then
    the chain.
 
+### The top row, built (2026-12-20)
+
+Step 1 of stage 5b. The title ("DUME  ", `PRINT_AT 0, title` in `setup`)
+is gone, and the frame rate shows only when F is pressed (`showfps`,
+0 when a program starts; `frame` calls the kit's `cpu_end` only then).
+F is column 2, row 5 of the keyboard matrix: bit `$20` of `ktest`, free
+until now; `detail_tick` passes it to the overlay's `detail_keys`, which
+toggles `showfps`, clears the readout's 8 columns when it goes off, and
+resets the kit's `fps_on` so the first readout after it comes on is over
+16 frames of its own.
+
+In a match, START draws the names (`names_ovl`, in the overlay, from
+`kits_ovl`): `pnames` in four columns of 8 (`NAME_W`; 4 x 8 = 32 leaves
+columns 32-39 to the frame rate), each in its slot's colour, `nm_col`:
+green 5, light blue 14, orange 8, red 2 (Doom's green, indigo, brown,
+red; orange instead of brown 9, which is hard to read on black). A slot
+not in the match is blank. `pl_leave` turns a leaving player's 8
+columns grey (11), in `DUME_NET` builds. An 8-letter name runs straight
+into the next column's: the colours keep them apart.
+
+Checked in VICE (E2M2 co-op, `DUME_NET DUME_SLOW`, the overlay called
+from a breakpoint at `detail_tick`, between frames: it runs over the
+piece records): the top row blank at the start; F on, "FPS nnn" at
+column 32 after 32 frames; F off, blank, and it stays so; the names
+MIKE, BOT, (empty), DUMETEST in green, light blue, blank and red; slot 1
+leaving turns grey; the frame rate beside the names. Room: MAIN free
+2794 without the network (was 2778: the title went), 249 in E2M2 co-op
+with `DUME_NET` (was 251), 168 with `NET_DBG`; `DUME_BENCH` 2768,
+`DUME_BENCH DUME_PROF` 3095. Not yet on the board.
+

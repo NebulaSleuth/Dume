@@ -306,7 +306,7 @@ msg_time: .byte "TIME", 0
 msg_fire: .byte "PRESS FIRE", 0
 
 ; --- the detail keys ---------------------------------------------------------------------------
-; X, + and -, F3, F5 and F1, when one is pressed (dume_game.s, detail_tick).
+; X, + and -, F, F3, F5 and F1, when one is pressed (dume_game.s, detail_tick).
 detail_keys:
         bit ktedge                      ; run/stop: quit to the menu?
         bvc :+
@@ -357,7 +357,21 @@ detail_keys:
         ldy #>rmsg
         jsr message
 @nodl:
-        lda kf3                         ; F3: the window, narrow or full
+        lda ktedge                      ; F: the frame rate on the top row, or not
+        and #$20
+        beq @nof
+        ldx #0
+        stx fps_on                      ; (the first readout after 16 frames, from now)
+        lda showfps
+        eor #1
+        sta showfps
+        bne @nof
+        lda #' '
+        ldx #7
+:       sta CPU_TEXT,x
+        dex
+        bpl :-
+@nof:   lda kf3                         ; F3: the window, narrow or full
         and #2
         beq :+
         lda narrow

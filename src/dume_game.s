@@ -123,7 +123,7 @@ keys:   lda kdown
         ora #K_RIGHT
         sta kdown
 :       lda t0                          ; ktest: the test keys + $02 and - $10 (column 5), X $80
-        and #$09                        ; (column 2); and 4 $08 (column 1), 5 $01 (column 2); run/stop $40 (column 7)
+        and #$09                        ; (column 2); and 4 $08 (column 1), 5 $01 and F $20 (column 2); run/stop $40 (column 7)
         asl
         sta t1
         lda t2
@@ -134,7 +134,7 @@ keys:   lda kdown
         sta $DC00
         lda $DC01
         eor #$FF
-        and #$81
+        and #$A1
         ora t1
         sta t1
 .ifndef DUME_PROF                       ; (no room in a profiling build: no quit there)
@@ -298,8 +298,8 @@ world_tick:
 ; ten now, low at 6 a second and under and high again at 8.5: the engine has
 ; got faster since, and low detail is for the heaviest views only.
 detail_tick:
-        lda ktedge                      ; the keys (X, + and -, run/stop, F3, F5, F1): in the overlay
-        and #$D2
+        lda ktedge                      ; the keys (X, + and -, F, run/stop, F3, F5, F1): in the overlay
+        and #$F2
         bne @k
         lda kf3
         ora kf5

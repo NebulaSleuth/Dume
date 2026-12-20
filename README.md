@@ -115,6 +115,7 @@ REST (that needs the TRX64 tools' `c64u` module: `TRX64_TOOLS`).
 | F1 | detail: automatic, high, low (low draws every second column two wide) |
 | F3 | window: narrow (128 of the 160 columns; it starts so) or full |
 | F5 | far walls: textured (it starts so), or flat, in their texture's average colour |
+| F | the frame rate on the top row, or not (it starts off) |
 | + and - | test keys: the frame rate at which automatic detail goes low |
 | X | test key: monsters in full detail when the walls are in low detail (it starts so), or as the walls |
 

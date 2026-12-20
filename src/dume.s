@@ -48,6 +48,8 @@
 ;   F1              detail: automatic, high, low
 ;   F3              window: narrow (128 columns of the 160; it starts so), full
 ;   F5              far walls: textured (it starts so), or flat, in their texture's average colour
+;   F               the frame rate on the top row, or not (it starts off); in a match the top
+;                   row has each player's name in its colour
 ;   + and -         test: the frame rate at which automatic detail goes low (walls two columns wide):
 ;                   + keeps high detail down to a lower rate, - goes low sooner
 ;   X               test: monsters in full detail when the walls are in low (it starts so), or as the walls
@@ -342,6 +344,7 @@ NCARRY    = $02B0
 NC_NAMES  = NCARRY + 1
 NC_KITS   = NC_NAMES + 32
 .assert NC_KITS + 32 <= $0300, error, "NCARRY runs into the KERNAL's vectors"
+NAME_W    = 8                   ; a name's columns on the top row: slot * 8 (the frame rate at 32)
 NC_SOCK   = NC_KITS + 32        ; NC_JOIN and NC_KIT: the socket, left open for the next level
 .assert NC_SOCK < $0300, error, "NCARRY runs into the KERNAL's vectors"
 NC_ALONE  = $D0                 ; a game alone: the next level is alone too
@@ -879,7 +882,8 @@ setup:
         ; image (tables and the map) and things (dume_zone.s)
         jsr ovl_get
         jsr ovl_level
-        ; the text screen: blank, white, the title on the top row
+        ; the text screen: blank, white (the top row: the frame rate on F,
+        ; a match's names)
         ldx #0
 :       lda #$20
         sta $0400,x
@@ -896,7 +900,6 @@ setup:
         lda #0
         sta $D020
         sta $D021
-        PRINT_AT 0, title
         lda #$1B                        ; text mode, 25 rows
         sta $D011
         lda #$15
@@ -967,7 +970,7 @@ to_start:
 :       sta vsec
         rts
 
-title:  .byte "DUME  ", 0
+showfps: .byte 0                        ; 1: the frame rate on the top row (F; a new program: off)
 
 ; --- the frame ---------------------------------------------------------------------
 ; One frame: draw it (records), let the last frame's lists finish, show
@@ -986,8 +989,10 @@ frame:
         jsr kick
         ldx #R_TKICK
         jsr tadd
+        lda showfps                     ; the frame rate on the top row: F (detail_keys)
+        beq :+
         jsr cpu_end
-        ; counters
+:       ; counters
         clc                             ; (with what was drawn early: flush)
         lda nf
         adc fl_nf
@@ -6244,12 +6249,27 @@ ring_take:
         sta inp
         rts
 
-; Player X leaves: off, its thing gone.  Keeps X and Y.
+; Player X leaves: off, its thing gone, its name grey.  Keeps X and Y.
 pl_leave:
         tya
         pha
         txa
         pha
+.ifdef DUME_NET
+        asl
+        asl
+        asl
+        tay
+        lda #11
+        ldx #NAME_W
+:       sta $D800,y
+        iny
+        dex
+        bne :-
+        pla
+        pha
+        tax
+.endif
         lda #0
         sta pl_on,x
         dec npl_on
@@ -7156,6 +7176,7 @@ net_bye:
 ; START, in the overlay: if the match before went to the level's end
 ; (NCARRY), each player's kit, by its name, if every player has one.
 kits_ovl:
+        jsr names_ovl
         lda NCARRY                      ; the match before went to the level's end: each
         cmp #NC_KIT                     ; player's kit, by its name, if every player has one
         bne @out                        ; (on every machine of that match: the same)
@@ -7292,6 +7313,33 @@ netend_ovl:
         lda #NC_KIT
         rts
 m_over:   .byte "LEVEL DONE: WAITING FOR THE OTHERS", 0
+
+; START's names on the top row, each in its slot's colour (Arena's way), an
+; empty slot blank; columns slot * 8 (NAME_W), the frame rate's at 32.
+names_ovl:
+        ldy #0                          ; the name's byte and the screen column
+@ch:    tya
+        lsr
+        lsr
+        lsr
+        tax
+        lda pl_on,x
+        beq @sp
+        lda nm_col,x
+        sta $D800,y
+        lda pnames,y                    ; ASCII: A-Z to screen codes, 0-9 and - as they are
+        cmp #'A'
+        bcc :+
+        sbc #$40
+:       cmp #0
+        bne @put
+@sp:    lda #' '
+@put:   sta $0400,y
+        iny
+        cpy #4 * NAME_W
+        bne @ch
+        rts
+nm_col:   .byte 5, 14, 8, 2             ; green, light blue, orange, red (Doom's green, indigo, brown, red)
 .code
 
 bit_of: .byte 1, 2, 4, 8
