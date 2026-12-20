@@ -11,11 +11,14 @@
 ; and the full kit (200 health and armour, the most bullets, shells and
 ; rockets, every weapon).
 ;
-; MULTIPLAYER plays a level with others over the relay (co-op,
-; notes/dume-multiplayer.md): the name (typed, or VICX.ID's), the group code
-; (every player in a match types the same: that is how they agree on the
-; level) and the level (MP_LV, those that are one zone in co-op).  The first
-; time a MULTIPLAYER line is chosen, VICX.ID (the name and the relay's token
+; QUICK MATCH and ROOM play a level with others over the relay (co-op,
+; notes/dume-multiplayer.md).  QUICK MATCH needs only the name (typed, or
+; VICX.ID's): the relay's first public lobby with room, at the first co-op
+; level (MP_LV's first), the same for every quick-match player.  ROOM's
+; lines are the name, the room's code (the relay's group: every player in a
+; match types the same, which is how they agree on the level) and the
+; level (MP_LV, those that are one zone in co-op).  The first time one of
+; those lines is chosen, VICX.ID (the name and the relay's token
 ; for it) and VICX.RLY (the relay, host[:port]) are read where every VIC-X
 ; game looks for them: the root of /SD, /Usb0, /Usb1, else the home folder.
 ; A name typed is saved there as a guest's (no token), unless the file holds
@@ -24,7 +27,7 @@
 ; DUME_NET build); what it needs is left in page 2 (NB, dume.s's).
 ;
 ; Up and down (cursor keys or a joystick in port 2) choose a line, left and
-; right change it, letters type on the name's and group's lines (DEL
+; right change it, letters type on the name's and code's lines (DEL
 ; deletes), and fire, return or space plays: the level's REU image is loaded
 ; through the Ultimate's command interface (from the folder on show, else
 ; the home directory, else the folder the build names), then the level's
@@ -75,20 +78,20 @@ ld_sig        = 0
 
 ; the menu's lines
 L_PLAY  = 0
-L_MP    = 1                             ; MULTIPLAYER, and its name, group and level
-L_NAME  = 2
-L_GROUP = 3
-L_LEVEL = 4
+L_QUICK = 1                             ; QUICK MATCH: the relay's first open lobby, the first co-op level
+L_MP    = 2                             ; ROOM, and its name, code (the relay's group) and level
+L_NAME  = 3
+L_GROUP = 4
+L_LEVEL = 5
 .ifndef DUME_RELEASE
-L_EP   = 5                              ; the debug lines
-L_MAP  = 6
-L_KIT  = 7
-NLINES = 8
-R_MP   = 13                             ; MULTIPLAYER's row
+L_EP   = 6                              ; the debug lines
+L_MAP  = 7
+L_KIT  = 8
+NLINES = 9
 .else
-NLINES = 5
-R_MP   = 14
+NLINES = 6
 .endif
+R_MP   = 14                             ; ROOM's row (QUICK MATCH's the one above)
 COL_VAL = 24                            ; the values' column
 
 ; What MULTIPLAYER leaves the level (dume.s's NB): "MP", HELLO, OPEN_UDP's
@@ -109,7 +112,7 @@ COL_LOAD_AT = (40 - 13 - 16) / 2    ; or "LOADING EXMY " (13), the debug lines' 
 C_DIM  = 12                             ; mid grey
 C_TEXT = 15                             ; light grey
 C_SEL  = 7                              ; yellow
-C_DEBUG = 8                             ; orange: the debug lines' heading
+C_DEBUG = 8                             ; orange: the debug lines' labels
 C_BAD  = 10                             ; light red
 PIC    = 0                              ; the picture in VRAM (the game clears it)
 
@@ -287,10 +290,12 @@ step:   sty hi
 .endif
 
 ; --- playing ----------------------------------------------------------------------
-play:   lda sel                         ; a MULTIPLAYER line: its level, with the relay
-        cmp #L_MP
+play:   lda sel                         ; QUICK MATCH, or a ROOM line: its level, with the relay
+        cmp #L_QUICK
         bcc @sp
-        cmp #L_LEVEL + 1
+        bne @mp
+        jmp quick_play
+@mp:    cmp #L_LEVEL + 1
         bcs @sp
         jmp mp_play
 @sp:    lda ep
@@ -801,14 +806,24 @@ status: stx sp
         jsr at
         jmp puts
 
-; --- MULTIPLAYER --------------------------------------------------------------
-; Its level, once the name and the group are there: VICX.ID saved if the
-; name is new, NB made, the image loaded and started as any level's.
+; --- QUICK MATCH and ROOM ----------------------------------------------------
+; ROOM's level, once the name and the code are there; QUICK MATCH, once the
+; name is: no group (the relay's quick match, its first public lobby with
+; room) and the first co-op level, which every quick-match player starts at.
+; VICX.ID saved if the name is new, NB made, the image loaded and started as
+; any level's.
+quick_play:
+        lda #1
+        .byte $2C                       ; (bit abs: skips the lda #0)
 mp_play:
+        lda #0
+        sta quick
         jsr id_load
-        ldx #L_NAME                     ; a name and a group first: their lines
+        ldx #L_NAME                     ; a name (and a room's code) first: their lines
         lda nl
         beq @need
+        lda quick
+        bne @go
         ldx #L_GROUP
         lda nl + 1
         bne @go
@@ -818,10 +833,18 @@ mp_play:
         jmp loop
 @go:    jsr id_save
         jsr nb_make
-        lda #0                          ; a new game (START gives every player the pistol)
+        ldx nlv
+        lda quick
+        beq @lv
+        lda #0                          ; quick match: no group, the first level
+        ldx #3
+@g0:    sta NB_HELLO + 14,x
+        dex
+        bpl @g0
+        inx
+@lv:    lda #0                          ; a new game (START gives every player the pistol)
         sta CARRY
         sta NCARRY
-        ldx nlv
         lda MP_LV,x
         and #$0F
         sta pm
@@ -844,6 +867,8 @@ nb_read:
         lda NB + 1
         cmp #'P'
         bne @r
+        lda NB_HELLO + 14               ; (none: a quick match; the code typed stays)
+        beq @lv
         ldx #3
 :       lda NB_HELLO + 14,x
         sta nf + 8,x
@@ -856,7 +881,7 @@ nb_read:
         cpx #4
         bne :-
 :       stx nl + 1
-        lda NB_LV
+@lv:    lda NB_LV
         cmp #MP_NLV
         bcs @r
         sta nlv
@@ -946,10 +971,10 @@ host_at:
         lda #RELAY_DEF_LEN
         rts
 
-; The status line for the line chosen: on MULTIPLAYER's, what to type, or
-; the relay (VICX.ID and VICX.RLY read the first time).
+; The status line for the line chosen: on QUICK MATCH's and ROOM's, what to
+; type, or the relay (VICX.ID and VICX.RLY read the first time).
 hint:   lda sel
-        cmp #L_MP
+        cmp #L_QUICK
         bcc @plain
         cmp #L_LEVEL + 1
         bcs @plain
@@ -1473,24 +1498,24 @@ UCI_PATIENCE = 255                      ; a 16 MB image takes seconds, and after
 .include "dume_menu.inc"                ; GO_DIR, GO_DIR_LEN, GO_E1M1, GO_E1M1_LEN (build.py)
 ; the fixed texts: row, column, colour, then the text (a row of $FF ends them)
 texts:  .byte 12, 11, 0, "NEW GAME", 0
-        .byte R_MP, 11, 0, "MULTIPLAYER", 0
+        .byte R_MP - 1, 11, 0, "QUICK MATCH", 0
+        .byte R_MP, 11, 0, "ROOM", 0
         .byte R_MP + 1, 13, 0, "NAME", 0
-        .byte R_MP + 2, 13, 0, "GROUP", 0
+        .byte R_MP + 2, 13, 0, "CODE", 0
         .byte R_MP + 3, 13, 0, "LEVEL      <      >", 0
-.ifndef DUME_RELEASE
-        .byte 17, 11, C_DEBUG, "DEBUG", 0
-        .byte 18, 11, 0, "EPISODE      <     >", 0
-        .byte 19, 11, 0, "MAP          <     >", 0
-        .byte 20, 11, 0, "FULL KIT     <     >", 0
+.ifndef DUME_RELEASE                    ; (the debug lines, in orange)
+        .byte 18, 11, C_DEBUG, "EPISODE      <     >", 0
+        .byte 19, 11, C_DEBUG, "MAP          <     >", 0
+        .byte 20, 11, C_DEBUG, "FULL KIT     <     >", 0
 .endif
         .byte 21, 1, C_DIM, "UP, DOWN: CHOOSE   LEFT, RIGHT: CHANGE", 0
         .byte 22, 10, C_DIM, "FIRE OR RETURN: PLAY", 0
         .byte 24, 9, C_DIM, "FOR THE C64 WITH VIC-X", 0
         .byte $FF
 .ifndef DUME_RELEASE
-line_row: .byte 12, R_MP, R_MP + 1, R_MP + 2, R_MP + 3, 18, 19, 20
+line_row: .byte 12, R_MP - 1, R_MP, R_MP + 1, R_MP + 2, R_MP + 3, 18, 19, 20
 .else
-line_row: .byte 12, R_MP, R_MP + 1, R_MP + 2, R_MP + 3
+line_row: .byte 12, R_MP - 1, R_MP, R_MP + 1, R_MP + 2, R_MP + 3
 .endif
 pic:    .incbin "dume_title.bin"        ; 16 palette entries, then the bitmap (tools/dume_title.py)
 row_lo: .repeat 25, r
@@ -1508,7 +1533,7 @@ m_fail:  .byte "THAT LEVEL'S IMAGE DID NOT LOAD", 0
 m_bad:   .byte "THE REU HOLDS NO DUME LEVEL", 0
 m_nouci: .byte "NO COMMAND INTERFACE: THE REU'S LEVEL", 0
 m_hname: .byte "TYPE YOUR NAME: A-Z, 0-9 AND -", 0
-m_hgroup: .byte "ALL PLAYERS TYPE THE SAME GROUP CODE", 0
+m_hgroup: .byte "ALL PLAYERS TYPE THE SAME ROOM CODE", 0
 m_relay: .byte "RELAY ", 0
 m_read:  .byte "READING VICX.ID AND VICX.RLY", 0
 m_none:  .byte 0
@@ -1572,7 +1597,8 @@ t:       .res 2
 tmp:     .res 1
 pe:      .res 1                         ; the level played: its episode, map
 pm:      .res 1
-mp:      .res 1                         ; 1: MULTIPLAYER's
+mp:      .res 1                         ; 1: QUICK MATCH's or ROOM's
+quick:   .res 1                         ; 1: QUICK MATCH's
 fo:      .res 1                         ; scratch: a field's place, size, which
 fn:      .res 1
 fi:      .res 1

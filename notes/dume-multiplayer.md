@@ -1390,3 +1390,28 @@ the viewer's record moved 110 units ahead, a thing of its own; the
 screenshots show the suit blue, brown and red, the armour grey as in
 green. Not yet on the board.
 
+### Quick match, built (2026-12-20)
+
+Step 3 of stage 5b. The menu (`dume_menu.s`) has a QUICK MATCH line
+(row 13) above ROOM (the old MULTIPLAYER line, row 14), whose GROUP line
+is now CODE ("ALL PLAYERS TYPE THE SAME ROOM CODE"). Lines: `L_QUICK` 1,
+`L_MP` 2, `L_NAME` 3, `L_GROUP` 4, `L_LEVEL` 5 (debug lines 6-8). The
+debug build's "DEBUG" heading went to make the row: its three lines are
+in its orange (`C_DEBUG`) now.
+
+`quick_play` shares `mp_play` (`quick` 1): it needs only a name (else
+the cursor goes to NAME), makes NB as a room's, then zeroes the group in
+NB's HELLO (the relay's quick match: its first public lobby of `DUME`
+with room; `DUME` is in the live relay's catalog) and loads MP_LV's
+first level (E2M2). NB_LV keeps the room's level, and `nb_read` leaves
+the code typed alone when NB's group is empty, so a quick match doesn't
+undo the room's settings. The level needs nothing new: it sends the
+HELLO NB holds.
+
+Checked in VICE (the debug and release menus, E2M2 co-op): QUICK MATCH
+with no name goes to NAME; with MIKE, NB's HELLO is `H 4 DUME MIKE`, no
+group, no token, NB_LV the room's (0), and the level starts. ROOM with
+MIKE, TEST and E1M8: the group TEST, NB_LV 1. The parsers' and
+`nb_read`'s 20 cases, a quick match's NB among them. Menu: 20319 bytes
+(debug), 20106 (release). Not yet against a relay.
+

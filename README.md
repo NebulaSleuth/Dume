@@ -87,9 +87,11 @@ over. Where the next image is not there, and in VICE, the level starts
 again, as it does after dying. `dume-menu.prg` is the menu: it starts any
 level (the images under the names above, E1M1's as `dume-hd.reu` unless
 `DUME_MENU_E1M1` names another), and run/stop in the game asks whether to
-quit back to it. Its MULTIPLAYER line plays a co-op level with others
-over the relay: type a name and a group code (every player in a match
-types the same one), pick the level, and play. The co-op images are
+quit back to it. Its QUICK MATCH and ROOM lines play a co-op level with
+others over the relay. QUICK MATCH needs only a name: it joins the first
+open match of Dume on the relay, at the first co-op level. ROOM is for
+friends: type a name and a room code (every player in a match types the
+same one), pick the level, and play. The co-op images are
 `dume-mp-eXmY.reu` (built with `DUME_COOP=1` and `DUME_NET` in
 `VICX_DEMO_DEFS`). The name is read from and saved to `VICX.ID`, and the
 relay can be changed with `VICX.RLY` (one line, `host[:port]`). Both are
