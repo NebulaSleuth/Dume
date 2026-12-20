@@ -347,8 +347,15 @@ mon_hurt:
 .endif
         rts
 
-; The viewer takes A; armour takes a quarter of it while it lasts.
+; The viewer takes A (half of it at skill 1); armour takes a quarter of it
+; while it lasts.
 player_hurt:
+.ifndef DUME_PROF                       ; (a profiling build is short of room: no skills' effects)
+        bit sk2
+        bpl :+
+        lsr
+:
+.endif
         sta t0
         lsr
         lsr
@@ -567,6 +574,10 @@ mon_tick:
         sta th_frame,y
         lda #TK_CORPSE
         sta th_kind,y
+.ifdef DUME_RISE
+        txa                             ; (its health: the monster it was, to rise at skill 5)
+        sta th_hp,y
+.endif
         cpx #TK_SPIDER                  ; a trooper leaves a clip, a sergeant its shotgun
         bcs @nodrop
         jsr spare_new
@@ -602,10 +613,15 @@ mon_tick:
         bne :+
         lda #MO_CHASE                   ; done
         sta th_st,y
-        jsr rnd                         ; the next attack in 1.2 to 2.2 s
+        jsr rnd                         ; the next attack in 1.2 to 2.2 s (half that at skills 4, 5)
         and #63
         adc #70
-        sta th_tm,y
+.ifndef DUME_PROF
+        bit skf
+        bvc @soon
+        lsr
+.endif
+@soon:  sta th_tm,y
         rts
 :       cmp #9                          ; half way: it strikes
         bcs @out2
@@ -921,7 +937,8 @@ mon_face2:                              ; ... or the way (msx, msy) points
 ; by (y sign + 1) * 3 + (x sign + 1): angle / 256
 face8:  .byte 160, 192, 224, 128, 1, 0, 96, 64, 32
 
-mon_speed: .byte 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 3 * STEP_DT, 3 * STEP_DT, 3 * STEP_DT ; map units a step (in TK order: trooper ... lost soul)
+mon_speed: .byte 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 3 * STEP_DT, 3 * STEP_DT, 3 * STEP_DT ; map units a step (in TK order: trooper ... lost soul)   ; (game_init writes it: mon_speed0)
+MON_N = * - mon_speed
 .ifndef DUME_PROF
 mshift:    .byte 0, 0, 5, 0, 2, 3, 5, 0, 0, 0   ; health kept in 2^n ths (cacodemon 4, baron 8, bosses 32)
 mpain:     .byte 0, 0, 40, 0, 0, 50, 20, 0, 0, 0 ; flinches when rnd is under this (0: always)

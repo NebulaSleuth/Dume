@@ -71,7 +71,7 @@ From the repository's top:
 |---|---|---|
 | `$0801-$62FF` MAIN | program | see "Gameplay additions" below for the figures after each step |
 | `$6300-$687F` ONCE | once-only start-up code and texts, then the node cache | about 120 bytes |
-| `$7600` overlay (`OVL`, $D80 room) | zone switch, level load, `game_init`, the end screen and the detail keys (`src/dume_level.s`), fetched from XRAM when needed | see below |
+| `$7600` overlay (`OVL`, $E00 room; loaded after ONCE) | zone switch, level load, `game_init`, the end screen and the detail keys (`src/dume_level.s`), fetched from XRAM when needed | see below |
 | `$C000-$CEFF` BSS | variables | 13 bytes below `PROF` (`$CE40`) in profiling builds, 200 otherwise |
 
 - Profiling and benchmark builds leave out texts and the sounds to fit;
@@ -127,10 +127,12 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   is cut to 160 x 200 in 16 colours by `tools/dume_title.py` and shown on
   VIC-X layer 0 as a 4-bit bitmap behind the text screen (VRAM 0, which
   the game clears; the game loads its own palette). Up and down (cursor
-  keys or a joystick in port 2) choose a line: NEW GAME (E1M1), then the
-  debug lines episode, map and full kit, which a release build
-  (`DUME_RELEASE=1` when building) leaves out; left and right change
-  them; fire, return or space plays. It loads that level's image through the command interface
+  keys or a joystick in port 2) choose a line: NEW GAME (E1M1), SKILL,
+  then the debug lines episode, map and full kit, which are left out
+  unless built with `DUME_MENU_DEBUG=1` (2026-12-19: release is the
+  default, the user asked for them off); left and right change
+  them; fire, return or space on NEW GAME or FULL KIT plays (on the
+  other lines it does nothing). It loads that level's image through the command interface
   (`dume-hd.reu` for E1M1, else `dume-eXmY.reu`, from the folder on show,
   home or `DUME_DIR`) and starts its program, with the full kit (200
   health and armour, the backpack, 250 bullets, 100 shells, 100 rockets,
@@ -140,6 +142,60 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   so and stays. Without the command interface (VICE) it plays the level
   the REU holds. It sets the machine up again itself (VIC-X off, the SID
   quiet, the KERNAL's IOINIT, RESTOR and CINT), as the game starts it.
+  Every line is centred, the chosen one between marks ("> MAYHEM! <";
+  the skill line is the skill's name alone). The joystick is read once a frame and taken only after 3
+  frames the same: its switches bounce, and each bounce was a move.
+- **Skills (2026-12-16):** five, by Freedoom's own names (Doom's may not
+  be used): 1 PLEASE DON'T KILL ME!, 2 WILL THIS HURT?, 3 BRING ON THE
+  PAIN. (at first), 4 EXTREME CARNAGE., 5 MAYHEM!. The menu writes the
+  skill to `SKILL` ($02B0, after `CARRY`: 0-4 for skills 3, 4, 5, 1, 2, so
+  a cleared $02B0 is skill 3), where it stays from level to level and back
+  to the menu. A level keeps two sets of things, medium (map flag 2) and
+  easy (flag 1); the converter writes a start state for each (`LV0_X`,
+  `LV0_X + LV0_STEP`) and `zn_level` copies the skill's. Skills 1-2 play
+  the easy things, 3-5 the medium ones. The hard things (flag 4 alone)
+  are left out: keeping them cost about 20 levels zones or shades (E1M1
+  went from 1 zone to 3) and E4M7, E4M9 stopped building; the user chose
+  easy and medium only. A zone's things are counted as the most of either
+  set (a thing not in the skill's set is gone, kind 0, and the zone
+  switch skips it). E4M9 cannot hold both sets (72 zones): the converter
+  falls back to the medium things alone there (`SETS`), and its easy
+  skills play them. Besides the things: skill 1 halves the damage taken
+  and doubles ammunition picked up; 4 halves the wait between a
+  monster's attacks; 5 does that, doubles ammunition and doubles the
+  monsters' walking speed, and its monsters rise again (below). `game_init` (overlay) writes `skf`, `sk2`,
+  the monster and boss counts, and `pk_add` and `mon_speed` from its own
+  copies (doubled where the skill says), so only the half damage and the
+  shorter wait cost MAIN (10 bytes, left out of `DUME_PROF` builds).
+  Checked in VICE (E1M1 from the menu at skills 1, 3, 4, 5: `SKILL`,
+  `skf`, `sk2`, the monster count and the monsters loaded, 17 easy and
+  29 medium); not yet on the board. Changes against before: E1M4 7 shades
+  (was 8), E4M7 37 zones (35); E2M5, E3M4 and E4M3 have fewer zones.
+- **Monsters rise at skill 5 (2026-12-17).** A monster's corpse keeps
+  the monster it was in `th_hp` (`mon_tick`, 4 bytes of MAIN) and the
+  4.3 s rounds it has lain in `th_tm` (7 at death). `game_tick` counts
+  the rounds in `rsp` as `gclk` wraps (`rsp_op`: `game_init` makes the
+  `inc` a `bit` at the other skills, so they never fetch the overlay for
+  it); `detail_tick` then fetches the overlay as for a key, and
+  `detail_keys` looks at the corpses first: after 3 rounds (about 12 s,
+  as in the original) one in four a round rises, where it fell (no record
+  keeps the map's spot), asleep, with `mon_hp0`'s health, unless the
+  viewer is within 64 units on both axes. A boss that rises is one more
+  left in `bossn` unless the boss lines have run (255). Only the current
+  zone's corpses count rounds; a lost soul leaves nothing to rise. Kills
+  can go past the monster count, as in the original. Left out of
+  `DUME_BENCH` and `DUME_PROF` builds (`DUME_RISE`, dume.s): with it,
+  E3M7's and E4M9's benchmark builds were 5 and 8 bytes over. MAIN went
+  from 31 to 19 free (normal, E1M1). The overlay no longer fits $D80 behind ONCE, so
+  `dume.cfg` now loads ONCE and the overlay together in $6300-$75FF
+  (`OVL` load = ONCEMEM, run = OVLMEM $7600, $E00): the overlay lands
+  after ONCE wherever it ends (`__OVL_LOAD__`), and the two share the
+  space: $507 + $DE3 of $1300 in a normal build, 22 bytes free. Before
+  `zone_once` copies it to XRAM nothing may write $6300 up (BSS2). VICE
+  (E1M1, `DUME_SLOW`, the rounds made a step long by the monitor): a
+  trooper killed through its death frames rose at skill 5 as a trooper
+  with 20 health; a corpse at the viewer's spot did not; at skill 3 the
+  corpse stayed, `th_hp` 32. Not yet on the board.
 - **Run/stop in the game** asks "QUIT TO THE MENU? Y OR N" in the status
   bar, the game waiting and quiet. Y copies the menu from `MENU_X` over the
   program (from the overlay, which the menu does not reach) and starts it;
@@ -149,9 +205,12 @@ Run from `src/build` with `/c/msys64/ucrt64/bin` on PATH:
   the menu, and `DUME_QUITTEST`'s quit back to it); not yet on the board.
   The command interface must be on for the game too: any level with a next
   one stops at start without it (E4M8 does not check).
-  Room after it: MAIN has 41 bytes free (normal), 26 (`DUME_BENCH`), 4
+  Room after it: MAIN had 41 bytes free (normal), 26 (`DUME_BENCH`), 4
   (`DUME_BENCH DUME_PROF`, which leaves run/stop out); the overlay
-  $D80 - $CB2 = 206. The menu is 18,262 bytes (18,012 in a release
+  $D80 - $CB2 = 206. The skills (2026-12-16) took 10 more of MAIN (not in
+  `DUME_PROF` builds) and about 90 of the overlay. E3M7's `DUME_PROF`
+  builds did not link before them either (RODATA 3 bytes over, the
+  variables into the profile). The menu is 18,552 bytes (18,429 in a release
   build), most of it the picture; `quit_ask` takes one up to $7600 - $0801.
 - Upload by FTP to `/SD/vicx-demos/` under your own file names. This
   session's are `dume-hd.prg`, `dume-hd.reu` (E1M1) and `dume-e1m2.reu` ...

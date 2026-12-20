@@ -60,15 +60,63 @@ game_init:
         sta detail
 .endif
         sta lowd_next
-        lda #MAP_NMONS                  ; how many monsters there are
+.ifdef DUME_NET                         ; a match: skill 3 on every machine (dume_menu.s), and
+        sta skf                         ; no room for the others' effects in the overlay
+        sta sk2
+        lda #MAP_NMONS0
+        sta nmons
+        lda #BOSS_N0
+        sta bossn
+        ldx #PK_N - 1                   ; what pick-ups give
+:       lda pk_add0,x
+        sta pk_add,x
+        dex
+        bpl :-
+.else
+        ldx SKILL                       ; the skill: what it changes,
+        cpx #NSKILL
+        bcc :+
+        ldx #0
+:       lda skf_sk,x
+        sta skf
+        lda sk2_sk,x
+        sta sk2
+.ifdef DUME_RISE
+        lda #$2C                        ; game_tick's rsp_op: a bit (no corpse rises),
+        bit sk2                         ; an inc at skill 5 (sk2 bit 6)
+        bvc :+
+        lda #$EE
+:       sta rsp_op
+.endif
+        lda nmons_sk,x                  ; and how many monsters there are
         sta nmons
 .ifndef DUME_PROF
 .ifdef TEST_BOSS
         lda #0                          ; (a test: the boss lines at once)
 .else
-        lda #BOSS_N
+        lda bossn_sk,x
 .endif
         sta bossn
+.endif
+        ldx #PK_N - 1                   ; what pick-ups give: twice the ammunition at skills 1, 5
+:       lda pk_add0,x
+        ldy pk_stat,x
+        cpy #2
+        bcc @pk
+        bit skf
+        bpl @pk
+        asl
+@pk:    sta pk_add,x
+        dex
+        bpl :-
+        ldx #MON_N - 1                  ; the monsters' steps: twice as long at skill 5
+:       lda mon_speed0,x
+        bit sk2
+        bvc @ms
+        asl
+@ms:    sta mon_speed,x
+        dex
+        bpl :-
 .endif
         lda #50
         sta bullets
@@ -168,6 +216,20 @@ msg_hint: .byte "SPACE OPENS DOORS AND WORKS SWITCHES", 0
 .endif
 hud_val: .byte " HEALTH      ARMOUR      AMMO     KEY   "
 hud_wpn: .byte "1FIST 2PISTOL 3SHOTGUN 4CHAINGUN 5ROCKET"   ; (wpn_col, wpn_len)
+; by SKILL (skills 3, 4, 5, 1, 2): the things' monsters (the converter's
+; sets: 0 medium, 1 easy), bosses, and what else the skill changes
+.ifndef DUME_NET
+nmons_sk:  .byte MAP_NMONS0, MAP_NMONS0, MAP_NMONS0, MAP_NMONS1, MAP_NMONS1
+bossn_sk:  .byte BOSS_N0, BOSS_N0, BOSS_N0, BOSS_N1, BOSS_N1
+skf_sk:    .byte 0, $40, $C0, $80, 0  ; skf: bit 7 twice the ammunition (skills 1, 5), 6 attacks twice as often (4, 5)
+sk2_sk:    .byte 0, 0, $40, $80, 0    ; sk2: bit 7 half the damage (1), 6 monsters walk twice as fast (5)
+.endif
+pk_add0:   .byte 1, 1, 10, 25, 10, 50, 4, 20, 8, 100, 200, 0, 100, 0, 0, 20, 2, 1, 5   ; pk_add's, at skills 2-4
+.assert * - pk_add0 = PK_N, error, "pk_add0 is not pk_add"
+.ifndef DUME_NET
+mon_speed0: .byte 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 1 * STEP_DT, 3 * STEP_DT, 3 * STEP_DT, 3 * STEP_DT   ; and mon_speed
+.assert * - mon_speed0 = MON_N, error, "mon_speed0 is not mon_speed"
+.endif
 
 ; --- the end of the level ---------------------------------------------------------------------
 ; The exit switch: the lists run out, the picture goes, the time comes up;
@@ -299,6 +361,27 @@ put2:   ldy #$30
         sta $0400 + 12 * 40 + 20,x
         rts
 
+.ifdef DUME_RISE
+; Carry clear where A:X (high, low) is within 64 map units of 0.
+near:   sta t0
+        txa
+        clc
+        adc #64
+        tax
+        lda t0
+        adc #0
+        bne :+
+        txa
+        asl
+        rts
+:       sec
+        rts
+
+; A monster's health as it rises (dume_conv.py's MONSTERS, in TK order).
+mon_hp0: .byte 20, 30, 94, 60, 100, 125, 125, 150, 150, 100
+.assert TK_LOST - TK_TROOPER + 1 = 10, error, "mon_hp0: one for each monster"
+.endif
+
 msg_done: .byte "LEVEL COMPLETE", 0
 msg_dead: .byte "YOU DIED", 0
 msg_kills: .byte "KILLS", 0
@@ -308,6 +391,60 @@ msg_fire: .byte "PRESS FIRE", 0
 ; --- the detail keys ---------------------------------------------------------------------------
 ; X, + and -, F, F3, F5 and F1, when one is pressed (dume_game.s, detail_tick).
 detail_keys:
+.ifdef DUME_RISE
+        lda rsp                         ; skill 5: a 4.3 s round (game_tick) for the corpses
+        beq @keys
+        lda #0
+        sta rsp
+        ldy #MAP_MAXTH - 1
+@rl:    lda th_kind,y
+        cmp #TK_CORPSE
+        bne @rn
+        lda th_tm,y                     ; its rounds dead, from 7 (mon_tick): about 12 s
+        cmp #7 + 3                      ; at the least, as in the original
+        bcs @try
+        adc #1
+        sta th_tm,y
+        bcc @rn
+@try:   jsr rnd                         ; then one in four a round: about 17 s more on average
+        and #3
+        bne @rn
+        sec                             ; not under the viewer
+        lda px
+        sbc th_x,y
+        tax
+        lda px + 1
+        sbc th_x + MAP_MAXTH,y
+        jsr near
+        bcs @rise
+        sec
+        lda py
+        sbc th_y,y
+        tax
+        lda py + 1
+        sbc th_y + MAP_MAXTH,y
+        jsr near
+        bcc @rn
+@rise:  lda th_hp,y                     ; the monster it was (mon_tick), where it fell, asleep
+        sta th_kind,y                   ; (the original's rise at the map's spot, which no
+        tax                             ; record keeps: the zone's corpses alone rise)
+        lda mon_hp0 - TK_TROOPER,x
+        sta th_hp,y
+        lda #0
+        sta th_st,y
+        sta th_frame,y
+        sta th_tm,y
+        cpx #BOSS_TK                    ; a boss: one more left (not once the boss lines have run:
+        bne @rn                         ; bossn 255 then, and the kills take it down from there)
+        ldx bossn
+        inx
+        beq @rn
+        stx bossn
+@rn:    dey
+        cpy #$FF                        ; (more than 128 slots)
+        bne @rl
+@keys:
+.endif
         bit ktedge                      ; run/stop: quit to the menu?
         bvc :+
         jmp quit_ask
@@ -775,7 +912,11 @@ rs_ah:  .byte >START_ANG, >S2A, >S3A, >S4A
 ; 3 shells, 7 rockets), how much, and the most it can bring it to (twice
 ; that for ammunition with the backpack, 250 at most)
 pk_stat: .byte 0, 1, 0, 0, 2, 2, 3, 3, 3, 1, 1, 0, 0, 0, 0, 2, 7, 7, 7
-pk_add:  .byte 1, 1, 10, 25, 10, 50, 4, 20, 8, 100, 200, 0, 100, 0, 0, 20, 2, 1, 5
+PK_N = * - pk_stat
+.pushseg
+.segment "BSS"
+pk_add:  .res PK_N                       ; (game_init writes it from pk_add0, by the skill: the
+.popseg                                 ; overlay is fetched afresh from XRAM, so not in it)
 pk_max:  .byte 200, 200, 100, 100, 200, 200, 50, 50, 50, 100, 200, 0, 200, 0, 0, 200, 50, 50, 50
 
 ; The viewer is on pickup Y.

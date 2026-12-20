@@ -713,6 +713,15 @@ def locate_ss(m, x, y):
         n = c
 
 
+# The sets of things a level keeps: medium (map flag 2, the map format's
+# skill 3, which Dume's skills 3-5 play) and easy (flag 1, its skills 1-2).
+# The game starts a level from its set's state (LV0_X + set * LV0_STEP),
+# where the other set's things are gone (kind 0).  The hard things (flag 4
+# alone) are left out: they would cost most levels zones and shades.  A
+# level that cannot hold both sets keeps the medium things alone (main):
+# its easy skills play them too.
+SKILL_BITS = (2, 1)
+SETS = SKILL_BITS                # the sets this level keeps
 # A co-op build (DUME_COOP=1) keeps the things marked multiplayer only (flag
 # 16) too, and writes the co-op starts 2-4 and the number of deathmatch
 # starts into dume_map.inc (MAP_PLAYERS, MAP_START2_X ..., MAP_DM_STARTS).
@@ -720,12 +729,12 @@ COOP = os.environ.get("DUME_COOP") == "1"
 
 
 def kept(t):
-    """A thing of skill 3 (medium) in this build: single player only, or co-op."""
-    return t.flags & 2 and (COOP or not t.flags & 16)
+    """A thing of a set the level keeps: single player only, or co-op."""
+    return t.flags & sum(SETS) and (COOP or not t.flags & 16)
 
 
 def things(m, spr):
-    """The map's things the game knows (skill 3, single player), and the
+    """The map's things the game knows (easy and medium, single player), and the
     frame numbers the engine needs (FR_*).  The items', the corpses' and the
     other sprites' frames come first, numbered below 256 (a thing's frame is
     a byte); then the monsters' blocks of M_FRAMES records, for the kinds
@@ -782,7 +791,7 @@ def things(m, spr):
         else:
             continue
         out.append(dict(x=t.x, y=t.y, kind=TK[kind], frame=frame, hp=hp,
-                        ang=(t.angle * 256 // 360) & 255, ss=locate_ss(m, t.x, t.y)))
+                        ang=(t.angle * 256 // 360) & 255, ss=locate_ss(m, t.x, t.y), skills=t.flags & 7))
     return out, fr
 
 
@@ -844,7 +853,8 @@ def reu_name(name):
 
 
 def zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex):
-    """per zone: loaded sectors (sorted), textures (at most), movers, game lines, things at the start"""
+    """per zone: loaded sectors (sorted), textures (at most), movers, game lines, things at the start
+    (thing_secs: each skill's things' sectors; the most of any one skill)"""
     out = []
     for z in zones:
         ld = z["loaded"]
@@ -855,7 +865,7 @@ def zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex
         for s in ld:
             tex |= sect_tex[s]
         out.append(dict(loaded=sorted(ld), home=z["home"], tex=tex, movers=mvs, lines=lines,
-                        things=sum(1 for s in thing_secs if s in ld)))
+                        things=max(sum(1 for s in ts if s in ld) for ts in thing_secs)))
     return out
 
 
@@ -1003,9 +1013,10 @@ def convert(wadpath, mapname, budget):
         -> (zones, primary, too_big, stats), or None if no limits make every
         sector a home."""
         nv = len(split.vbase)
-        tw = [0] * nv
-        for v in thing_secs:
-            tw[v] += 1
+        tw = [[0] * nv for _ in thing_secs]             # each skill's things in a sector
+        for k, ts in enumerate(thing_secs):
+            for v in ts:
+                tw[k][v] += 1
         lines_of = [set() for _ in range(nv)]           # the game lines a loaded sector brings
         movers_of = [set() for _ in range(nv)]          # and the movers: its own, its lines'
         for i, g in enumerate(glines):
@@ -1021,7 +1032,7 @@ def convert(wadpath, mapname, budget):
             for v in secs:
                 ln |= lines_of[v]
                 mvs |= movers_of[v]
-            return sum(tw[v] for v in secs), len(ln), len(mvs)
+            return max(sum(t[v] for v in secs) for t in tw), len(ln), len(mvs)
         homes = [v for v in range(nv) if primary[v] >= 0] + list(too_big)
         needs = [count(split.sees[v] | split.adj[v]) for v in homes]
         t_most, l_most, m_most = (max(n[i] for n in needs) for i in range(3))
@@ -1052,10 +1063,15 @@ def convert(wadpath, mapname, budget):
     for limit in LIMITS:
         ss_sec, vbase, line_secs, sect_tex, way = virtual(limit)
         s0 = ss_sec[locate_ss(m, start.x, start.y)]
-        thing_secs = [ss_sec[k] for k in spot_ss]
-        weight = [0] * len(vbase)
-        for v in thing_secs:
-            weight[v] += 1
+        # each skill's things' sectors: a zone holds the most of any one skill
+        # (a thing of another skill is gone, and the zone switch skips it)
+        thing_secs = [[ss_sec[k] for k, t in zip(spot_ss, spots) if t.flags & b] for b in SETS]
+        weight = [0] * len(vbase)                   # (for the cut: a sector's most of any skill)
+        for ts in thing_secs:
+            w1 = [0] * len(vbase)
+            for v in ts:
+                w1[v] += 1
+            weight = [max(a, b) for a, b in zip(weight, w1)]
         tcap = TCAP
         tproom = 6 * max(1, len(dests))             # the teleporters' places, in every zone's tables
         while True:                                 # the things a zone may hold, then fewer
@@ -1257,7 +1273,8 @@ def convert(wadpath, mapname, budget):
     ram_len = sum(lay8[1])
     lvn = len(spots) + DROPS
     lvlen = lvn * THREC + len(movers) * 4 + len(glines)
-    fixed = 1024 + nz * ZREC + 2 * lvlen + 1024 + 2048
+    lvstep = -(-lvlen // 256) * 256                 # (a start state for each set of things, 256-aligned)
+    fixed = 1024 + nz * ZREC + lvlen + len(SETS) * lvstep + 1024 + 2048
     for zd in zdata:
         fixed += ram_len + GAME_ROOM + 512 + 2 * lvn + len(zd["block"]) + len(zd["grid"]) + 1024
     zbytes = sum(ram_len + GAME_ROOM + 512 + 2 * lvn + len(zd["block"]) for zd in zdata)
@@ -1303,12 +1320,12 @@ def convert(wadpath, mapname, budget):
         if len(xram) >> 19 != (len(xram) + n - 1) >> 19:
             xram.extend(bytes(-len(xram) & 0x7FFFF))
     align(256)
-    one_bank(3 * 256 + 2 * lvlen + 512)
+    one_bank(3 * 256 + lvlen + len(SETS) * lvstep + 512)
     lv_x = len(xram)                                # the level's state, as play changes it
     xram += bytes(lvlen)
     align(256)
-    lv0_x = len(xram)                               # and as it starts
-    xram += bytes(lvlen)
+    lv0_x = len(xram)                               # and as it starts, for each set of things
+    xram += bytes(len(SETS) * lvstep)
     align(256)
     lids_x = len(xram)                              # the loaded zone's things: their level numbers
     xram += bytes(512)
@@ -1341,19 +1358,22 @@ def convert(wadpath, mapname, budget):
     xram[sprtab_x:sprtab_x + 8 * len(spr.frames)] = spr.records(spr_x)
 
     # the level's state: things, movers, game lines
-    lv = bytearray()
-    for t in thinglist:
-        lv += struct.pack("<hhBBBBBBB", t["x"], t["y"], t["kind"], t["frame"], t["ang"], t["hp"], 0, 0, 0)
-        lv += bytes(THREC - 11)
-    lv += bytes(DROPS * THREC)
-    lv_mv = len(lv)
-    for mv in movers:
-        lv += struct.pack("<BBh", 0, 0, mv["rest"])
-    lv_ln = len(lv)
-    lv += bytes(len(glines))
-    assert len(lv) == lvlen
-    xram[lv_x:lv_x + lvlen] = lv
-    xram[lv0_x:lv0_x + lvlen] = lv
+    for sk, bits in enumerate(SETS):
+        lv = bytearray()
+        for t in thinglist:
+            kind = t["kind"] if t["skills"] & bits else TK["NONE"]
+            lv += struct.pack("<hhBBBBBBB", t["x"], t["y"], kind, t["frame"], t["ang"], t["hp"], 0, 0, 0)
+            lv += bytes(THREC - 11)
+        lv += bytes(DROPS * THREC)
+        lv_mv = len(lv)
+        for mv in movers:
+            lv += struct.pack("<BBh", 0, 0, mv["rest"])
+        lv_ln = len(lv)
+        lv += bytes(len(glines))
+        assert len(lv) == lvlen
+        if sk == 0:
+            xram[lv_x:lv_x + lvlen] = lv
+        xram[lv0_x + sk * lvstep:lv0_x + sk * lvstep + lvlen] = lv
 
     # the RAM image's shared part: tables and textures
     avg = {}
@@ -1504,13 +1524,16 @@ def convert(wadpath, mapname, budget):
     z0 = zdata[zstart]
     ram_parts = [(z0["r0"], ROOMS[0][0], rlen[0]), (z0["r1"], ROOMS[1][0], rlen[1]),
                  (z0["gx"], RAM_GAME, len(zinfo[zstart]["game"]))]
-    nmons = sum(1 for t in thinglist if t["kind"] >= TK["TROOPER"])
     nboss = sum(1 for g in glines if g.get("boss"))
     boss_tk = TK[MONSTERS[BOSSES[mapname][0]][0]] if mapname in BOSSES else 0
-    consts = dict(SPRTAB_X=sprtab_x, MAP_NTHINGS=nth, MAP_MAXTH=nth + SPARE_THINGS, MAP_NMONS=min(255, nmons),
-                  BOSS_LINES=nboss, BOSS_N=sum(1 for t in thinglist if t["kind"] == boss_tk),
+    consts = dict(SPRTAB_X=sprtab_x, MAP_NTHINGS=nth, MAP_MAXTH=nth + SPARE_THINGS, BOSS_LINES=nboss,
                   BOSS_TK=boss_tk, BOSS_EXIT=int(BOSSES.get(mapname, (0, ""))[1] == "exit"),
-                  M_WALK=M_WALK, M_ATTACK=M_ATTACK, M_PAIN=M_PAIN, M_DEATH=M_DEATH, M_FRAMES=M_FRAMES)
+                   M_WALK=M_WALK, M_ATTACK=M_ATTACK, M_PAIN=M_PAIN, M_DEATH=M_DEATH, M_FRAMES=M_FRAMES)
+    for sk, bits in enumerate(SKILL_BITS):         # each set's monsters, and its bosses
+        bits = bits if bits in SETS else SETS[0]
+        mine = [t for t in thinglist if t["skills"] & bits]
+        consts[f"MAP_NMONS{sk}"] = min(255, sum(1 for t in mine if t["kind"] >= TK["TROOPER"]))
+        consts[f"BOSS_N{sk}"] = sum(1 for t in mine if t["kind"] == boss_tk)
     consts.update({"TK_" + k: v for k, v in TK.items()})
     consts.update({"FR_" + k: (v[0] if isinstance(v, list) else v) for k, v in frames.items()})
     for k, v in frames.items():
@@ -1536,7 +1559,7 @@ def convert(wadpath, mapname, budget):
                 tex_bytes_one_shade=one, xram_len=len(xram), viewz=VIEWZ,
                 zones=zones_out, nzones=nz, primary=primary, vbase=vbase,
                 homes=[sorted(z["home"]) for z in st], loaded=[z["loaded"] for z in st], zstart=zstart, zt_x=zt_x, zone_limit=limit,
-                lv_x=lv_x, lv0_x=lv0_x, lv_len=lvlen, lv_mv=lv_mv, lv_ln=lv_ln, lv_n=lvn, lids_x=lids_x,
+                lv_x=lv_x, lv0_x=lv0_x, lv0_step=lvstep if len(SETS) > 1 else 0, lv_len=lvlen, lv_mv=lv_mv, lv_ln=lv_ln, lv_n=lvn, lids_x=lids_x,
                 level_things=len(thinglist), level_movers=len(movers), level_lines=len(glines),
                 next=nxt, next_reu=reu_name(nxt) if nxt else "", left_out=left_out, specials_not_done=unknown,
                 report=report, textures={n: dict(**tex_info[n]) for n in names})
@@ -1581,7 +1604,8 @@ def write_inc(info, path):
               f"MAP_ZSTART    = {info['zstart']}       ; the zone the level starts in",
               f"ZT_X          = ${info['zt_x']:06X}     ; the zone table, 32 bytes a zone",
               f"LV_X          = ${info['lv_x']:06X}     ; the level's state: things, movers, game lines",
-              f"LV0_X         = ${info['lv0_x']:06X}     ; the same as the level starts",
+              f"LV0_X         = ${info['lv0_x']:06X}     ; the same as the level starts, with the medium things",
+              f"LV0_STEP      = ${info['lv0_step']:04X}       ; then with the easy things, this much on",
               f"LV_LEN        = {info['lv_len']}",
               f"LV_MV         = {info['lv_mv']}       ; (offsets of the movers and lines in it)",
               f"LV_LN         = {info['lv_ln']}",
@@ -1621,7 +1645,14 @@ def main():
     ap.add_argument("--budget", type=int, default=15800 * 1024,
                     help="XRAM bytes the data may use (a 16 MB REU)")
     args = ap.parse_args()
-    xram, info = convert(args.wad, args.map.upper(), args.budget)
+    global SETS
+    try:
+        xram, info = convert(args.wad, args.map.upper(), args.budget)
+    except SystemExit as e:                         # too big with both sets: the medium things alone
+        print(f"{e}: with the medium things alone", file=sys.stderr)
+        SETS = SKILL_BITS[:1]
+        xram, info = convert(args.wad, args.map.upper(), args.budget)
+        info["report"].append("the easy skills play the medium things (both sets do not fit)")
     os.makedirs(os.path.join(args.out, "dume"), exist_ok=True)
     open(os.path.join(args.out, "dume_xram.bin"), "wb").write(xram)
     json.dump(info, open(os.path.join(args.out, "dume_map.json"), "w"), indent=1)

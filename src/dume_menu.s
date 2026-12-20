@@ -6,10 +6,14 @@
 ;
 ; The title picture (src/art/dume-title.png, made 16 colours by
 ; tools/dume_title.py) is a VIC-X 4-bit bitmap layer behind the text screen.
-; NEW GAME starts E1M1.  Unless DUME_RELEASE is defined (build.py's
-; DUME_RELEASE=1), debug lines follow it: the level by its episode and map,
-; and the full kit (200 health and armour, the most bullets, shells and
-; rockets, every weapon).
+; NEW GAME starts E1M1, at the skill the SKILL line chooses, 1 to 5 by
+; Freedoom's names for them (3 at first, or the game's last); the game keeps
+; it in page 2 from level to level (dume_zone.s's SKILL).  A match over the
+; relay plays at skill 3 on every machine, whatever the line says: the
+; machines of a match must play the same game.  Unless DUME_RELEASE is
+; defined (build.py defines it unless DUME_MENU_DEBUG=1), debug lines
+; follow: the level by its episode and map, and the full kit (200 health and
+; armour, the most bullets, shells and rockets, every weapon).
 ;
 ; QUICK MATCH and ROOM play a level with others over the relay (co-op,
 ; notes/dume-multiplayer.md).  QUICK MATCH needs only the name (typed, or
@@ -28,7 +32,8 @@
 ;
 ; Up and down (cursor keys or a joystick in port 2) choose a line, left and
 ; right change it, letters type on the name's and code's lines (DEL
-; deletes), and fire, return or space plays: the level's REU image is loaded
+; deletes), and fire, return or space plays (not on SKILL, EPISODE or MAP,
+; where a joystick's bounce would start a game): the level's REU image is loaded
 ; through the Ultimate's command interface (from the folder on show, else
 ; the home directory, else the folder the build names), then the level's
 ; own program copied from the image (at PRG_X) over this one and started,
@@ -42,10 +47,11 @@
 ; (dume_menu.inc, written by build.py), the others dume-eXmY.reu.
 
 PRG_X    = $FE0000                      ; the level's program: its length, then its bytes from $0801
-PRG_END  = $6880 + $12C0                ; its overlay loads at $6880 (dume.cfg, OVL_ROOM): nothing past that
+PRG_END  = $7C00                        ; its overlay loads after ONCE, up to the loader's buffers (dume.cfg): nothing past that
 SIG_X    = $FFFFF0                      ; the image's signature: "DUME" first (vicx-kit's pack)
 CARRY    = $02A7                        ; what a level brings to the next (dume_zone.s)
 NCARRY   = $02B0                        ; and a match's end to the next (dume.s)
+SKILL    = $02F2                        ; the skill, as the game has it: 0-4 for skills 3, 4, 5, 1, 2 (dume_zone.s)
 TRAMP    = $0340                        ; the last steps, out of the program's way
 REU_CMD  = $DF01
 REU_C64  = $DF02
@@ -78,20 +84,25 @@ ld_sig        = 0
 
 ; the menu's lines
 L_PLAY  = 0
-L_QUICK = 1                             ; QUICK MATCH: the relay's first open lobby, the first co-op level
-L_MP    = 2                             ; ROOM, and its name, code (the relay's group) and level
-L_NAME  = 3
-L_GROUP = 4
-L_LEVEL = 5
+L_SKILL = 1                             ; the skill, by its name alone
+L_QUICK = 2                             ; QUICK MATCH: the relay's first open lobby, the first co-op level
+L_MP    = 3                             ; ROOM, and its name, code (the relay's group) and level
+L_NAME  = 4
+L_GROUP = 5
+L_LEVEL = 6
 .ifndef DUME_RELEASE
-L_EP   = 6                              ; the debug lines
-L_MAP  = 7
-L_KIT  = 8
-NLINES = 9
+L_EP   = 7                              ; the debug lines
+L_MAP  = 8
+L_KIT  = 9
+NLINES = 10
 .else
-NLINES = 6
+NLINES = 7
 .endif
-R_MP   = 14                             ; ROOM's row (QUICK MATCH's the one above)
+R_MP   = 15                             ; ROOM's row (QUICK MATCH's the one above)
+R_SKILL = 13
+COL_SK = 11                             ; the skill's name: its column, its room
+SK_W   = 21
+JSTILL = 2                              ; the joystick taken after 3 frames the same (switch bounce)
 COL_VAL = 24                            ; the values' column
 
 ; What MULTIPLAYER leaves the level (dume.s's NB): "MP", HELLO, OPEN_UDP's
@@ -159,11 +170,22 @@ start:  sei
         sta $D021
         sta sel
         sta kit_on
-        sta jold
+        sta jcnt
         sta $C6                         ; no keys waiting
+        lda $DC00                       ; the joystick as it is now: not a press
+        eor #$FF
+        and #$1F
+        sta jold
+        sta jraw
         lda #1
         sta ep
         sta map
+        lda #3                          ; the skill the game had, else 3
+        ldx SKILL
+        cpx #5
+        bcs :+
+        lda sk_of,x
+:       sta sk
         jsr nb_read
         lda #$80                        ; upper case, and no switching it
         sta $0291
@@ -184,9 +206,9 @@ loop:   jsr GETIN
         cmp #$11                        ; down
         beq down
         cmp #$9D                        ; left
-        beq left
+        beq @left
         cmp #$1D                        ; right
-        beq right
+        beq @right
         cmp #13                         ; return
         beq @play
         cmp #' '
@@ -197,10 +219,25 @@ loop:   jsr GETIN
         cpx #L_GROUP
         bne @joy
 :       jsr type
-@joy:   lda $DC00                       ; the joystick in port 2: what is newly pressed
+@joy:   lda $A2                         ; the joystick in port 2, once a frame (the KERNAL's clock),
+        cmp jtime                       ; taken once it has held still for JSTILL frames: its
+        beq @idle                       ; switches bounce, and each bounce was a press
+        sta jtime
+        lda $DC00
         eor #$FF
         and #$1F
-        tax
+        cmp jraw
+        beq :+
+        sta jraw                        ; changed: count again
+        lda #0
+        sta jcnt
+        beq @idle
+:       inc jcnt
+        lda jcnt
+        cmp #JSTILL
+        bne @idle
+        ldx jraw                        ; still: what is newly pressed
+        txa
         eor jold
         stx jold
         and jold
@@ -209,13 +246,15 @@ loop:   jsr GETIN
         lsr
         bcs down
         lsr
-        bcs left
+        bcs @left
         lsr
-        bcs right
+        bcs @right
         lsr
         bcs @play
-        jmp loop
-@play:  jmp play
+@idle:  jmp loop
+@play:  jmp fire
+@left:  jmp left
+@right: jmp right
 
 up:     ldx sel
         dex
@@ -237,7 +276,14 @@ left:   lda #$FF
 right:  lda #1
 change: sta dir
         ldx sel
-        cpx #L_LEVEL                    ; MULTIPLAYER's level, round
+        cpx #L_SKILL                    ; the skill, 1 to 5, round
+        bne :+
+        lda sk
+        ldy #5
+        jsr step
+        sta sk
+        jmp redraw
+:       cpx #L_LEVEL                    ; ROOM's level, round
         bne @dbg
         clc
         adc nlv
@@ -273,7 +319,6 @@ change: sta dir
 redraw: jsr lines
         jmp loop
 
-.ifndef DUME_RELEASE
 ; A (1 to Y) one up or down (dir), round.
 step:   sty hi
         clc
@@ -287,18 +332,29 @@ step:   sty hi
         rts
 @one:   lda #1
         rts
-.endif
 
 ; --- playing ----------------------------------------------------------------------
-play:   lda sel                         ; QUICK MATCH, or a ROOM line: its level, with the relay
-        cmp #L_QUICK
+fire:   lda sel                         ; not on SKILL, EPISODE or MAP (a joystick's bounce)
+        cmp #L_SKILL
+        beq @no
+.ifndef DUME_RELEASE
+        cmp #L_EP
+        beq @no
+        cmp #L_MAP
+        beq @no
+.endif
+        cmp #L_QUICK                    ; QUICK MATCH, or a ROOM line: its level, with the relay
         bcc @sp
         bne @mp
         jmp quick_play
 @mp:    cmp #L_LEVEL + 1
         bcs @sp
         jmp mp_play
-@sp:    lda ep
+@no:    jmp loop
+@sp:    ldx sk                          ; the skill, as the game has it
+        lda skill_of,x
+        sta SKILL
+        lda ep
         sta pe
         lda map
         sta pm
@@ -640,7 +696,28 @@ lines:  ldx #NLINES - 1
         ldx t
         dex
         bpl @line
-        ldx line_row + L_NAME           ; the name and the group, a cursor on the one chosen
+        ldx #R_SKILL                    ; the skill's name, padded
+        lda #COL_SK
+        jsr at
+        ldx sk
+        lda sk_lo,x
+        sta sp
+        lda sk_hi,x
+        sta sp + 1
+        ldy #0
+:       lda (sp),y
+        beq :+
+        and #$3F
+        sta (ptr),y
+        iny
+        bne :-
+:       lda #' '
+:       cpy #SK_W
+        bcs :+
+        sta (ptr),y
+        iny
+        bne :-
+:       ldx line_row + L_NAME           ; the name and the group, a cursor on the one chosen
         ldy #0
         lda #8
         jsr field
@@ -845,6 +922,7 @@ mp_play:
 @lv:    lda #0                          ; a new game (START gives every player the pistol)
         sta CARRY
         sta NCARRY
+        sta SKILL                       ; at skill 3 on every machine of the match
         lda MP_LV,x
         and #$0F
         sta pm
@@ -1497,26 +1575,41 @@ UCI_PATIENCE = 255                      ; a 16 MB image takes seconds, and after
 .rodata
 .include "dume_menu.inc"                ; GO_DIR, GO_DIR_LEN, GO_E1M1, GO_E1M1_LEN (build.py)
 ; the fixed texts: row, column, colour, then the text (a row of $FF ends them)
+.macro TEXT row, colour, str                ; centred
+        .byte row, (40 - .strlen(str)) / 2, colour, str, 0
+.endmacro
 texts:  .byte 12, 11, 0, "NEW GAME", 0
         .byte R_MP - 1, 11, 0, "QUICK MATCH", 0
         .byte R_MP, 11, 0, "ROOM", 0
         .byte R_MP + 1, 13, 0, "NAME", 0
         .byte R_MP + 2, 13, 0, "CODE", 0
         .byte R_MP + 3, 13, 0, "LEVEL      <      >", 0
-.ifndef DUME_RELEASE                    ; (the debug lines, in orange)
-        .byte 18, 11, C_DEBUG, "EPISODE      <     >", 0
-        .byte 19, 11, C_DEBUG, "MAP          <     >", 0
-        .byte 20, 11, C_DEBUG, "FULL KIT     <     >", 0
+.ifndef DUME_RELEASE                    ; (the debug lines, in orange, over the keys' line)
+        .byte 19, 11, C_DEBUG, "EPISODE      <     >", 0
+        .byte 20, 11, C_DEBUG, "MAP          <     >", 0
+        .byte 21, 11, C_DEBUG, "FULL KIT     <     >", 0
+.else
+        TEXT 21, C_DIM, "UP, DOWN: CHOOSE   LEFT, RIGHT: CHANGE"
 .endif
-        .byte 21, 1, C_DIM, "UP, DOWN: CHOOSE   LEFT, RIGHT: CHANGE", 0
-        .byte 22, 10, C_DIM, "FIRE OR RETURN: PLAY", 0
-        .byte 24, 9, C_DIM, "FOR THE C64 WITH VIC-X", 0
+        TEXT 22, C_DIM, "FIRE OR RETURN: PLAY"
+        TEXT 24, C_DIM, "FOR THE C64 WITH VIC-X"
         .byte $FF
 .ifndef DUME_RELEASE
-line_row: .byte 12, R_MP - 1, R_MP, R_MP + 1, R_MP + 2, R_MP + 3, 18, 19, 20
+line_row: .byte 12, R_SKILL, R_MP - 1, R_MP, R_MP + 1, R_MP + 2, R_MP + 3, 19, 20, 21
 .else
-line_row: .byte 12, R_MP - 1, R_MP, R_MP + 1, R_MP + 2, R_MP + 3
+line_row: .byte 12, R_SKILL, R_MP - 1, R_MP, R_MP + 1, R_MP + 2, R_MP + 3
 .endif
+.assert R_SKILL = 13 .and R_MP - 1 = R_SKILL + 1, error, "the lines' rows"
+sk_of:   .byte 3, 4, 5, 1, 2            ; the game's skill (SKILL) to sk, 1 to 5
+skill_of = * - 1                        ; and back, from sk
+         .byte 3, 4, 0, 1, 2
+sk_lo:   .byte 0, <m_sk1, <m_sk2, <m_sk3, <m_sk4, <m_sk5
+sk_hi:   .byte 0, >m_sk1, >m_sk2, >m_sk3, >m_sk4, >m_sk5
+m_sk1:   .byte "PLEASE DON'T KILL ME!", 0    ; Freedoom's names
+m_sk2:   .byte "WILL THIS HURT?", 0
+m_sk3:   .byte "BRING ON THE PAIN.", 0
+m_sk4:   .byte "EXTREME CARNAGE.", 0
+m_sk5:   .byte "MAYHEM!", 0
 pic:    .incbin "dume_title.bin"        ; 16 palette entries, then the bitmap (tools/dume_title.py)
 row_lo: .repeat 25, r
         .byte <(SCREEN + 40 * r)
@@ -1588,7 +1681,11 @@ sel:     .res 1                         ; the chosen line
 ep:      .res 1
 map:     .res 1
 kit_on:  .res 1
-jold:    .res 1
+jold:    .res 1                         ; the joystick as last taken
+jraw:    .res 1                         ; as last read
+jcnt:    .res 1                         ; frames it has read the same since
+jtime:   .res 1                         ; the clock at the last read
+sk:      .res 1                         ; the skill, 1 to 5
 dir:     .res 1
 hi:      .res 1
 col:     .res 1

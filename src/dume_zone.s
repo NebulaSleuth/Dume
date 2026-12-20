@@ -28,7 +28,7 @@
 ;
 ; The code that does it runs where the piece records are ($7600), which is
 ; free between frames: the overlay (segment OVL) is loaded behind the program
-; at $6880, kept in XRAM at OVL_X from the start, and fetched when needed.
+; after ONCE (up to $7600), kept in XRAM at OVL_X from the start, and fetched when needed.
 ; Program space is too short for it otherwise.
 ;
 ; At the exit the next level's REU image is loaded through the Ultimate's
@@ -41,14 +41,22 @@
 CARRY       = $02A7             ; what the player brings to the next level: a magic byte, then pstat's 8
                                 ; (health, armour, bullets, shells, keys, weapons, weapon, rockets)
 CARRY_MAGIC = $A5
-OVL_LOAD    = $6880             ; where the overlay lands when the program is loaded (dume.cfg)
+SKILL       = $02F2             ; the skill the menu chose, kept from level to level: 0-4 for skills 3,
+                                ; (after dume.s's NCARRY block, $02B0-$02F1)
+                                ; 4, 5 (the medium things), 1, 2 (the easy things); anything else is 0
+NSKILL      = 5
+.ifdef NC_SOCK
+.assert NC_SOCK < SKILL, error, "SKILL is in dume.s's NCARRY block"
+.endif
+.assert SKILL < $0300, error, "SKILL is in the KERNAL's vectors"
+.import __OVL_LOAD__, __OVL_SIZE__
+OVL_LOAD    = __OVL_LOAD__      ; where the overlay lands when the program is loaded: after ONCE (dume.cfg)
 OVL_RUN     = PREC              ; where it runs
 OVL_ROOM    = $12C0             ; (dume.cfg's OVLMEM: its buffers, SCR, end under the node cache)
-.import __OVL_SIZE__
 ; Loaded, the overlay reaches into where it runs ($7600, the records' room):
 ; nothing is there until zone_once has copied it to XRAM, the first thing
 ; `once' does.  It must end below the kit loader's buffers.
-.assert OVL_LOAD + OVL_ROOM <= LD_IN, error, "the overlay loads over the loader's buffers"
+.assert OVL_LOAD + __OVL_SIZE__ <= LD_IN, lderror, "the overlay loads over the loader's buffers"
 
 ovl_zone  = OVL_RUN             ; A = a zone: save this one's state, load that one
 ovl_level = OVL_RUN + 3         ; the level from the start
@@ -245,6 +253,14 @@ zn_switch:
 
 ; --- the level from the start: its state as it was, the start zone -------------------
 zn_level:
+        ldx SKILL                       ; the skill's start state: its things' (lv0_hi, lv0_bk)
+        cpx #NSKILL
+        bcc :+
+        ldx #0
+:       lda lv0_hi,x
+        sta @hi + 1
+        lda lv0_bk,x
+        sta @bk + 1
         ldx #0
 @c:     stx ov_k
         lda #0
@@ -272,10 +288,10 @@ zn_level:
         lda #<LV0_X
         adc t0
         sta rx_x
-        lda #>LV0_X
+@hi:    lda #>LV0_X                     ; (set above)
         adc t1
         sta rx_x + 1
-        lda #^LV0_X
+@bk:    lda #^LV0_X
         adc #0
         sta rx_x + 2
         lda #$91
@@ -709,6 +725,15 @@ zhdr_get:
         RXSET zhdr, 32
         lda #$91
         jmp rx
+
+; Each skill's start state (zn_level), by SKILL: its address's top two
+; bytes.  The converter writes one for each set of things (dume_conv.py's
+; SKILL_BITS): the medium things' at LV0_X, the easy things' LV0_STEP on.
+.assert <LV0_STEP = 0, error, "a skill's start state is not 256-aligned"
+LV0_MED  = LV0_X
+LV0_EASY = LV0_X + LV0_STEP
+lv0_hi: .byte >LV0_MED, >LV0_MED, >LV0_MED, >LV0_EASY, >LV0_EASY
+lv0_bk: .byte ^LV0_MED, ^LV0_MED, ^LV0_MED, ^LV0_EASY, ^LV0_EASY
 
 ; rx set for level thing ov_id's record and recb.
 lvrec:  lda ov_id

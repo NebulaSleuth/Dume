@@ -110,7 +110,8 @@ def menu_program():
     (dume-hd.reu), the others dume-eXmY.reu, looked for in DUME_DIR when not
     in the folder on show; MULTIPLAYER's COOP_LEVELS, dume-mp-eXmY.reu
     (DUME_COOP=1 DUME_NET builds), with the relay built in (DUME_RELAY).  Its title picture is src/art/dume-title.png
-    (tools/dume_title.py); DUME_RELEASE=1 leaves out its debug lines."""
+    (tools/dume_title.py).  Its debug lines (episode, map, full kit) are left
+    out unless DUME_MENU_DEBUG=1."""
     inc = BUILD / "dume"
     inc.mkdir(exist_ok=True)
     e1m1 = os.environ.get("DUME_MENU_E1M1", "dume-hd.reu")
@@ -122,7 +123,7 @@ def menu_program():
          f'RELAY_DEF:  .byte "{host}"\nRELAY_DEF_LEN = {len(host)}\nRELAY_DEF_PORT = {port}\n'
          f'MP_LV:      .byte {lv}    ; episode * 16 + map\nMP_NLV = {len(COOP_LEVELS)}\n').encode())
     K.run([sys.executable, TOOLS / "dume_title.py", HERE / "art" / "dume-title.png", inc / "dume_title.bin"])
-    defs = ["DUME_RELEASE"] if os.environ.get("DUME_RELEASE") == "1" else []
+    defs = [] if os.environ.get("DUME_MENU_DEBUG") == "1" else ["DUME_RELEASE"]
     return K.assemble(HERE / "dume_menu.s", BUILD / "dume-menu.prg", HW, include=(inc,), defs=defs,
                       extra=("--bin-include-dir", inc))
 

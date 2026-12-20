@@ -1415,3 +1415,41 @@ MIKE, TEST and E1M8: the group TEST, NB_LV 1. The parsers' and
 `nb_read`'s 20 cases, a quick match's NB among them. Menu: 20319 bytes
 (debug), 20106 (release). Not yet against a relay.
 
+
+## Main merged in (2026-12-20)
+
+Main's nine commits (the five skills, the joystick's debounce, fire only on
+NEW GAME or FULL KIT, MAYHEM's rising corpses, the MiSTer's start without
+the command interface, the debug lines off by default) are merged into the
+network branch, so one tree builds for both machines. What the merge had
+to settle:
+
+- **Page 2:** main kept the skill at `$02B0`, where this branch's NCARRY
+  block is (`$02B0`-`$02F1`). SKILL moved to `$02F2` (dume_zone.s and
+  dume_menu.s, with asserts).
+- **The overlay:** main loads it right after ONCE (`load = ONCEMEM, run =
+  OVLMEM`); this branch had it at a fixed `$6880` with room `$12C0`. Now:
+  after ONCE, room `$12C0`, ending below the loader's buffers (`LD_IN`,
+  `$7C00`), which the menu's `PRG_END` follows. Its buffers (SCR) end 4
+  bytes under the node cache, so the room can't grow.
+- **pk_add:** main's game_init rewrites it by the skill; here the pick-up
+  code and its tables are in the overlay, which is fetched afresh from XRAM,
+  so pk_add moved to BSS (filled from pk_add0 at each start).
+- **The rise clock** went into world_tick (this branch's split of the old
+  game_tick); the detail keys' mask keeps F ($F2) with main's `ora rsp`.
+- **Network builds play skill 3.** A match's machines must play the same
+  game, so the menu's QUICK MATCH and ROOM set SKILL 0 whatever the SKILL
+  line shows, and a DUME_NET build leaves out the other skills' code and the
+  rising corpses (the overlay was 121 bytes over with them). Single-player
+  images keep all five skills.
+- **The menu:** this branch's layout (fields at fixed columns, typed into)
+  with main's SKILL line (row 13, the skill's name), debounce and fire
+  rule (not on SKILL, EPISODE or MAP). Rows: NEW GAME 12, SKILL 13, QUICK
+  MATCH 14, ROOM 15, NAME 16, CODE 17, LEVEL 18; debug 19-21 over the keys'
+  line. Main's centring of every line is not taken (the fields need fixed
+  columns); the fixed texts below are centred.
+
+Headroom after the merge (MAIN free; overlay of `$12C0`): E1M1 2770 and
+`$11AF`; DUME_NET E1M1 248; co-op E2M2 DUME_NET 199 and `$1250`; NET_DBG
+118; BENCH+PROF 3095. VICE: the menu tests (release and debug: SKILL,
+QUICK, ROOM, NEW GAME at MAYHEM) pass; E1M1 plays, pk_add filled.

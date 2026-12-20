@@ -27,9 +27,13 @@ build dependency of this repository). It needs:
   an REU image and no disk image;
 - a fast 6502: on an Ultimate, Turbo Control "U64 Turbo Registers" (Dume
   then sets the fastest speed itself) or "Manual" at the highest CPU
-  speed. At 1 MHz it says so and returns to BASIC;
+  speed; on a MiSTer, the C64X core with the fast CPU (from 2026-12-18) and
+  Turbo mode "U64 Registers" (32 MHz there: about 8 frames a second at
+  E1M1's start, against 12 to 13 on a C64 Ultimate at 64 MHz). At 1 MHz it
+  says so and returns to BASIC;
 - on an Ultimate, the command interface on, for the exit to load the next
-  level.
+  level. Without it (a MiSTer, VICE) Dume runs, and the exit starts the
+  level again.
 
 Where it cannot run it says what to set and returns to BASIC. VICE has no
 turbo and no command interface, so run a build made with
@@ -87,7 +91,10 @@ over. Where the next image is not there, and in VICE, the level starts
 again, as it does after dying. `dume-menu.prg` is the menu: it starts any
 level (the images under the names above, E1M1's as `dume-hd.reu` unless
 `DUME_MENU_E1M1` names another), and run/stop in the game asks whether to
-quit back to it. Its QUICK MATCH and ROOM lines play a co-op level with
+quit back to it, and offers five skills by Freedoom's names (1 and 2 the
+maps' easy things, 3 to 5 the medium ones; 1 halves the damage and doubles
+ammunition, 4 and 5 make monsters attack more often, 5 also faster and with
+double ammunition, and its dead monsters rise again). Its QUICK MATCH and ROOM lines play a co-op level with
 others over the relay. QUICK MATCH needs only a name: it joins the first
 open match of Dume on the relay, at the first co-op level. ROOM is for
 friends: type a name and a room code (every player in a match types the
@@ -96,8 +103,8 @@ same one), pick the level, and play. The co-op images are
 `VICX_DEMO_DEFS`). The name is read from and saved to `VICX.ID`, and the
 relay can be changed with `VICX.RLY` (one line, `host[:port]`). Both are
 the files Arena and X-Racer use, at the root of `/SD`, `/Usb0` or `/Usb1`,
-else in the Ultimate's home folder. Its episode, map and full-kit lines are for debugging;
-`DUME_RELEASE=1` builds it without them. The Ultimate's command interface must be on. On a MiSTer, `dume.mgl` loads the C64X
+else in the Ultimate's home folder. Its episode, map and full-kit lines are for debugging
+and are left out unless it is built with `DUME_MENU_DEBUG=1`. The Ultimate's command interface must be on. On a MiSTer, `dume.mgl` loads the C64X
 core, `dume.reu` and `dume.prg` from `games/C64X/vicx-demos`.
 
 Press F7 as the program starts to run the benchmark first (the 1 MHz pass
