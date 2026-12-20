@@ -645,7 +645,10 @@ of BSS, more than the 1.2 KB guessed.
    VICE without the command interface: "The menu's MULTIPLAYER line,
    built" below.)
 7. **`DUME` in the relay's `games.json`** (the operator's file: the user's
-   change, the entry above with `"players": [2, 4]`). Not done yet.
+   change, the entry above with `"players": [2, 4]`). (Done by the user:
+   the live relay, the VM at 192.168.1.200, version 818b2cf, has `DUME`
+   with 2-4 players, rate 15, delay 2, countdown 20, 60 minutes, checked
+   2026-12-20. The relay is at protocol 5 now and still serves 4.)
 
 ### The step ring, built (2026-12-16)
 
@@ -1253,3 +1256,68 @@ lock; nothing goes to /SD/vicx-demos.
 - Where do the resident network code and the step buffer go?
 - How to show which player is which (Freedoom's players differ only in
   colour, and Dume draws sprites shaded from the palette).
+
+## Stage 5b: quick match, player colours, names on top: the plan (2026-12-20)
+
+What the user asked for after the board tests, and the second machine.
+
+**The second machine: the MiSTer.** The C64X MiSTer core has the
+Ultimate's command interface since `f93b25c` (2026-12-18, branch
+`turbo`): `rtl/uci_bridge.sv` with `tools/uci_bridge.py` on the
+MiSTer's Linux side as its firmware, DOS targets, LOAD_REU and the
+network target's UDP. Dume's level exit loads E1M2 there, and X-Racer
+reached the relay's lobby. So stage 6 (two machines) can be the C64
+Ultimate and the MiSTer, both on the live relay or this PC's. To learn
+first: how files get onto the MiSTer's card (the core's README), its
+turbo (Dume needs a fast 6502), and whether `uci_bridge.py`'s UDP keeps
+a socket across a program's load as the Ultimate does (the chain
+needs it).
+
+**Quick match.** The relay's QUICK MATCH is HELLO with GROUP all `$00`:
+the first public lobby of the game with room (Arena's `act_quick`,
+X-Racer's menu). The relay allows it only for a game in its catalog,
+and `DUME` is. In the menu: a QUICK MATCH line above the group's, which
+writes NB with the group zeroed and starts the level. The catch: in a
+public lobby nobody has agreed on the level, and each level is its own
+image loaded before the lobby. A choice for the user:
+1. Quick match always starts the co-op run at its first level (E2M2
+   today, `MP_LV[0]`): simple, and every quick-match player is on the
+   same map. Recommended.
+2. A game code per level (`DUM1`...), registered in the relay: the
+   relay keeps the lobbies apart. Needs the user's registrations.
+3. A level vote in the lobby: not in the relay's protocol.
+GROUP shows QUICK on the menu; the group line stays for rooms.
+
+**Player colours.** Doom's way: slot 0 green (Freedoom's own player
+sprite), 1 indigo, 2 brown, 3 red, made by a translation of the green
+ramp (palette entries `$70-$7F`) to `$60-$6F`, `$40-$4F` and
+`$20-$2F`. Dume's sprites are stored shaded in XRAM, so the converter
+makes the PLAY frames three more times, translated, in co-op builds
+only, and `TK_PLAYER`'s frame block (`mon_fr`, `mon_frh`) picks the
+copy by the slot of the player drawn (`pl_th`'s owner). Cost: XRAM for
+three copies of the PLAY frames (to measure: E2M3's image is already
+14.6 MB of 16), a few bytes of MAIN. Your own player isn't drawn, but
+its colour is yours on the top row.
+
+**Names on top, Arena's way.** Arena's `show_names`: text row 0 as four
+columns of 10, each slot's name in its colour. In Dume row 0 holds the
+title ("DUME  ", `PRINT_AT 0, title` at start-up) and the frame rate
+(`CPU_TEXT`, column 32). In a match: the names from START (`pnames`),
+each in its slot's C64 colour (green 5, light blue 14 for indigo,
+brown 9, red 2: the nearest to the sprites'), drawn at START, and a
+name dimmed (grey 11) once its slot leaves. The user said the title and
+the frame rate can go: decided below.
+
+**Room.** MAIN has 251 bytes free in E2M2 co-op with `DUME_NET`. The
+title and frame-rate code that goes pays for part of it; the names'
+drawing can go in the overlay (`ovl_kits` runs at START already).
+
+**The order.**
+1. The top row: the names in colours at START, the title and frame
+   rate gone. VICE (a replay with names) then the board.
+2. Player colours in the converter and the sprite's frame block. VICE
+   with the stage-3 recorded player, then the board.
+3. Quick match in the menu, as the user decides above.
+4. Stage 6 on the board and the MiSTer: a room, then quick match, then
+   the chain.
+
