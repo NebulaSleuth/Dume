@@ -453,7 +453,21 @@ ld:     lda UCI_CMD
 @len:   sta flen
         jsr load
         bcc go
-        jsr draw                        ; the menu back
+        lda mp                          ; a new game: E1M1's image is dume-hd.reu on the
+        ora tmp                         ; board's card, dume.reu (the build's name) on a
+        bne @fail                       ; MiSTer's: the other name too
+        lda fname
+        cmp #<e1m1_b
+        beq @fail
+        lda #<e1m1_b
+        sta fname
+        lda #>e1m1_b
+        sta fname + 1
+        lda #E1M1_B_LEN
+        sta flen
+        jsr load
+        bcc go
+@fail:  jsr draw                        ; the menu back
         ldx #<m_fail
         ldy #>m_fail
         lda #C_BAD
@@ -1665,6 +1679,8 @@ c_cd:    .byte $01, $11                 ; DOS1, CHANGE_DIR
 
 .data
 name:    .byte "dume-e1m1.reu"
+e1m1_b:  .byte "dume.reu"               ; E1M1's image as the build names it (GO_E1M1 first)
+E1M1_B_LEN = * - e1m1_b
 NAME_LEN = * - name
 mpname:  .byte "dume-mp-e2m2.reu"       ; MULTIPLAYER's
 MPNAME_LEN = * - mpname
