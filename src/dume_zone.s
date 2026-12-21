@@ -50,6 +50,13 @@ NSKILL      = 5
 .endif
 .assert SKILL < $0300, error, "SKILL is in the KERNAL's vectors"
 .import __OVL_LOAD__, __OVL_SIZE__
+.import __HICODE_LOAD__, __HICODE_RUN__, __HICODE_SIZE__
+.assert __HICODE_SIZE__ > 0 .and __HICODE_SIZE__ < 256, lderror, "HICODE: 1 to 255 bytes (zone_once's copy)"
+.ifdef DUME_PROF
+.assert __HICODE_RUN__ + __HICODE_SIZE__ <= PROF, lderror, "HICODE runs into the profile"
+.else
+.assert __HICODE_RUN__ + __HICODE_SIZE__ <= RESULTS, lderror, "HICODE runs into the results"
+.endif
 OVL_LOAD    = __OVL_LOAD__      ; where the overlay lands when the program is loaded: after ONCE (dume.cfg)
 OVL_RUN     = PREC              ; where it runs
 OVL_ROOM    = $12C0             ; (dume.cfg's OVLMEM: its buffers, SCR, end under the node cache)
@@ -122,6 +129,12 @@ ovl_get:
 ; At the start: the overlay into XRAM before the game's tables cover it,
 ; and what the level before left, if a program before this one left it.
 zone_once:
+        ldx #0                          ; HICODE to where it runs, after the variables (dume.cfg)
+:       lda __HICODE_LOAD__,x
+        sta __HICODE_RUN__,x
+        inx
+        cpx #<__HICODE_SIZE__
+        bne :-
         lda #<OVL_LOAD
         sta REU_C64
         lda #>OVL_LOAD

@@ -599,6 +599,8 @@ message_w:
         sta msgt
         rts
 
+.pushseg
+.segment "HICODE"                       ; (MAIN is full in a network build)
 ; The message line's columns 1 to X moved to the middle (X 38 at most).
 msg_ctr:
         txa
@@ -624,6 +626,7 @@ msg_ctr:
         sta HUD_MSG,y
         bne @s
 @r:     rts
+.popseg
 
 ; Carry set: game line lnx and the segment (sgx, sgy) + (sgdx, sgdy) cross.
 ln_cross:

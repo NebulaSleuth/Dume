@@ -1573,3 +1573,68 @@ only), the step's arithmetic (all in software: mul16's tables), `rnd`
    user's call), the joystick read in the IRQ at each INPUT (now once a
    frame, 8 a second at worst), the MiSTer on NTSC (60 Hz IRQ: 15 INPUTs
    a second).
+
+### The desync probe, the lag, and the user's play test (2026-12-20)
+
+**The late desync, probed.** `DUME_DUMP` (40576ab, a test build's
+probe): at each checksum the step and 13 sums of the thing arrays go out
+as a GET_PATH the MiSTer's bridge logs, and into RESULTS on the board.
+v1 (8 parts) caught one desync at step $1D97 with the user playing: only
+the things differed, and the kills/deaths changed in that window. v2 (13
+arrays) ran 20 minutes, 1,146 checkpoints in common: no difference, and
+the user saw no desync. Not reproduced since; the probe stays for when
+it is.
+
+**Input lag: half a second, now gone (4c03d5d).** Three parts: each
+machine held the input delay (2-3 steps, 133-200 ms) back before playing
+a step; the stick was read once a drawn frame (8-15 a second); and a
+frame waited on the clock with steps already in. In a match the relay is
+now the clock: every step held is played at once (`STEP_MAX` at most;
+the drawn frame takes the jitter), the main loop reads the stick while
+it waits for a step, and the IRQ reads it again as it sends INPUT (the
+keys' part as the frame read it; a weapon's pick as it is). Alone, the
+clock as before. The relay's delay is untouched. The user, on the board
+against BOT: "lag is gone".
+
+**The menu (9d9e868):** MULTIPLAYER on the main page opens a page of its
+own (QUICK MATCH, ROOM with NAME, CODE, LEVEL, and BACK; RUN/STOP goes
+back too); a match quit back to the menu comes back on that page. VICE:
+34 checks (`scratchpad quick3.py` back / quick / room).
+
+**Every message centred (70129d7):** the menu's status line (the relay's
+line made whole first), the game's message line (`msg_ctr`; the level's
+loading line and its bar as one), the end screen's headline and PRESS
+FIRE.
+
+**The lobby's line no longer flashes (fdfb6e6):** WELCOME, the relay's
+answer to each HELLO, showed WAITING FOR PLAYERS over LOBBY's countdown
+twice a second. LOBBY's line alone now; its texts are in the overlay.
+
+**Stuck in E2M2's gutters (fdfb6e6, 2005dc1).** Dume took the floor
+under the viewer's middle, so it fell into gaps narrower than itself
+(sector 103 by the first stairs, 16 wide, floor 0 between steps at 32 and
+48; sector 121 by the second, floor -72) and could not climb back. Now,
+as in Doom, the floor is the highest under the viewer's box (16 units
+each way) that is no higher than where it stands (`box_floor`), and the
+16-units-ahead check (`radius_ok`) is made from that floor. VICE walks
+(`DUME_JOYTEST=9`, from -522,230 and from -30,-240 south-west, then
+back): in and out of both; before, stuck in each.
+
+**Aim (0081abf):** a step turns 1600 (8.8 degrees); past about 300 units
+that moves the view's line further than a monster's 48, so a monster
+could sit between two views. `aim` now also takes a monster within 768 of
+the view (half a turn), nearest first. The user: works.
+
+**Monsters no longer stack.** `mon_clear` (in `mon_try`): a step that
+ends within 32 units (each way) of another monster alive, and nearer to
+it than now, is not taken; one away is, so a pair too close can part.
+MAIN is full in a network build, so it is in HICODE, a segment loaded
+after the overlay and copied at start (`zone_once`) to after the
+variables ($CDB7-$CE73 in a network build; under RESULTS, or PROF in a
+profiling build), with `msg_ctr`.
+
+**Testing on the board, learned again:** the menu loads a level from the
+command interface's current folder first, which is the user's
+`/SD/vicx-demos`, not the folder the menu was run from; a test build for
+`/SD/dume-net` needs `DUME_DIR=/SD/dume-net`. The user's play folder has
+an old menu (18,429 bytes, 2026-12-20).

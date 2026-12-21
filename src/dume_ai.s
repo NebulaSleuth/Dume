@@ -1079,10 +1079,90 @@ mon_try:
         bne :+
         cpy #56
         bcc @no
-:       sec
+:       jmp mon_clear
+@no:    clc
+        rts
+
+.pushseg
+.segment "HICODE"                       ; (MAIN is full in a network build)
+; Carry set: (nx, ny), thing thi's place + (msx, msy), is clear of every
+; other monster alive (32 units each way), or no nearer to it than thi is
+; now.  Monsters do not walk into one another (Doom's do not, and here
+; they gathered on one spot, killed by one shot after another); a pair too
+; close already can part.
+mon_clear:
+        ldx #MAP_NTHINGS - 1
+@l:     cpx thi
+        beq @n
+        lda th_kind,x
+        cmp #TK_TROOPER
+        bcc @n
+        lda th_st,x
+        cmp #MO_DYING
+        bcs @n
+        sec                             ; x: there, and now (there - the step)
+        lda nx
+        sbc th_x,x
+        sta mc_d
+        lda nx + 1
+        sbc th_x + MAP_MAXTH,x
+        jsr mc_near
+        bcs @n
+        sta mc_new
+        lda mc_d
+        sec
+        sbc msx
+        jsr mc_abs
+        sta mc_old
+        sec                             ; y
+        lda ny
+        sbc th_y,x
+        sta mc_d
+        lda ny + 1
+        sbc th_y + MAP_MAXTH,x
+        jsr mc_near
+        bcs @n
+        clc
+        adc mc_new
+        sta mc_new
+        lda mc_d
+        sec
+        sbc msy
+        jsr mc_abs
+        clc
+        adc mc_old
+        cmp mc_new                      ; now further than there: not that way
+        beq @n
+        bcs @no
+@n:     dex
+        bpl @l
+        sec
         rts
 @no:    clc
         rts
+; A (high), mc_d (low): carry clear if under 32 either way, A its size.
+mc_near:
+        tay
+        beq @pos
+        iny
+        bne @far
+        lda mc_d
+        bpl @far
+        bmi mc_abs
+@pos:   lda mc_d
+        bmi @far
+        cmp #32
+        rts
+@far:   sec
+        rts
+; A = |A|, a signed byte (carry left as cmp #32 leaves it).
+mc_abs: bpl :+
+        eor #$FF
+        clc
+        adc #1
+:       cmp #32
+        rts
+.popseg
 
 ; Thing thi has moved: its subsector by the BSP, and its bucket.
 th_locate:
@@ -1683,6 +1763,9 @@ mdist:    .res 2
 msx:      .res 1                ; a step
 msy:      .res 1
 mfl:      .res 2
+mc_d:     .res 1                ; mon_clear's: a difference's low byte, the sums there and now
+mc_new:   .res 1
+mc_old:   .res 1
 bvx:      .res MAP_MAXTH - MAP_NTHINGS  ; the fireballs' steps a frame
 bvy:      .res MAP_MAXTH - MAP_NTHINGS
 .code
