@@ -5718,7 +5718,26 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
 .endif
 .endif
         jsr time_now
-@loop:  jsr steps_due
+@loop:
+.if .defined(DUME_NET) .and .not .defined(DUME_NETTEST)
+        ; In a match the relay is the clock: every step it has sent is played
+        ; at once (net_due), none held back, and the stick read again while
+        ; none is in, so what is drawn is as new as the relay's steps.
+        lda nmode
+        beq @clk
+        lda #0                          ; (net_alone, if the match ends in net_mail: nothing yet)
+        sta nstep
+        jsr keys
+        jsr inp_read
+        jsr linp_set
+        jsr net_due
+        lda nstep
+        beq @loop
+        jsr frame_dt
+        jmp @step
+@clk:
+.endif
+        jsr steps_due
 .ifdef DUME_NET
 .ifndef DUME_NETTEST
         jsr keys
@@ -5861,7 +5880,13 @@ steps_due:
         adc t0
         sta vflast
         lda t0
-        tax
+        jmp fdt_at
+.endif
+
+; fdt: the VIC-X frames since the last call (8 at most), now (A at fdt_at).
+frame_dt:
+        lda VICX_FRAME
+fdt_at: tax
         sec
         sbc vfdraw
         stx vfdraw
@@ -5870,7 +5895,6 @@ steps_due:
         lda #8
 :       sta fdt
         rts
-.endif
 
 ; inp: the input byte from joystick 2 and the keys.
 inp_read:
@@ -6152,6 +6176,17 @@ net_due:
         lda held
         sbc played
         sta t0                          ; the backlog (RING at most)
+.ifndef DUME_NETTEST
+        ldx nmode                       ; a match: all of it now (STEP_MAX at most), no
+        beq @clock                      ; input delay held back (the frame takes the jitter)
+        stx playing
+        cmp #STEP_MAX + 1
+        bcc :+
+        lda #STEP_MAX
+:       sta nstep
+        rts
+@clock:
+.endif
 .ifdef DUME_NETTEST
         cmp nt_cnt + 4                  ; (the test's counts: the most held)
         bcc :+
@@ -6460,8 +6495,32 @@ n_input:
         sta ibuf + 1
         lda held + 1
         sta ibuf + 2
-        lda linp
-        sta ibuf + 3
+        lda linp                        ; the byte: the stick as it is now, the keys' part as
+        tax                             ; the frame read it (a weapon's pick: as it is)
+        and #INP_PICK
+        cmp #INP_PICK
+        beq @put
+        txa
+        and #INP_SIDE
+        beq :+
+        lda #INP_SIDE | INP_LEFT | INP_RIGHT
+:       ora #INP_USE
+        sta nin_m
+        txa
+        and nin_m
+        sta nin_m
+        lda $DC00                       ; (the main loop may be between the keyboard's columns)
+        pha
+        lda #$FF
+        sta $DC00
+        lda $DC00
+        eor #$FF
+        and #INP_UP | INP_DOWN | INP_LEFT | INP_RIGHT | INP_FIRE
+        ora nin_m
+        tax
+        pla
+        sta $DC00
+@put:   stx ibuf + 3
         lda #1                          ; (linp_set may change it now)
         sta lsent
         ldx #3
@@ -8455,6 +8514,7 @@ sum_step: .res 2                ; the last checksum's step ($FFFF: none) and sum
 sum_val:  .res 2
 ns_n:     .res 1                ; steps since the last checksum
 lsent:    .res 1                ; 1: linp has gone in an INPUT
+nin_m:    .res 1                ; n_input's own scratch (the IRQ's)
 nmode:    .res 1                ; NM_*: what the IRQ does
 nhold:    .res 1                ; 1: the main loop has the command interface
 .ifdef DUME_DUMP
