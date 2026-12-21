@@ -960,9 +960,21 @@ pick_ovl:
         lda #0
 @k:     tax
         lda kbits,x
+.if NPL > 1                             ; co-op: as Doom's, a key stays where it is for every
+        and pkeys                       ; player (one who dies comes back without it); held
+        beq :+                          ; already: nothing
+        rts
+:       lda kbits,x
+.endif
         ora pkeys
         sta pkeys
+.if NPL > 1
+        lda #0                          ; "YOU HAVE THE ...", the sound and the blink, but not taken
+        jsr keymsg
+        jmp @fx
+.else
         jmp @msg
+.endif
 @nokey: cpx #TK_SUIT
         bne :+
         lda #SUIT_T                     ; the radiation suit: a minute
@@ -1007,13 +1019,13 @@ pick_ovl:
 @have:  lda #1
         jsr pgive
         bcc @out
-@take:  lda #SND_ITEM
-        jsr snd_play
-        ldy thi
+@take:  ldy thi
         jsr th_unlink
         ldy thi
         lda #TK_NONE
         sta th_kind,y
+@fx:    lda #SND_ITEM
+        jsr snd_play
         lda #4                          ; a blink of the border
         sta flasht
         lda #7

@@ -6064,16 +6064,26 @@ pl_thing:
         sta th_kind,y
 @has:   lda pl_ofs,x
         tax
+        lda #0                          ; t5: not 0 if it moved (its low bytes: a step
+        sta t5                          ; moves less than 256)
         lda pl_rec,x
+        cmp th_x,y
+        beq :+
         sta th_x,y
-        lda pl_rec + 1,x
+        dec t5
+:       lda pl_rec + 1,x
         sta th_x + MAP_MAXTH,y
         lda pl_rec + 2,x
+        cmp th_y,y
+        beq :+
         sta th_y,y
-        lda pl_rec + 3,x
+        dec t5
+:       lda pl_rec + 3,x
         sta th_y + MAP_MAXTH,y
         lda pl_rec + 5,x
         sta th_ang,y
+        lda t5                          ; standing: frame A
+        beq @st
         lda gclk                        ; walking: four frames
         lsr
         lsr
@@ -6082,7 +6092,7 @@ pl_thing:
         asl
         asl
         asl
-        sta th_frame,y
+@st:    sta th_frame,y
         sty thi
         jmp th_locate
 @out:   rts
