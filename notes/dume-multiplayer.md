@@ -1638,3 +1638,20 @@ command interface's current folder first, which is the user's
 `/SD/vicx-demos`, not the folder the menu was run from; a test build for
 `/SD/dume-net` needs `DUME_DIR=/SD/dume-net`. The user's play folder has
 an old menu (18,429 bytes, 2026-12-20).
+
+**The package on the MiSTer (6cf8b6a, then 248f619), by the MiSTer
+session, against BOT on the live relay.** 6cf8b6a: single player (NEW
+GAME's dume.reu fallback, a level change, quit), the MULTIPLAYER page, a
+quick match (each INPUT back in the next or second STEPS: 67-133 ms, 12-13
+INPUTs a second at 50 Hz), and the E2M2 -> E2M3 chain on one socket
+(RESULT until END, the next image, HELLO again on socket 2 with its
+cookie, START, co-op) all pass. Its findings, fixed in 248f619: SPACE in
+the lobby left the socket open (now `net_bye`: BYE, CLOSE); RUN/STOP did
+nothing there (now QUIT TO THE MENU?, `ovl_quit`); back on the
+MULTIPLAYER page the name and relay line were blank until the cursor
+moved (now read at once). 248f619 on the MiSTer: all three pass, the
+bridge back to 0 sockets each time.
+
+**Still open:** stage 7 (zones by agreement) before the 28 multi-zone
+levels can be played in a match; deathmatch; the package in the board's
+play folder `/SD/vicx-demos` (the user's call: it holds the old menu).
