@@ -1606,8 +1606,10 @@ los:
         rts
 
 ; aim_th: the nearest monster alive within 24 units of the view's line
-; (its distance times the angle off it under 24 x 10430) that the viewer
-; sees (los), $FF none; aim_d how far.  What a shot hits.
+; (its distance times the angle off it under 24 x 10430), or within half a
+; step's turn of it (768: a monster far off is narrower than a turn, and
+; could sit between two views), that the viewer sees (los), $FF none;
+; aim_d how far.  What a shot hits.
 aim:    lda #$FF
         sta aim_th
         sta aim_d
@@ -1630,6 +1632,8 @@ aim:    lda #$FF
         lda pang + 1
         cmp #$20
         bcs @nx
+        cmp #>768                       ; within half a turn: in
+        bcc @in
         MOV16 mdist, ma
         MOV16 pang, mb
         jsr mul16
@@ -1642,7 +1646,7 @@ aim:    lda #$FF
         lda mr + 3
         sbc #0
         bcs @nx
-        jsr los
+@in:    jsr los
         bcc @nx
         ldy thi
         sty aim_th

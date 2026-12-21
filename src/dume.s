@@ -6180,11 +6180,8 @@ net_due:
         ldx nmode                       ; a match: all of it now (STEP_MAX at most), no
         beq @clock                      ; input delay held back (the frame takes the jitter)
         stx playing
-        cmp #STEP_MAX + 1
-        bcc :+
-        lda #STEP_MAX
-:       sta nstep
-        rts
+        sta nstep
+        bne @cap                        ; (always: X was not 0)
 @clock:
 .endif
 .ifdef DUME_NETTEST
