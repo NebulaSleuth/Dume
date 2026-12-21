@@ -83,22 +83,27 @@ reu_name      = 0
 ld_sig        = 0
 
 ; the menu's lines
+; Two pages: the main one (page 0: NEW GAME, the skill, MULTIPLAYER and the
+; debug lines) and MULTIPLAYER's (page 1: QUICK MATCH, ROOM with its name,
+; code and level, BACK).  A line's number is the same on either page.
 L_PLAY  = 0
 L_SKILL = 1                             ; the skill, by its name alone
-L_QUICK = 2                             ; QUICK MATCH: the relay's first open lobby, the first co-op level
-L_MP    = 3                             ; ROOM, and its name, code (the relay's group) and level
-L_NAME  = 4
-L_GROUP = 5
-L_LEVEL = 6
+L_MULTI = 2                             ; MULTIPLAYER: its page
 .ifndef DUME_RELEASE
-L_EP   = 7                              ; the debug lines
-L_MAP  = 8
-L_KIT  = 9
-NLINES = 10
+L_EP   = 3                              ; the debug lines
+L_MAP  = 4
+L_KIT  = 5
+NMAIN  = 6
 .else
-NLINES = 7
+NMAIN  = 3
 .endif
-R_MP   = 15                             ; ROOM's row (QUICK MATCH's the one above)
+L_QUICK = NMAIN                         ; QUICK MATCH: the relay's first open lobby, the first co-op level
+L_MP    = NMAIN + 1                     ; ROOM, and its name, code (the relay's group) and level
+L_NAME  = NMAIN + 2
+L_GROUP = NMAIN + 3
+L_LEVEL = NMAIN + 4
+L_BACK  = NMAIN + 5                     ; back to the main page (RUN/STOP too)
+NLINES  = NMAIN + 6
 R_SKILL = 13
 COL_SK = 11                             ; the skill's name: its column, its room
 SK_W   = 21
@@ -169,6 +174,7 @@ start:  sei
         sta $D020
         sta $D021
         sta sel
+        sta page
         sta kit_on
         sta jcnt
         sta $C6                         ; no keys waiting
@@ -198,13 +204,16 @@ start:  sei
         ldy #>m_nouci
         lda #C_DIM
         jsr status
+        jmp loop
 
 ; --- the keys ---------------------------------------------------------------------
+go_up:  jmp up                          ; (in reach of loop's branches)
+go_dn:  jmp down
 loop:   jsr GETIN
         cmp #$91                        ; cursor up
-        beq up
+        beq go_up
         cmp #$11                        ; down
-        beq down
+        beq go_dn
         cmp #$9D                        ; left
         beq @left
         cmp #$1D                        ; right
@@ -213,6 +222,8 @@ loop:   jsr GETIN
         beq @play
         cmp #' '
         beq @play
+        cmp #3                          ; RUN/STOP: MULTIPLAYER's page left
+        beq @back
         ldx sel                         ; the name's or the group's line: typing
         cpx #L_NAME
         beq :+
@@ -242,9 +253,9 @@ loop:   jsr GETIN
         stx jold
         and jold
         lsr
-        bcs up
+        bcs go_up
         lsr
-        bcs down
+        bcs go_dn
         lsr
         bcs @left
         lsr
@@ -252,22 +263,32 @@ loop:   jsr GETIN
         lsr
         bcs @play
 @idle:  jmp loop
+@back:  lda page
+        beq @idle
+        jmp back
 @play:  jmp fire
 @left:  jmp left
 @right: jmp right
 
-up:     ldx sel
-        dex
-        bpl :+
-        ldx #NLINES - 1
-:       stx sel
-        jmp moved
-down:   ldx sel
+up:     ldy page                        ; round, on the page's lines
+        ldx sel
+        lda sel
+        cmp pg_lo,y
+        bne :+
+        ldx pg_hi,y
         inx
-        cpx #NLINES
-        bcc :+
-        ldx #0
-:       stx sel
+:       dex
+        stx sel
+        jmp moved
+down:   ldy page
+        ldx sel
+        lda sel
+        cmp pg_hi,y
+        bne :+
+        ldx pg_lo,y
+        dex
+:       inx
+        stx sel
 moved:  jsr lines
         jsr hint
         jmp loop
@@ -343,15 +364,28 @@ fire:   lda sel                         ; not on SKILL, EPISODE or MAP (a joysti
         cmp #L_MAP
         beq @no
 .endif
+        cmp #L_MULTI
+        beq @in
+        cmp #L_BACK
+        beq back
         cmp #L_QUICK                    ; QUICK MATCH, or a ROOM line: its level, with the relay
-        bcc @sp
+        bcc sp_play
         bne @mp
         jmp quick_play
-@mp:    cmp #L_LEVEL + 1
-        bcs @sp
-        jmp mp_play
+@mp:    jmp mp_play
 @no:    jmp loop
-@sp:    ldx sk                          ; the skill, as the game has it
+@in:    lda #1                          ; MULTIPLAYER's page, on QUICK MATCH
+        ldx #L_QUICK
+        bne pg_go
+back:   lda #0                          ; the main page, on MULTIPLAYER
+        ldx #L_MULTI
+pg_go:  sta page
+        stx sel
+        jsr draw
+        jsr hint
+        jmp loop
+sp_play:
+        ldx sk                          ; the skill, as the game has it
         lda skill_of,x
         sta SKILL
         lda ep
@@ -667,9 +701,10 @@ blank:  ldx #0                          ; clear, in the dim colour
         bne :-
         rts
 texts_draw:
-        lda #<texts                     ; the fixed texts: row, column, colour, text
+        ldx page                        ; the page's fixed texts: row, column, colour, text
+        lda tx_lo,x
         sta tp
-        lda #>texts
+        lda tx_hi,x
         sta tp + 1
 @txt:   ldy #0
         lda (tp),y
@@ -698,8 +733,9 @@ texts_draw:
         sta tp + 1
         jmp @txt
 
-; The lines: the chosen one bright, with a mark, and their values.
-lines:  ldx #NLINES - 1
+; The page's lines: the chosen one bright, with a mark, and their values.
+lines:  ldy page
+        ldx pg_hi,y
 @line:  stx t
         lda line_row,x
         tax
@@ -720,9 +756,15 @@ lines:  ldx #NLINES - 1
 :       sta (cp),y
         dey
         bpl :-
-        ldx t
+        ldy page
+        lda t
+        cmp pg_lo,y
+        beq @vals
+        tax
         dex
-        bpl @line
+        jmp @line
+@vals:  lda page
+        bne @mpv
         ldx #R_SKILL                    ; the skill's name, padded
         lda #COL_SK
         jsr at
@@ -744,38 +786,7 @@ lines:  ldx #NLINES - 1
         sta (ptr),y
         iny
         bne :-
-:       ldx line_row + L_NAME           ; the name and the group, a cursor on the one chosen
-        ldy #0
-        lda #8
-        jsr field
-        ldx line_row + L_GROUP
-        ldy #8
-        lda #4
-        jsr field
-        ldx line_row + L_LEVEL          ; MULTIPLAYER's level: EXMY
-        lda #COL_VAL + 2
-        jsr at
-        ldy nlv
-        lda MP_LV,y
-        lsr
-        lsr
-        lsr
-        lsr
-        ora #'0'
-        ldy #1
-        sta (ptr),y
-        ldy nlv
-        lda MP_LV,y
-        and #$0F
-        ora #'0'
-        ldy #3
-        sta (ptr),y
-        lda #$05                        ; E
-        ldy #0
-        sta (ptr),y
-        lda #$0D                        ; M
-        ldy #2
-        sta (ptr),y
+:
 .ifdef DUME_RELEASE
         rts
 .else
@@ -808,6 +819,39 @@ lines:  ldx #NLINES - 1
         sta col
         jmp puts
 .endif
+@mpv:   ldx line_row + L_NAME           ; the name and the group, a cursor on the one chosen
+        ldy #0
+        lda #8
+        jsr field
+        ldx line_row + L_GROUP
+        ldy #8
+        lda #4
+        jsr field
+        ldx line_row + L_LEVEL          ; MULTIPLAYER's level: EXMY
+        lda #COL_VAL + 2
+        jsr at
+        ldy nlv
+        lda MP_LV,y
+        lsr
+        lsr
+        lsr
+        lsr
+        ora #'0'
+        ldy #1
+        sta (ptr),y
+        ldy nlv
+        lda MP_LV,y
+        and #$0F
+        ora #'0'
+        ldy #3
+        sta (ptr),y
+        lda #$05                        ; E
+        ldy #0
+        sta (ptr),y
+        lda #$0D                        ; M
+        ldy #2
+        sta (ptr),y
+        rts
 
 ; A text field, at row X, COL_VAL: nf from Y (0 the name, 8 the group), A
 ; long, its length in nl (Y / 8); a cursor after it when its line is chosen
@@ -972,6 +1016,13 @@ nb_read:
         lda NB + 1
         cmp #'P'
         bne @r
+        lda #1                          ; a match before: MULTIPLAYER's page, on its line
+        sta page
+        ldx #L_QUICK
+        lda NB_HELLO + 14
+        beq :+
+        ldx #L_MP
+:       stx sel
         lda NB_HELLO + 14               ; (none: a quick match; the code typed stays)
         beq @lv
         ldx #3
@@ -1605,12 +1656,8 @@ UCI_PATIENCE = 255                      ; a 16 MB image takes seconds, and after
 .macro TEXT row, colour, str                ; centred
         .byte row, (40 - .strlen(str)) / 2, colour, str, 0
 .endmacro
-texts:  .byte 12, 11, 0, "NEW GAME", 0
-        .byte R_MP - 1, 11, 0, "QUICK MATCH", 0
-        .byte R_MP, 11, 0, "ROOM", 0
-        .byte R_MP + 1, 13, 0, "NAME", 0
-        .byte R_MP + 2, 13, 0, "CODE", 0
-        .byte R_MP + 3, 13, 0, "LEVEL      <      >", 0
+texts:  .byte 12, 11, 0, "NEW GAME", 0      ; the main page
+        .byte 14, 11, 0, "MULTIPLAYER", 0
 .ifndef DUME_RELEASE                    ; (the debug lines, in orange, over the keys' line)
         .byte 19, 11, C_DEBUG, "EPISODE      <     >", 0
         .byte 20, 11, C_DEBUG, "MAP          <     >", 0
@@ -1621,12 +1668,27 @@ texts:  .byte 12, 11, 0, "NEW GAME", 0
         TEXT 22, C_DIM, "FIRE OR RETURN: PLAY"
         TEXT 24, C_DIM, "FOR THE C64 WITH VIC-X"
         .byte $FF
+texts1: .byte 12, 11, 0, "QUICK MATCH", 0   ; MULTIPLAYER's page
+        .byte 13, 11, 0, "ROOM", 0
+        .byte 14, 13, 0, "NAME", 0
+        .byte 15, 13, 0, "CODE", 0
+        .byte 16, 13, 0, "LEVEL      <      >", 0
+        .byte 18, 11, 0, "BACK", 0
+        TEXT 21, C_DIM, "UP, DOWN: CHOOSE   LEFT, RIGHT: CHANGE"
+        TEXT 22, C_DIM, "FIRE OR RETURN: PLAY   RUN/STOP: BACK"
+        TEXT 24, C_DIM, "FOR THE C64 WITH VIC-X"
+        .byte $FF
+tx_lo:  .byte <texts, <texts1
+tx_hi:  .byte >texts, >texts1
+pg_lo:  .byte 0, NMAIN                  ; the pages' first and last lines
+pg_hi:  .byte NMAIN - 1, NLINES - 1
+line_row: .byte 12, R_SKILL, 14         ; the main page's rows,
 .ifndef DUME_RELEASE
-line_row: .byte 12, R_SKILL, R_MP - 1, R_MP, R_MP + 1, R_MP + 2, R_MP + 3, 19, 20, 21
-.else
-line_row: .byte 12, R_SKILL, R_MP - 1, R_MP, R_MP + 1, R_MP + 2, R_MP + 3
+        .byte 19, 20, 21
 .endif
-.assert R_SKILL = 13 .and R_MP - 1 = R_SKILL + 1, error, "the lines' rows"
+        .byte 12, 13, 14, 15, 16, 18    ; MULTIPLAYER's
+.assert * - line_row = NLINES, error, "a row for every line"
+.assert R_SKILL = 13, error, "the skill's row"
 sk_of:   .byte 3, 4, 5, 1, 2            ; the game's skill (SKILL) to sk, 1 to 5
 skill_of = * - 1                        ; and back, from sk
          .byte 3, 4, 0, 1, 2
@@ -1707,6 +1769,7 @@ flen:    .res 1
 len:     .res 2 + 9                     ; the program's length, then its first bytes
 sig:     .res 4
 sel:     .res 1                         ; the chosen line
+page:    .res 1                         ; 0 the main page, 1 MULTIPLAYER's
 ep:      .res 1
 map:     .res 1
 kit_on:  .res 1

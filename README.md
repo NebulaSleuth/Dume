@@ -94,8 +94,9 @@ level (the images under the names above, E1M1's as `dume-hd.reu` unless
 quit back to it, and offers five skills by Freedoom's names (1 and 2 the
 maps' easy things, 3 to 5 the medium ones; 1 halves the damage and doubles
 ammunition, 4 and 5 make monsters attack more often, 5 also faster and with
-double ammunition, and its dead monsters rise again). Its QUICK MATCH and ROOM lines play a co-op level with
-others over the relay. QUICK MATCH needs only a name: it joins the first
+double ammunition, and its dead monsters rise again). Its MULTIPLAYER line opens a
+page whose QUICK MATCH and ROOM lines play a co-op level with others over
+the relay (BACK or run/stop returns to the main page). QUICK MATCH needs only a name: it joins the first
 open match of Dume on the relay, at the first co-op level. ROOM is for
 friends: type a name and a room code (every player in a match types the
 same one), pick the level, and play. The co-op images are
