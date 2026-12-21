@@ -7080,20 +7080,13 @@ net_mail:
         dex
         bpl :-
 @rt1:   rts
-@w:     cmp #'W'
-        bne @r
-        lda nmode
-        cmp #NM_LOBBY
-        bne @rt1
-        lda #<m_wait
-        ldy #>m_wait
-        jsr message
-@rt2:   rts
+@w:     cmp #'W'                        ; WELCOME (each HELLO's answer): LOBBY's line says it all
+        beq @rt1
 @r:     cmp #'R'
         bne @l
         lda nmode
         cmp #NM_LOBBY
-        bne @rt2
+        bne @rt3
         lda mbox + 1                    ; "THE RELAY SAID NO: n"
         ora #'0'
         sta m_no_n
@@ -7158,8 +7151,10 @@ hex2:   pha
         inx
         rts
 
-; LOBBY: "PLAYERS n, STARTING IN ss" or "PLAYERS n, WAITING".
+; LOBBY: "PLAYERS n, STARTING IN ss" or "WAITING FOR PLAYERS": its texts
+; in the overlay (MAIN's room is short), fetched first.
 show_lobby:
+        jsr ovl_fetch
         lda mbox + 7                    ; the players: bits in the mask
         ldx #0
 @b:     lsr
@@ -7306,6 +7301,10 @@ net_bye:
         jmp net_close
 
 .segment "OVL"
+m_lob:    .byte "PLAYERS "                ; (show_lobby's: the lobby, before the game's lists)
+m_lob_n:  .byte "1, STARTING IN "
+m_lob_s:  .byte "00", 0
+m_lobw:   .byte "WAITING FOR PLAYERS  (SPACE: ALONE)", 0
 ; START, in the overlay: if the match before went to the level's end
 ; (NCARRY), each player's kit, by its name, if every player has one.
 kits_ovl:
@@ -7499,13 +7498,8 @@ NB_T_LEN = * - nb_t
 m_nouci:  .byte "NO COMMAND INTERFACE: PLAYING ALONE", 0
 m_nonet:  .byte "NO NETWORK: PLAYING ALONE", 0
 m_join:   .byte "JOINING THE RELAY  (SPACE: ALONE)", 0
-m_wait:   .byte "WAITING FOR PLAYERS  (SPACE: ALONE)", 0
 m_no:     .byte "THE RELAY SAID NO: "
 m_no_n:   .byte "0, PLAYING ALONE", 0
-m_lob:    .byte "PLAYERS "
-m_lob_n:  .byte "1, STARTING IN "
-m_lob_s:  .byte "00", 0
-m_lobw:   .byte "WAITING FOR PLAYERS  (SPACE: ALONE)", 0
 m_desync: .byte "DESYNC AT "
 m_desync_n: .byte "0000", 0
 m_ended:  .byte "THE RELAY ENDED THE MATCH", 0
@@ -8150,6 +8144,7 @@ try_xy: clc
 :       stx tsec
         jsr radius_ok
         bcc @no
+        jsr box_floor
         ldx tsec
         stx vsec
         lda nxf
@@ -8168,6 +8163,58 @@ try_xy: clc
         rts
 @no:    clc
         rts
+
+; tsec: the highest floor under the viewer's box (16 units each way from
+; (nx, ny)) that is no higher than vsec's.  As in Doom, the viewer drops to
+; a lower floor only once clear of the higher one: a gap narrower than the
+; viewer (E2M2's gutter by the stairs) is no pit to fall into.
+box_floor:
+        ldy #3
+@p:     sty bf_i
+        ldx #0
+        lda bf_d,y
+        jsr bf_add
+        ldy bf_i
+        ldx #2
+        lda bf_d + 4,y
+        jsr bf_add
+        jsr cell_at
+        ldx cellv
+        cpx #$FF
+        beq @n
+        ldy vsec                        ; not above where the viewer is
+        lda fl_lo,y
+        cmp fl_lo,x
+        lda fl_hi,y
+        sbc fl_hi,x
+        bmi @n
+        ldy tsec                        ; above the floor so far: this one
+        lda fl_lo,y
+        cmp fl_lo,x
+        lda fl_hi,y
+        sbc fl_hi,x
+        bpl @n
+        stx tsec
+@n:     ldy bf_i
+        dey
+        bpl @p
+        lda #16                         ; back to (nx, ny)
+        ldx #2
+; nx (X 0) or ny (X 2) += A, signed.
+bf_add: ldy #0
+        cmp #$80
+        bcc :+
+        dey
+:       clc
+        adc nx,x
+        sta nx,x
+        tya
+        adc nx + 1,x
+        sta nx + 1,x
+        rts
+bf_d:   .byte 0, 16, <-32, 16           ; the box's sides, last first: x (+16, -32, +16, 0),
+        .byte <-32, 16, 0, 0            ; then y (0, 0, +16, -32)
+.assert ny = nx + 2, error, "box_floor: ny after nx"
 
 ; The viewer has a radius: 16 units further the way of the step (mvx, mvy)
 ; from (nx, ny) there must be no closed door and no step too high either
@@ -8473,6 +8520,7 @@ lowd:     .res 1                ; 1: this frame is in low detail
 lowd_next: .res 1               ; the next frame's
 pwid:     .res 1                ; columns a piece or fill covers: 1 + lowd
 tsec:     .res 1                ; try_xy: the sector stepped into
+bf_i:     .res 1                ; box_floor's side
 snx:      .res 2                ; and the place
 sny:      .res 2
 pxf:      .res 1
