@@ -8139,9 +8139,9 @@ try_xy: clc
         cmp #56
         bcc @no
 :       stx tsec
+        jsr box_floor                   ; (first: radius_ok's steps are from the box's floor)
         jsr radius_ok
         bcc @no
-        jsr box_floor
         ldx tsec
         stx vsec
         lda nxf
