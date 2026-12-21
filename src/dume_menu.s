@@ -197,7 +197,10 @@ start:  sei
         sta $0291
         jsr draw
         jsr picture
-        lda UCI_CMD                     ; no command interface (VICE, MiSTer): the level the REU holds
+        lda page                        ; back from a match on MULTIPLAYER's page: its name
+        beq :+                          ; and relay (VICX.ID, VICX.RLY) at once
+        jsr hint
+:       lda UCI_CMD                     ; no command interface (VICE, MiSTer): the level the REU holds
         cmp #UCI_ID
         beq loop
         ldx #<m_nouci

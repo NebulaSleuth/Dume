@@ -80,6 +80,7 @@ ovl_boss  = OVL_RUN + 33        ; the last boss is dead (not in a profiling buil
 ovl_pick  = OVL_RUN + 36        ; touching thing thi (dume_level.s)
 ovl_netend = OVL_RUN + 39       ; a match's level end: RESULT, END, the kits (dume.s)
 ovl_kits  = OVL_RUN + 42        ; START: the kits from the match before (dume.s)
+ovl_quit  = OVL_RUN + 45        ; RUN/STOP in the lobby: quit to the menu? (dume_level.s)
 
 ; --- resident ------------------------------------------------------------------
 ; The viewer is in a sector the zone is not home to: A = the zone to load + 1.
@@ -190,6 +191,7 @@ zone_once:
 .if .defined(DUME_NET) .and .not .defined(DUME_NETTEST)
         jmp netend_ovl
         jmp kits_ovl
+        jmp quit_ask
 .endif
 
 .include "dume_level.s"

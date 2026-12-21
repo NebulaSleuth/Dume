@@ -6914,16 +6914,16 @@ net_lobby:
         lda kedge
         and #K_USE
         beq :+
-        lda #NM_BYE                     ; space: BYE, then alone
-        sta nmode
+        jmp net_bye                     ; space: BYE, the socket closed, alone
+:       lda ktedge                      ; run/stop: quit to the menu? (as in the game)
+        and #$40
+        beq :+
+        jsr ovl_fetch
+        jsr ovl_quit
 :       jsr net_mail
         lda nmode
-        cmp #NM_MATCH
-        beq @out
         cmp #NM_LOBBY
         beq @w
-        cmp #NM_BYE
-        beq @w                          ; (until the IRQ has sent it)
 @out:   rts
 
 ; IDENTIFY, then OPEN_UDP to the relay, three tries (Arena: the first
