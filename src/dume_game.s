@@ -568,8 +568,12 @@ kbits:   .byte $20, $40, $80
 kch:     .byte $02, $19, $12             ; B, Y, R
 kcol:    .byte 6, 7, 2
 
-; Show the message at A (low), Y (high) for a few seconds.
+; Show the message at A (low), Y (high) for a few seconds, centred; at
+; message_w, X more columns after it centred with it (the zone's bar).
 message:
+        ldx #0
+message_w:
+        stx mw
         sta t0
         sty t1
         ldy #0
@@ -579,15 +583,47 @@ message:
         sta HUD_MSG + 1,y
         iny
         bne :-
-:       lda #$20
-        cpy #38
+:       tya
+        clc
+        adc mw
+        sta mw
+        lda #$20
+:       cpy #38
         bcs :+
         sta HUD_MSG + 1,y
         iny
         bne :-
-:       lda #200
+:       ldx mw
+        jsr msg_ctr
+        lda #200
         sta msgt
         rts
+
+; The message line's columns 1 to X moved to the middle (X 38 at most).
+msg_ctr:
+        txa
+        beq @r
+        eor #$FF                        ; its first column: (40 - X) / 2
+        sec
+        adc #40
+        lsr
+        stx mw
+        clc
+        adc mw
+        tay                             ; Y: past its last column there, X: here
+        inx
+@m:     dey
+        dex
+        lda HUD_MSG,x
+        sta HUD_MSG,y
+        cpx #1
+        bne @m
+        lda #$20                        ; spaces before it
+@s:     dey
+        beq @r
+        sta HUD_MSG,y
+        bne @s
+@r:     rts
 
 ; Carry set: game line lnx and the segment (sgx, sgy) + (sgdx, sgdy) cross.
 ln_cross:
@@ -1148,6 +1184,7 @@ wowned:   .res 1                ; bit 0 fist, 1 pistol, 2 shotgun, 3 chaingun, 4
 weapon:   .res 1
 rockets:  .res 1                ; (carried with the 7 before it: CARRY + 8)
 msgt:     .res 1
+mw:       .res 1                ; message's width (msg_ctr)
 detail:   .res 1                ; 0 automatic, 1 high, 2 low
 kf3:      .res 1                ; F3: bit 0 held, bit 1 newly pressed
 kf5:      .res 1                ; F5 the same

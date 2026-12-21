@@ -937,7 +937,7 @@ puts:   ldy #0
         bne :--
 @end:   rts
 
-; The text at Y:X on the status row, in colour A; ptr and Y left at its end.
+; The text at Y:X on the status row, centred, in colour A.
 status: stx sp
         sty sp + 1
         sta col
@@ -949,8 +949,18 @@ status: stx sp
 :       sta (ptr),y
         dey
         bpl :-
+        iny                             ; its length (40 at most)
+:       lda (sp),y
+        beq :+
+        iny
+        cpy #40
+        bne :-
+:       tya
+        eor #$FF                        ; (40 - length) / 2
+        sec
+        adc #40
+        lsr
         ldx #ROW_STATUS
-        lda #2
         jsr at
         jmp puts
 
@@ -1144,32 +1154,34 @@ hint:   lda sel
         ldy #>m_hgroup
         cmp #L_GROUP
         beq @st
-        ldx #<m_relay                   ; "RELAY " and its host, 30 at most
-        ldy #>m_relay
-        lda #C_DIM
-        jsr status
-        tya                             ; ptr past "RELAY "
-        clc
-        adc ptr
-        sta ptr
-        bcc :+
-        inc ptr + 1
-:       jsr host_at
+        ldx #5                          ; "RELAY " and its host, 30 at most, centred
+:       lda m_relay,x
+        sta sbuf,x
+        dex
+        bpl :-
+        jsr host_at
         cmp #30
         bcc :+
         lda #30
 :       sta fn
         ldy #0
-@h:     lda (tp),y                      ; ASCII: lower case as upper
+        ldx #6
+@h:     cpy fn
+        beq @hd
+        lda (tp),y                      ; ASCII: lower case as upper
         cmp #$60
         bcc :+
         and #$1F
-:       and #$3F
-        sta (ptr),y
+:       sta sbuf,x
         iny
-        cpy fn
+        inx
         bne @h
-        rts
+@hd:    lda #0
+        sta sbuf,x
+        ldx #<sbuf
+        ldy #>sbuf
+        lda #C_DIM
+        jmp status
 @plain: ldx #<m_none
         ldy #>m_none
         lda UCI_CMD
@@ -1797,6 +1809,7 @@ fo_l:    .res 1
 fo_i:    .res 1
 tw:      .res 2
 dig:     .res 1
+sbuf:    .res 40                        ; the relay's status line, made
 rhost:   .res 63                        ; VICX.RLY's host
 rport:   .res 2                         ;   and port
 rlen:    .res 1                         ; uci_get's reply

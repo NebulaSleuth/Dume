@@ -265,13 +265,24 @@ level_done:
         bne :+
         lda #<msg_dead
         ldy #>msg_dead
-:       sta t0
+:       sta t0                          ; centred
         sty t1
+        ldy #$FF
+:       iny
+        lda (t0),y
+        bne :-
+        tya
+        eor #$FF
+        sec
+        adc #40
+        lsr
+        tax
         ldy #0
 :       lda (t0),y
         beq :+
         and #$3F
-        sta $0400 + 9 * 40 + 13,y
+        sta $0400 + 9 * 40,x
+        inx
         iny
         bne :-
 :       ldx #0
@@ -302,7 +313,7 @@ level_done:
 :       lda msg_fire,x
         beq :+
         and #$3F
-        sta $0400 + 16 * 40 + 13,x
+        sta $0400 + 16 * 40 + (40 - 10) / 2,x   ; (PRESS FIRE, centred)
         inx
         bne :-
 :       lda gt_min
@@ -397,6 +408,7 @@ msg_dead: .byte "YOU DIED", 0
 msg_kills: .byte "KILLS", 0
 msg_time: .byte "TIME", 0
 msg_fire: .byte "PRESS FIRE", 0
+.assert * - msg_fire = 11, error, "PRESS FIRE's column"
 
 ; --- the detail keys ---------------------------------------------------------------------------
 ; X, + and -, F, F3, F5 and F1, when one is pressed (dume_game.s, detail_tick).
@@ -617,13 +629,16 @@ keymsg_ovl:
         iny
         inx
         bne :-
-:       lda #$20
+:       stx mw
+        lda #$20
 :       cpx #38
         bcs :+
         sta HUD_MSG + 1,x
         inx
         bne :-
-:       lda #200
+:       ldx mw
+        jsr msg_ctr
+        lda #200
         sta msgt
         rts
 .if .defined(DUME_PROF) .or .defined(TEST_TEXTLESS)                        ; (a profiling build is short of room: no texts)

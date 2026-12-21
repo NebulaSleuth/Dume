@@ -855,8 +855,9 @@ zn_next:
         bcc @load
         jmp @no
 @load:  lda #<zn_loading                ; the image a megabyte at a time (the file reads on from
-        ldy #>zn_loading                ; where the last one ended), a block of the bar for each
-        jsr message
+        ldy #>zn_loading                ; where the last one ended), a block of the bar for each,
+        ldx #ZN_BAR_W                   ; the text and the bar centred together
+        jsr message_w
         lda #0
         sta zn_c_mb + 4
 @mb:    ldx #<zn_c_mb
@@ -872,7 +873,7 @@ zn_next:
         lsr
         tax
         lda #$A0
-        sta HUD_MSG + 16,x
+        sta HUD_MSG + ZN_BAR,x
         clc
         lda zn_c_mb + 4
         adc #$10
@@ -925,7 +926,10 @@ zn_next:
 zn_c_cd: .byte $01, $11                  ; DOS1, CHANGE_DIR
 zn_c_mb: .byte $01, $21                  ; DOS1, LOAD_REU: to this REU address,
         .dword 0, $100000               ;   a megabyte
-zn_loading: .byte "LOADING LEVEL", 0
+.define ZN_LOADING "LOADING LEVEL"
+zn_loading: .byte ZN_LOADING, 0
+ZN_BAR_W = 1 + 16                       ; a space, 16 blocks
+ZN_BAR   = (40 - .strlen(ZN_LOADING) - ZN_BAR_W) / 2 + .strlen(ZN_LOADING) + 1
 zn_failed:  .byte "THE NEXT LEVEL DID NOT LOAD", 0
 
 .code
