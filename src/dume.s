@@ -5743,6 +5743,9 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         jsr pl_steps
 .ifdef DUME_NET
         jsr net_sum
+.ifdef DUME_DUMP
+        jsr dump_maybe
+.endif
 .endif
 .ifdef DUME_REPLAY
         jsr rp_sum
@@ -6091,6 +6094,10 @@ net_start:
         sta sum_step + 1
         lda #1
         sta lsent
+.ifdef DUME_DUMP
+        lda #0
+        sta dmp_i
+.endif
         lda #14                         ; checksums after steps 0, 15, 30, ... (the guide's way)
         sta ns_n
         lda #0
@@ -6636,6 +6643,83 @@ on_steps:
 @out:   rts
 
 bye_m:  .byte "B"
+
+.ifdef DUME_DUMP
+; A test: at each checksum (net_sum's, every 15 steps), a 16-bit sum of each
+; of ns_tab's 8 parts, after the step's number: 18 bytes, the last 9 kept
+; at RESULTS (under rbase's block at + 176; the board's, read over REST),
+; and sent as the tail of a GET_PATH, which a MiSTer's bridge logs.  Two
+; machines' entries of a step say which part differs, and from when.
+DMP_K = 13                      ; the things' arrays: th_x's two, th_y's, th_ss's, then th_kind ... th_tm
+DMP_N = 2 + 2 * DMP_K
+DMP_E = 6
+dump_maybe:
+        lda ns_n                        ; (0: net_sum summed this step)
+        beq :+
+        rts
+:       jsr net_quiet
+        ldy dmp_i
+        lda sum_step
+        sta RESULTS,y
+        lda sum_step + 1
+        sta RESULTS + 1,y
+        iny
+        iny
+        sty dmp_y
+        lda #<th_x                      ; array k: th_x + k * MAP_MAXTH, MAP_MAXTH bytes
+        sta dmp_e
+        lda #>th_x
+        sta dmp_e + 1
+        lda #DMP_K
+        sta dmp_x
+@r:     ldx #dmp_e - rp_tab
+        lda #dmp_e - rp_tab + 4
+        jsr sum_state
+        ldy dmp_y
+        lda rp_s
+        sta RESULTS,y
+        lda rp_s + 1
+        sta RESULTS + 1,y
+        iny
+        iny
+        sty dmp_y
+        clc
+        lda dmp_e
+        adc #<MAP_MAXTH
+        sta dmp_e
+        bcc :+
+        inc dmp_e + 1
+:       dec dmp_x
+        bne @r
+        lda #$01                        ; GET_PATH, the entry after it
+        sta UCI_CMD
+        lda #$12
+        sta UCI_CMD
+        ldx dmp_i
+        ldy #DMP_N
+:       lda RESULTS,x
+        sta UCI_CMD
+        inx
+        dey
+        bne :-
+        lda #UCT_PUSH
+        sta UCI_CTRL
+:       jsr u_ready
+        bcc :-
+        jsr u_collect
+        clc
+        lda dmp_i
+        adc #DMP_N
+        cmp #DMP_E * DMP_N
+        bcc :+
+        lda #0
+:       sta dmp_i
+        lda #0
+        sta nhold
+        rts
+.assert DMP_E * DMP_N <= 176, error, "the entries run into rbase's block"
+.assert th_tm + MAP_MAXTH = th_x + DMP_K * MAP_MAXTH, error, "the things' arrays are not 13 in a row"
+.endif
 
 ; The main loop takes the command interface (to load the next level): the
 ; IRQ leaves it alone from now, and a command it left running is finished.
@@ -7812,6 +7896,9 @@ ns_tab: .word seed, 2                   ; (the network's: no working set, each m
         .word pkill, 8                  ; (and pdeath)
 .endif
 ns_end:
+.ifdef DUME_DUMP
+dmp_e:  .word 0, MAP_MAXTH              ; (dump_maybe's part, for sum_state)
+.endif
 rp_s:   .word 0
 sum_stop: .byte 0
 .endif
@@ -8370,6 +8457,11 @@ ns_n:     .res 1                ; steps since the last checksum
 lsent:    .res 1                ; 1: linp has gone in an INPUT
 nmode:    .res 1                ; NM_*: what the IRQ does
 nhold:    .res 1                ; 1: the main loop has the command interface
+.ifdef DUME_DUMP
+dmp_i:    .res 1
+dmp_x:    .res 1
+dmp_y:    .res 1
+.endif
 nsock:    .res 1                ; the socket
 ns:       .res 1                ; NS_*: the command running
 ntick:    .res 1                ; IRQs
