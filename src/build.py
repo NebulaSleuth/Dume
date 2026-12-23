@@ -41,9 +41,11 @@ ASSETS = [("DUME_DATA", "dume_xram.bin")]    # first: the converter's addresses 
 # this repository): put freedoom1.wad from https://freedoom.github.io/ in
 # src/freedoom/ (git-ignored) or point DUME_WAD at it.  DUME_MAP picks the
 # map (E1M1).  Each map's REU image holds its own program (at PRG_X), which
-# the level before loads at its exit on an Ultimate: dume.reu for E1M1,
-# dume-e1m2.reu and so on for the others (written next to dume.reu), and
-# the menu (at MENU_X), which run/stop's quit starts.
+# the level before loads at its exit on an Ultimate, and the menu (at
+# MENU_X), which run/stop's quit starts.  The image is build/dume.reu (the
+# map built last, for VICE and the MiSTer launcher) and a copy under the
+# map's name on the board, dume-e1m1.reu to dume-e4m9.reu.  A release (all
+# maps, the menu as dume.prg) is tools/dume_release.py.
 DUME_WAD = Path(os.environ.get("DUME_WAD", HERE / "freedoom" / "freedoom1.wad"))
 DUME_MAP = os.environ.get("DUME_MAP", "E1M1").upper()
 sys.path.insert(0, str(TOOLS))
@@ -84,8 +86,7 @@ def dume_program(prg, menu):
         assert at + 2 + len(code) <= at + 0x10000 and len(code) <= 0x7E00 - 0x0801, p   # (to ONCEMEM's end: dume.cfg, the menu's PRG_END)
         image[at:at + 2 + len(code)] = len(code).to_bytes(2, "little") + code
     (BUILD / "dume.reu").write_bytes(image)
-    if reu_file() != "dume.reu":
-        (BUILD / reu_file()).write_bytes(image)
+    (BUILD / reu_file()).write_bytes(image)
 
 
 # The levels the menu's MULTIPLAYER line offers: every level a co-op build
@@ -107,14 +108,15 @@ def relay():
 def menu_program():
     """build/dume-menu.prg: the menu (dume_menu.s), which starts any level on
     an Ultimate, with the images' names as on the board: E1M1's DUME_MENU_E1M1
-    (dume-hd.reu), the others dume-eXmY.reu, looked for in DUME_DIR when not
+    (dume-e1m1.reu; a board test under its own name sets it, e.g. dume-hd.reu),
+    the others dume-eXmY.reu, looked for in DUME_DIR when not
     in the folder on show; MULTIPLAYER's COOP_LEVELS, dume-mp-eXmY.reu
     (DUME_COOP=1 DUME_NET builds), with the relay built in (DUME_RELAY).  Its title picture is src/art/dume-title.png
     (tools/dume_title.py).  Its debug lines (episode, map, full kit) are left
     out unless DUME_MENU_DEBUG=1."""
     inc = BUILD / "dume"
     inc.mkdir(exist_ok=True)
-    e1m1 = os.environ.get("DUME_MENU_E1M1", "dume-hd.reu")
+    e1m1 = os.environ.get("DUME_MENU_E1M1", "dume-e1m1.reu")   # the single-player image, in a co-op build too
     host, port = relay()
     lv = ", ".join(f"${int(m[1]) * 16 + int(m[3]):02X}" for m in COOP_LEVELS)
     (inc / "dume_menu.inc").write_bytes(

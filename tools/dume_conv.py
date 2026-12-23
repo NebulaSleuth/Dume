@@ -863,7 +863,7 @@ def reu_name(name):
     loads) dume-mp-eXmY.reu, so both kinds can be in one folder"""
     if COOP:
         return f"dume-mp-{name.lower()}.reu"
-    return "dume.reu" if name == "E1M1" else f"dume-{name.lower()}.reu"
+    return f"dume-{name.lower()}.reu"
 
 
 def zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex):
