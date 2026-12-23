@@ -115,6 +115,8 @@ def version_default():
                            capture_output=True, text=True, check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         v = "unknown"
+    if v.startswith("dume-"):                           # a tag such as dume-2026-12-19: it has the date
+        return v[len("dume-"):]
     return time.strftime("%Y%m%d") + "-" + v
 
 
