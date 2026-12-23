@@ -408,7 +408,9 @@ player_hurt:
 hurt:   ldx tgt
         cpx cur
         bne :+
-        jmp player_hurt
+        jsr player_hurt                 ; the one in the working set: its record too, at once, so
+        ldx cur                         ; that the monsters after this one see its health there as
+        jmp pl_out                      ; every machine does (mon_delta reads the records)
 :       sta hurt_n
         lda cur
         pha
