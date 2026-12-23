@@ -73,9 +73,34 @@ did:
     python src/build.py --check      # also runs it headless: src/build/dume-check.png
 
 `src/build/` gets `dume.prg`, `dume.reu` (the REU image, with the program
-in it too, for the level chain), `dume.mgl` (a MiSTer launcher) and, for
-maps after E1M1, a copy of the image under the map's name
-(`dume-e1m2.reu` and so on).
+in it too, for the level chain), `dume-menu.prg` (the menu), `dume.mgl` (a
+MiSTer launcher) and a copy of the image under the map's name on the board
+(`dume-e1m1.reu` to `dume-e4m9.reu`). `dume.reu` is the map built last.
+
+### A release
+
+    python tools/dume_release.py     # dist/dume-<version>/ and dist/dume-<version>.zip
+
+builds all 36 maps in one run (a normal build: no `DUME_SLOW`,
+`DUME_BENCH` or menu debug lines), checks that every image is whole,
+signed, and holds a program and the same menu, and that each exit's next
+image is there, then collects:
+
+| File | What |
+|---|---|
+| `dume.prg` | the menu: the one to run |
+| `dume-e1m1.reu` … `dume-e4m9.reu` | each map's REU image (its program and the menu in it) |
+| `dume.mgl` | the MiSTer launcher: E1M1's image, then the menu |
+| `README.txt` | what it needs and how to start it |
+| `LICENSE`, `FREEDOOM-COPYING.txt` | Dume's licence, and Freedoom's: the images hold its data |
+
+Freedoom's licence is the `COPYING.txt` of Freedoom's release zip, put
+next to `freedoom1.wad` (or `--freedoom-licence`); without it the release
+is refused. `--board-dir` sets where on the Ultimate the images are looked
+for last (`DUME_DIR`, `/SD/dume` in a release; the folder `dume.prg` runs
+from and the home folder come first), `--version` the name, `--maps
+E1M1,E1M2` a quick test of some maps (no zip). The build logs go to
+`dist/dume-<version>-logs/`.
 
 ## Running
 
@@ -84,19 +109,21 @@ In the VIC-X fork of VICE:
     x64sc -vicx -reu -reusize 16384 -reuimage src/build/dume.reu src/build/dume.prg
 
 (with a `DUME_SLOW` build). On an Ultimate, put each map's REU image
-(`dume.reu` for E1M1, `dume-e1m2.reu` and so on, each built with its
-`DUME_MAP`) on the USB stick; the exit loads the next one through the
+(`dume-e1m1.reu`, `dume-e1m2.reu` and so on, each built with its
+`DUME_MAP`; a release has them all) on the USB stick; the exit loads the next one through the
 command interface, with health, armour, ammunition and weapons carried
 over. Where the next image is not there, and in VICE, the level starts
 again, as it does after dying. `dume-menu.prg` is the menu: it starts any
-level (the images under the names above, E1M1's as `dume-hd.reu` unless
-`DUME_MENU_E1M1` names another), and run/stop in the game asks whether to
+level (the images under the names above; `DUME_MENU_E1M1` gives E1M1's
+another name, for a test copy on the board), and run/stop in the game asks whether to
 quit back to it, and offers five skills by Freedoom's names (1 and 2 the
 maps' easy things, 3 to 5 the medium ones; 1 halves the damage and doubles
 ammunition, 4 and 5 make monsters attack more often, 5 also faster and with
 double ammunition, and its dead monsters rise again). Its episode, map and full-kit lines are for debugging
 and are left out unless it is built with `DUME_MENU_DEBUG=1`. The Ultimate's command interface must be on. On a MiSTer, `dume.mgl` loads the C64X
-core, `dume.reu` and `dume.prg` from `games/C64X/vicx-demos`.
+core, `dume.reu` and `dume.prg` from `games/C64X/vicx-demos`; a release's
+`dume.mgl` loads `dume-e1m1.reu` and the menu from `games/C64X/dume`, and
+the menu, finding no command interface, plays the level the REU holds.
 
 Press F7 as the program starts to run the benchmark first (the 1 MHz pass
 takes over two minutes), or build with `VICX_DEMO_DEFS=DUME_BENCH` to
@@ -130,7 +157,8 @@ shows the time and the kills; fire goes on to the next level.
 - `tools/dume_conv.py` converts a map of the WAD (`tools/wad.py` reads
   it); `tools/dume_zones.py` cuts a map with more than 254 sectors into
   zones; `tools/dume_model.py` is the same engine in Python, to check this
-  one; `tools/dume_results.py` reads the benchmark.
+  one; `tools/dume_results.py` reads the benchmark; `tools/dume_release.py`
+  builds a release.
 - `notes/` the plan, the issues and frame rates, the levels, and which
   VIC-X features would speed Dume up.
 - `kit/` the vicx-kit (submodule): VIC-X's headers, the start-up and

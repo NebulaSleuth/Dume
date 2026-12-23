@@ -821,7 +821,7 @@ def next_map(name):
 
 def reu_name(name):
     """the REU image of a map on the Ultimate's USB stick (build.py)"""
-    return "dume.reu" if name == "E1M1" else f"dume-{name.lower()}.reu"
+    return f"dume-{name.lower()}.reu"
 
 
 def zone_stats(m, zones, ss_sec, glines, movers, line_secs, thing_secs, sect_tex):
