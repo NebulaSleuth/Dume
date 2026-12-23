@@ -447,9 +447,13 @@ boss_go:
         lda tp_z,y
         cmp zcur
         beq @here
+.if NPL > 1
+        jsr tp_all                      ; (the others too: dume_zone.s)
+.else
         clc
         adc #1
         jsr zone_go
+.endif
 @here:  jsr cell_here
         lda cellv
         cmp #$FF

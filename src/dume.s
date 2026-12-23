@@ -5829,13 +5829,18 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
 .ifdef DUME_REPLAY
         jsr rp_sum
 .endif
+.if NPL > 1
+        jsr zn_agree                    ; the zone the players are in, when they all are (dume_zone.s)
+.else
         ldx vsec                        ; not a home sector of the zone: the zone it is home in
         lda sec_flags,x
         lsr
         beq :+
         jsr zone_go
         jsr time_now                    ; (the time the switch took is not played)
-:       lda gstate
+:
+.endif
+        lda gstate
         bne @end
 .ifndef DUME_NET                        ; (the ring has a byte a step)
         lda inp                         ; a weapon's pick and use: once

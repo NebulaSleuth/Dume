@@ -47,7 +47,7 @@
 ; (dume_menu.inc, written by build.py), the others dume-eXmY.reu.
 
 PRG_X    = $FE0000                      ; the level's program: its length, then its bytes from $0801
-PRG_END  = $7C00                        ; its overlay loads after ONCE, up to the loader's buffers (dume.cfg): nothing past that
+PRG_END  = $7E00                        ; its overlay loads after ONCE, to ONCEMEM's end (dume.cfg): nothing past that
 SIG_X    = $FFFFF0                      ; the image's signature: "DUME" first (vicx-kit's pack)
 CARRY    = $02A7                        ; what a level brings to the next (dume_zone.s)
 NCARRY   = $02B0                        ; and a match's end to the next (dume.s)

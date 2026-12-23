@@ -52,6 +52,16 @@ NSKILL      = 5
 .import __OVL_LOAD__, __OVL_SIZE__
 .import __HICODE_LOAD__, __HICODE_RUN__, __HICODE_SIZE__
 .assert __HICODE_SIZE__ > 0 .and __HICODE_SIZE__ < 256, lderror, "HICODE: 1 to 255 bytes (zone_once's copy)"
+.if NPL > 1
+.import __KCODE_LOAD__, __KCODE_RUN__, __KCODE_SIZE__, __GCODE_LOAD__, __GCODE_RUN__, __GCODE_SIZE__
+FILE_END = __GCODE_LOAD__ + __GCODE_SIZE__      ; (the program file's last segment: dume.cfg)
+.assert __KCODE_SIZE__ > 0 .and __KCODE_SIZE__ <= 128, lderror, "KCODE: 1 to 128 bytes (zone_once's copy)"
+.assert __KCODE_RUN__ >= vc_yl + 64 .and __KCODE_RUN__ + __KCODE_SIZE__ <= $FFFA, lderror, "KCODE: between the vertex cache and the vectors"
+.assert __GCODE_SIZE__ > 0 .and __GCODE_SIZE__ <= 128, lderror, "GCODE: 1 to 128 bytes (zone_once's copy)"
+.assert __GCODE_RUN__ >= vc_yh + 64 .and __GCODE_RUN__ + __GCODE_SIZE__ <= MAP_RAM0_C64, lderror, "GCODE: between the node cache and the RAM image"
+.else
+FILE_END = __MATHHW_LOAD__ + __MATHHW_SIZE__
+.endif
 .ifdef DUME_PROF
 .assert __HICODE_RUN__ + __HICODE_SIZE__ <= PROF, lderror, "HICODE runs into the profile"
 .else
@@ -106,6 +116,80 @@ zone_go:
         jmp ovl_zone
 .endif
 
+.if NPL > 1
+; Zones by agreement (notes/dume-multiplayer.md, stage 7): after a step, the
+; zone changes only when every living player is out of this zone's home
+; sectors and in the same zone's.  Until then one who goes on stands at the
+; edge of what is loaded (a cell of no sector stops a move).  The dead do
+; not count: they come back beside the living (rs_here).  Every machine of
+; a match sees the same records, so all switch at the same step.
+.pushseg
+.segment "KCODE"                        ; (under the KERNAL, after the vertex cache: dume.cfg)
+zn_agree:
+        lda #0
+        sta t5
+        ldx #NPL - 1
+@l:     lda pl_on,x
+        beq @n
+        ldy pl_ofs,x
+        lda pl_rec + F_HEALTH,y
+        beq @n
+        lda pl_rec + F_VSEC,y
+        tay
+        lda sec_flags,y                 ; the zone it is home in + 1, 0 for this one
+        lsr
+        beq @no                         ; one is still here
+        ldy t5                          ; (t5: the zone so far + 1)
+        beq @s
+        cmp t5
+        bne @no                         ; two go different ways
+@s:     sta t5
+@n:     dex
+        bpl @l
+        lda t5
+        beq @no                         ; (nobody alive)
+        jsr zone_go
+        jmp time_now                    ; (the time the switch took is not played)
+@no:    rts
+.popseg
+
+; A teleporter into zone A (the working set is the one who used it, at its
+; place already): in co-op every other player goes with it, then the zone.
+.pushseg
+.segment "GCODE"                        ; (below the RAM image, after the node cache: dume.cfg)
+tp_all: pha
+        ldx cur
+        jsr pl_out
+        ldy #NPL - 1
+@p:     lda pl_on,y
+        beq @n
+        cpy cur
+        beq @n
+        tya
+        pha
+        ldx pl_ofs,y
+        ldy #0
+:       lda px,y                        ; x, y, the angle (px-ang + 1: in a row)
+        sta pl_rec,x
+        inx
+        iny
+        cpy #6
+        bne :-
+        lda #0                          ; (pxf, pyf)
+        sta pl_rec,x
+        sta pl_rec + 1,x
+        pla
+        tay
+@n:     dey
+        bpl @p
+        pla
+        clc
+        adc #1
+        jmp zone_go
+.assert ang + 1 = px + 5 .and py = px + 2, error, "tp_all copies px to ang + 1 as a row"
+.popseg
+.endif
+
 ; The overlay, once the lists in the records' room have run out.
 ovl_fetch:
         jsr dma_drain
@@ -141,6 +225,18 @@ zone_once:
         inx
         cpx #<__HICODE_SIZE__
         bne :-
+.if NPL > 1
+        ldx #<(__KCODE_SIZE__ - 1)      ; KCODE under the KERNAL, GCODE below the RAM image (dume.cfg)
+:       lda __KCODE_LOAD__,x
+        sta __KCODE_RUN__,x
+        dex
+        bpl :-
+        ldx #<(__GCODE_SIZE__ - 1)
+:       lda __GCODE_LOAD__,x
+        sta __GCODE_RUN__,x
+        dex
+        bpl :-
+.endif
         ; The VIC-X maths unit, by what it does rather than by CAP_FEAT2 (a
         ; core can have it with CAP_FEAT bit 7 clear): $1234 * $5678, its busy
         ; bit given 256 reads (v1 reads $FF there: busy, never done).  If the
@@ -313,13 +409,42 @@ rx:     ldx rx_c
         stx REU_CTRL
         sta REU_CMD
         rts
+.assert rx >= FILE_END, lderror, "the next level's program is copied over rx while it runs"   ; (zn_next's last copy)
 
 ; --- a switch: this zone's state into the level's, then zone A ---------------------
 zn_switch:
         sta ov_z
         jsr zn_save
         lda ov_z
+.if NPL > 1
+        jsr zn_load
+; Every player's sector as this zone numbers it (zn_load did the working
+; set's): the working set is put back as it was.
+zn_fix: lda cur
+        pha
+        tax
+        jsr pl_out
+        ldx #NPL - 1
+@f:     lda pl_on,x
+        beq @n
+        jsr pl_in
+        jsr cell_here
+        lda cellv
+        cmp #$FF
+        beq :+
+        sta vsec
+:       ldx cur
+        jsr pl_out
+        ldx cur
+@n:     dex
+        bpl @f
+        pla
+        tax
+        jmp pl_in
+
+.else
         jmp zn_load
+.endif
 
 ; --- the level from the start: its state as it was, the start zone -------------------
 zn_level:
@@ -979,7 +1104,7 @@ zn_next:
         lda #$91
         jsr rx
         jmp $080D                       ; its start-up, as from SYS 2061
-.assert * >= __MATHHW_LOAD__ + __MATHHW_SIZE__, lderror, "the next level's program is copied over zn_next while it runs"   ; (MATHHW: the file's end, dume.cfg)
+.assert * >= FILE_END, lderror, "the next level's program is copied over zn_next while it runs"
 @open:  ldx #<uci_c_open
         ldy #>uci_c_open
         lda #3

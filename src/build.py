@@ -81,7 +81,7 @@ def dume_program(prg, menu):
     image = bytearray((BUILD / "dume.reu").read_bytes())
     for at, p in ((dume_conv.PRG_X, prg), (dume_conv.MENU_X, menu)):
         code = p.read_bytes()[2:]
-        assert at + 2 + len(code) <= at + 0x10000 and len(code) <= 0x7C00 - 0x0801, p   # (to ONCEMEM's end, LD_IN: dume.cfg)
+        assert at + 2 + len(code) <= at + 0x10000 and len(code) <= 0x7E00 - 0x0801, p   # (to ONCEMEM's end: dume.cfg, the menu's PRG_END)
         image[at:at + 2 + len(code)] = len(code).to_bytes(2, "little") + code
     (BUILD / "dume.reu").write_bytes(image)
     if reu_file() != "dume.reu":

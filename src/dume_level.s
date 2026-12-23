@@ -896,14 +896,49 @@ respawn_ovl:
         sta wowned
         lda #1
         sta weapon
+        jsr rs_here
+        ldx cur
+        jmp pl_out
+; Its sector at the start, if the start is home in the zone loaded; else
+; (the others have gone on to another zone) the place of the first other
+; player alive.  With nobody alive: the start, as it was.
+rs_here:
         jsr cell_here
         lda cellv
+        cmp #$FF
+        beq @mate
+        tax
+        lda sec_flags,x
+        lsr
+        bne @mate
+        stx vsec
+        rts
+@mate:  ldy #NPL - 1
+@l:     cpy cur
+        beq @n
+        lda pl_on,y
+        beq @n
+        ldx pl_ofs,y
+        lda pl_rec + F_HEALTH,x
+        beq @n
+        lda pl_rec,x
+        sta px
+        lda pl_rec + 1,x
+        sta px + 1
+        lda pl_rec + 2,x
+        sta py
+        lda pl_rec + 3,x
+        sta py + 1
+        jsr cell_here
+        jmp @set
+@n:     dey
+        bpl @l
+@set:   lda cellv
         cmp #$FF
         bne :+
         lda #0
 :       sta vsec
-        ldx cur
-        jmp pl_out
+        rts
 .ifdef MAP_START2_X                     ; (a co-op build's starts; else all at the first)
 S2X = MAP_START2_X
 S2Y = MAP_START2_Y
