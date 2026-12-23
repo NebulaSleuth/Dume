@@ -361,6 +361,41 @@ standing at E1M1's start, frames counted for 15 s twice by reading
   counters against the fixed view's, and the last build's results read
   from memory afterwards), and the table has them by build.
 
+## The VIC-X maths unit (2026-12-22)
+
+VIC-X v2.0 has a maths unit (X6: 16 x 16 multiply, signed and unsigned,
+and 16 / 16 divide, at `$D061-$D069`). The user's board runs a core,
+`c64vicx-v15f`, that has it and reads `VERSION` $16, `CAP_FEAT` $1E and
+`CAP_FEAT2` $A6. Bit 7 of `CAP_FEAT`, which says `CAP_FEAT2` is valid, is
+clear, so a program that follows the spec's test would think it has no
+unit. A v2.0 build should read $02, $9F and $A0.
+
+- **Detection** (`zone_once`): a test product, $1234 * $5678, with the
+  busy bit given 256 reads. v1 reads $FF there, which is busy and never
+  done, so the product decides, whatever the capability bits say.
+- **What uses it:** `mul16`, `smul16` and `mul8x16`. When the test passes,
+  `zone_once` copies `MATHHW` (99 bytes, run right after HICODE, below
+  RESULTS) and writes a JMP to it at each routine's start. The frame rate
+  then reads `FPS*`. Without the unit nothing changes and nothing is
+  copied. `DUME_NOMATH` (a test) keeps the tables.
+- **Determinism:** these three products are exact either way, so the
+  machines of a match agree whether or not each has the unit. The replay
+  test (E1M6, `DUME_REPLAY`) gives the same 22 checksums with the unit and
+  with `DUME_NOMATH`.
+- **Measured** (VICE, E1M1 test view, one frame at 1 MHz): 7,355,976
+  cycles with the tables, 7,006,346 with the unit (-4.8%). Inclusive,
+  `mul8x16` falls from 268k to 127k cycles and `smul16` from 307k to 105k.
+- **Not done:** `lg` and `exp` are a quarter of the frame. Every caller
+  in the profile draws (textures, projection, rows, scaling, sprites). But
+  their results are not exact, and `point_angle` and `trig` also serve the
+  game. Their products need 32 bits, and the unit divides only 16 by 16. Using
+  the unit there means rewriting each drawing routine's maths and checking
+  it on screen.
+- `build.py`'s check of the program's length was stale. It assumed the
+  overlay was loaded at $6880, ending at $7B3F. The limit is now ONCEMEM's
+  end ($7C00, LD_IN), as the menu's `PRG_END` has it. `zn_next`'s assert
+  now checks the file's real end (MATHHW's).
+
 ## Not measured
 
 - On the board: the REU's byte rate in turbo, the REU fault with bit 7

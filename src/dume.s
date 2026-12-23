@@ -4910,6 +4910,63 @@ smul16:
         .endrepeat
 :       rts
 
+; The same three by the VIC-X maths unit (v2's X6): zone_once (math_once)
+; copies them after HICODE and puts a JMP to them at the start of mul16,
+; smul16 and mul8x16 when a test product comes out right.  The products are
+; exact either way, so the machines of a match agree whichever have the unit.
+; (ma and mb are left as they were: no caller reads them after smul16.)
+MATH_A  = $D061                         ; (vicx-kit hw/v2/vicx.inc: VICX_MATH_*)
+MATH_B  = $D063
+MATH_OP = $D065                         ; W: 0 unsigned, 1 signed multiply; R: bit 7 busy
+MATH_R  = $D066
+.pushseg
+.segment "MATHHW"
+hw_smul16:
+        lda #1                          ; signed
+        bne hw_m
+hw_mul16:
+        lda #0                          ; unsigned
+hw_m:   ldx ma
+        stx MATH_A
+        ldx ma + 1
+        stx MATH_A + 1
+        ldx mb
+        stx MATH_B
+        ldx mb + 1
+        stx MATH_B + 1
+        sta MATH_OP
+:       bit MATH_OP
+        bmi :-
+        lda MATH_R
+        sta mr
+        lda MATH_R + 1
+        sta mr + 1
+        lda MATH_R + 2
+        sta mr + 2
+        lda MATH_R + 3
+        sta mr + 3
+        rts
+hw_mul8x16:
+        ldx ma                          ; A = ma's low byte only
+        stx MATH_A
+        lda #0
+        sta MATH_A + 1
+        ldx mb
+        stx MATH_B
+        ldx mb + 1
+        stx MATH_B + 1
+        sta MATH_OP                     ; (0: unsigned)
+:       bit MATH_OP
+        bmi :-
+        lda MATH_R
+        sta mr
+        lda MATH_R + 1
+        sta mr + 1
+        lda MATH_R + 2
+        sta mr + 2                      ; (mr + 3 as it was)
+        rts
+.popseg
+
 ; lr = 1024 * log2(lv), lv (4 bytes) > 0.  The top byte that is not 0,
 ; with the next two, is shifted so that the leading 1 is at bit 10; the 10
 ; bits under it index the table (dume_conv.LG does the same).

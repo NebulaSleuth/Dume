@@ -57,6 +57,16 @@ NSKILL      = 5
 .else
 .assert __HICODE_RUN__ + __HICODE_SIZE__ <= RESULTS, lderror, "HICODE runs into the results"
 .endif
+.import __MATHHW_LOAD__, __MATHHW_RUN__, __MATHHW_SIZE__
+.assert __MATHHW_SIZE__ > 0 .and __MATHHW_SIZE__ < 256, lderror, "MATHHW: 1 to 255 bytes (zone_once's copy)"
+.assert __MATHHW_RUN__ = __HICODE_RUN__ + __HICODE_SIZE__, lderror, "MATHHW is not right after HICODE"
+.ifdef DUME_PROF
+.assert __MATHHW_RUN__ + __MATHHW_SIZE__ <= PROF, lderror, "MATHHW runs into the profile"
+MT_SMUL = smul16_i                      ; (a profiling build: smul16 counts its time, then this)
+.else
+.assert __MATHHW_RUN__ + __MATHHW_SIZE__ <= RESULTS, lderror, "MATHHW runs into the results"
+MT_SMUL = smul16
+.endif
 OVL_LOAD    = __OVL_LOAD__      ; where the overlay lands when the program is loaded: after ONCE (dume.cfg)
 OVL_RUN     = PREC              ; where it runs
 OVL_ROOM    = $12C0             ; (dume.cfg's OVLMEM: its buffers, SCR, end under the node cache)
@@ -136,6 +146,56 @@ zone_once:
         inx
         cpx #<__HICODE_SIZE__
         bne :-
+        ; The VIC-X maths unit, by what it does rather than by CAP_FEAT2 (a
+        ; core can have it with CAP_FEAT bit 7 clear): $1234 * $5678, its busy
+        ; bit given 256 reads (v1 reads $FF there: busy, never done).  If the
+        ; product is right: MATHHW after HICODE, mul16, smul16 and mul8x16 a
+        ; JMP to it, and the frame rate reads "FPS*".  (DUME_NOMATH, a test:
+        ; the tables whatever the machine has.)
+.ifndef DUME_NOMATH
+        ldx #0                          ; (low bytes first, A then B)
+:       lda @mt_ab,x
+        sta MATH_A,x
+        inx
+        cpx #4
+        bne :-
+        lda #0
+        sta MATH_OP
+        tax                             ; (256 reads)
+:       bit MATH_OP
+        bpl :+
+        dex
+        bne :-
+        beq @nomath
+:       ldx #3
+:       lda MATH_R,x
+        cmp @mt_p,x
+        bne @nomath
+        dex
+        bpl :-
+        ldx #0
+:       lda __MATHHW_LOAD__,x
+        sta __MATHHW_RUN__,x
+        inx
+        cpx #<__MATHHW_SIZE__
+        bne :-
+        ldx #2
+:       lda @mt_j,x
+        sta mul16,x
+        lda @mt_j + 3,x
+        sta MT_SMUL,x
+        lda @mt_j + 6,x
+        sta mul8x16,x
+        dex
+        bpl :-
+        lda #$2A                        ; "*"
+        sta fps_label + 3
+        jmp @nomath
+@mt_ab: .byte $34, $12, $78, $56
+@mt_p:  .byte $60, $00, $26, $06        ; $06260060
+@mt_j:  .byte $4C, <hw_mul16, >hw_mul16, $4C, <hw_smul16, >hw_smul16, $4C, <hw_mul8x16, >hw_mul8x16
+@nomath:
+.endif
         lda #<OVL_LOAD
         sta REU_C64
         lda #>OVL_LOAD
@@ -924,7 +984,7 @@ zn_next:
         lda #$91
         jsr rx
         jmp $080D                       ; its start-up, as from SYS 2061
-.assert * >= OVL_LOAD + __OVL_SIZE__, error, "the next level's program is copied over zn_next while it runs"
+.assert * >= __MATHHW_LOAD__ + __MATHHW_SIZE__, lderror, "the next level's program is copied over zn_next while it runs"   ; (MATHHW: the file's end, dume.cfg)
 @open:  ldx #<uci_c_open
         ldy #>uci_c_open
         lda #3
