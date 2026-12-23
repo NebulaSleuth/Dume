@@ -19,9 +19,10 @@ belong together, and puts in dist/dume-<version>/:
   README.txt            what it needs and how to start it
   LICENSE               GPL-3.0 (Dume)
   FREEDOOM-COPYING.txt  Freedoom's licence: the images hold its data
+  FREEDOOM-CREDITS.txt  Freedoom's contributors, as its licence asks
 
-Freedoom's licence comes from the COPYING.txt of Freedoom's release zip,
-next to freedoom1.wad (or --freedoom-licence); a release is refused without
+Freedoom's licence comes from the COPYING.txt of Freedoom's release zip
+(with its CREDITS.txt), next to freedoom1.wad (or --freedoom-licence); a release is refused without
 it, as the images redistribute Freedoom's data.  The build logs go to
 dist/dume-<version>-logs/.
 """
@@ -98,7 +99,8 @@ F5                  far walls: textured or flat
 Licences
 --------
 Dume is GPL-3.0-or-later (LICENSE).  The REU images hold Freedoom's data,
-which is under its own licence (FREEDOOM-COPYING.txt).
+which is under its own licence (FREEDOOM-COPYING.txt; its contributors
+are in FREEDOOM-CREDITS.txt).
 
 Files
 -----
@@ -224,6 +226,11 @@ def main():
     shutil.copyfile(REPO / "LICENSE", out / "LICENSE")
     if licence.exists():
         shutil.copyfile(licence, out / "FREEDOOM-COPYING.txt")
+        credits = licence.parent / "CREDITS.txt"        # the licence names it
+        if credits.exists():
+            shutil.copyfile(credits, out / "FREEDOOM-CREDITS.txt")
+        elif not (test or args.no_zip):
+            raise SystemExit(f"release: no Freedoom CREDITS.txt next to {licence} (its licence names it)")
     files = sorted(p.name for p in out.iterdir()) + ["README.txt"]
     (out / "README.txt").write_text(README.format(
         version=version, line="=" * (5 + len(version)), board_dir=args.board_dir,

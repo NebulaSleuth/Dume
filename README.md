@@ -92,10 +92,10 @@ image is there, then collects:
 | `dume-e1m1.reu` … `dume-e4m9.reu` | each map's REU image (its program and the menu in it) |
 | `dume.mgl` | the MiSTer launcher: E1M1's image, then the menu |
 | `README.txt` | what it needs and how to start it |
-| `LICENSE`, `FREEDOOM-COPYING.txt` | Dume's licence, and Freedoom's: the images hold its data |
+| `LICENSE`, `FREEDOOM-COPYING.txt`, `FREEDOOM-CREDITS.txt` | Dume's licence, and Freedoom's with its contributors: the images hold its data |
 
-Freedoom's licence is the `COPYING.txt` of Freedoom's release zip, put
-next to `freedoom1.wad` (or `--freedoom-licence`); without it the release
+Freedoom's licence is the `COPYING.txt` of Freedoom's release zip (and
+its `CREDITS.txt`), put next to `freedoom1.wad` (or `--freedoom-licence`); without it the release
 is refused. `--board-dir` sets where on the Ultimate the images are looked
 for last (`DUME_DIR`, `/SD/dume` in a release; the folder `dume.prg` runs
 from and the home folder come first), `--version` the name, `--maps
