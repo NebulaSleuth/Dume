@@ -88,10 +88,10 @@ def dume_program(prg, menu):
         (BUILD / reu_file()).write_bytes(image)
 
 
-# The levels the menu's MULTIPLAYER line offers: those that are one zone in a
-# co-op build (notes/dume-multiplayer.md, stage 4), until zones are agreed
-# between machines.  The first E2M2, as the board was tested with it.
-COOP_LEVELS = ["E2M2", "E1M8", "E2M8", "E3M1", "E3M2", "E3M6", "E3M8"]
+# The levels the menu's MULTIPLAYER line offers: every level a co-op build
+# can make (notes/dume-multiplayer.md, stage 7: the zone is the one all the
+# players are in), E1M1 first, where quick match starts.
+COOP_LEVELS = dume_conv.coop_levels()   # every level a co-op build can make, in game order (zones by agreement)
 
 
 def relay():

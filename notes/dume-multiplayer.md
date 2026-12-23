@@ -1655,3 +1655,83 @@ bridge back to 0 sockets each time.
 **Still open:** stage 7 (zones by agreement) before the 28 multi-zone
 levels can be played in a match; deathmatch; the package in the board's
 play folder `/SD/vicx-demos` (the user's call: it holds the old menu).
+
+## Stage 7, zones by agreement: done in VICE (2026-12-23)
+
+**Decided by the user (2026-12-23).**
+- A teleporter into another zone takes **every player along** (the whole
+  group lands at its destination, and the zone switches).
+- A player who dies when the group is past the start's zone comes back
+  **beside a player who is alive** (every level's starts are in zone 0).
+- A player at a zone's edge is **stopped there**, without a message, until
+  the others are across.
+
+**The design.**
+- `zn_agree` (after every step, in place of the local player's check):
+  the zone changes only when every living player is out of this zone's
+  home sectors and in the same zone's. The dead do not count. Until then
+  the one in front can step into the next zone's sectors this zone holds,
+  and no further: a cell of no sector stops a move (`try_xy`).
+- `zn_fix` (the end of every zone switch): every player's `vsec` in the
+  new zone's numbering. Before, only the working set's was, and the other
+  players kept the old zone's sector numbers.
+- `tp_all` (a teleporter into another zone): the other players get its
+  destination (x, y, angle; the fractions 0), then the zone switches.
+- `rs_here` (a respawn): the start if it is home in the zone loaded, else
+  the place of the first other player alive; with nobody alive, the start.
+- Every machine of a match reads the same records, so every machine
+  switches at the same step. A co-op image played alone works as before.
+
+**Memory** (the co-op network build had 15 bytes of MAIN, 6 of overlay):
+- `zn_agree` runs under the KERNAL after the vertex cache (`$FFC0`,
+  58 bytes there, segment KCODE), `tp_all` after the node cache (`$97C0`,
+  64 bytes, segment GCODE). Both are copied there by `zone_once`, and
+  their asserts check both ends.
+- `zn_fix` and `rs_here` are in the overlay, whose room is now the piece
+  records' whole room (`$1340`, was `$12C0`).
+- The program file may end at `$7E00` (ONCEMEM, the menu's `PRG_END`,
+  `build.py`): nothing uses LD_IN (`$7C00`) before `zone_once` has copied
+  the file's parts out (`load_data` only checks the REU's signature, or
+  has the Ultimate load the REU). `rx` and `zn_next`, which copy the next
+  level's program over this one, are asserted past the file's end.
+- The main loop's check (now a `jsr zn_agree`) gave MAIN back 11 bytes.
+  Every co-op level builds with 15 to 31 bytes of MAIN free, HICODE ends
+  by `$CEEE` (E3M7), and the overlay is `$132E` of `$1340`.
+
+**The levels.** 34 of the 36 build as co-op images (`dume_conv.coop_levels`,
+`build.py`'s `COOP_LEVELS`, `pkg/pkg-build.sh`): E4M7 and E4M9 do not
+(120 and 72 zones with the co-op things, 48 at most). The chain in a
+co-op build skips them (`next_map`: E4M6 goes to E4M8; E4M9 is a secret
+level, which the chain never reaches). Quick match starts at E1M1, as the
+user decided on 2026-12-20, and ROOM's LEVEL line has all 34.
+
+**Tested in VICE.**
+- E2M3 co-op (`DUME_P2TEST`, the scripted player held still, the sectors
+  poked): one player out of the zone, no switch; the two out to different
+  zones, none; both out to zone 1, the switch (and the local player's
+  sector looked up again); the second player killed in zone 1, back at
+  the first one's place with 100 health.
+- E2M3 co-op, a teleporter into another zone (line 1376, zone 1 to zone
+  0; the test start in front of it, the zone forced to 1 by poked
+  sectors, the door it is behind opened by its ceiling): the scripted
+  player walks into it, and at that step both players are at its
+  destination (352, 32), the zone is 0 and both have the destination's
+  sector. A death in zone 1 came back beside the other player there too.
+- The E1M6 replay (one player): the same 22 checksums as before.
+- Co-op E1M6 (`DUME_NETTEST`, the same inputs with slot 0 and slot 1
+  local, `me.sh`): all 88 checksums the same, after the fix below.
+
+**A desync found on the way (fixed, fa0e39b).** The co-op replay parted
+at step 930, before stage 7's code too. During `world_tick` the working
+set is the local player; when a monster hurt it, `hurt` changed only the
+working set, and its record (which `mon_delta` reads to pick each
+monster's nearest player alive) waited for `pl_after`. So on the machine
+whose player died, the monsters after the killing one still saw it alive
+and went for it, while on the others they went for someone else. `hurt`
+now writes the record at once. This may be the desync the user saw in a
+match (2026-12-20).
+
+**Not tested yet:** a two-machine match on a level of several zones
+(quick match now starts at E1M1, which is one zone; E1M2 is three), and
+the chain from a one-zone level into one of several on the board.
+

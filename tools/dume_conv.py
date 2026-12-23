@@ -833,14 +833,28 @@ MENU_X = 0xFF0000                # the menu (build.py, dume_menu.s), for run/sto
 DATA_END = OVL_X
 
 
+COOP_SKIP = {"E4M7", "E4M9"}      # too many zones for a co-op build (its things: 120 and 72 zones of 48)
+
+
+def coop_levels():
+    """the levels a co-op build can make (dume-mp-eXmY.reu), in game order:
+    the menu's MULTIPLAYER levels (quick match starts at the first)"""
+    return [f"E{e}M{k}" for e in range(1, 5) for k in range(1, 10) if f"E{e}M{k}" not in COOP_SKIP]
+
+
 def next_map(name):
-    """the map the exit leads to (the secret exits are not done): None after E4M8"""
+    """the map the exit leads to (the secret exits are not done): None after E4M8;
+    in a co-op build, the next one a co-op build can make (COOP_SKIP)"""
     e, k = int(name[1]), int(name[3])
     if k == 9:
-        return f"E{e}M{ {1: 4, 2: 6, 3: 7, 4: 3}[e] }"
-    if k == 8:
-        return f"E{e + 1}M1" if e < 4 else None
-    return f"E{e}M{k + 1}"
+        nxt = f"E{e}M{ {1: 4, 2: 6, 3: 7, 4: 3}[e] }"
+    elif k == 8:
+        nxt = f"E{e + 1}M1" if e < 4 else None
+    else:
+        nxt = f"E{e}M{k + 1}"
+    if COOP and nxt in COOP_SKIP:
+        return next_map(nxt)
+    return nxt
 
 
 def reu_name(name):

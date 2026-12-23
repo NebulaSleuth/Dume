@@ -21,7 +21,7 @@
 ; level (MP_LV's first), the same for every quick-match player.  ROOM's
 ; lines are the name, the room's code (the relay's group: every player in a
 ; match types the same, which is how they agree on the level) and the
-; level (MP_LV, those that are one zone in co-op).  The first time one of
+; level (MP_LV: every level a co-op build makes, E1M1 first).  The first time one of
 ; those lines is chosen, VICX.ID (the name and the relay's token
 ; for it) and VICX.RLY (the relay, host[:port]) are read where every VIC-X
 ; game looks for them: the root of /SD, /Usb0, /Usb1, else the home folder.

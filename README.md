@@ -97,9 +97,14 @@ ammunition, 4 and 5 make monsters attack more often, 5 also faster and with
 double ammunition, and its dead monsters rise again). Its MULTIPLAYER line opens a
 page whose QUICK MATCH and ROOM lines play a co-op level with others over
 the relay (BACK or run/stop returns to the main page). QUICK MATCH needs only a name: it joins the first
-open match of Dume on the relay, at the first co-op level. ROOM is for
+open match of Dume on the relay, at E1M1. ROOM is for
 friends: type a name and a room code (every player in a match types the
-same one), pick the level, and play. The co-op images are
+same one), pick the level, and play. A match plays every level but E4M7
+(and the secret E4M9), and goes on from one to the next as the game does,
+E4M6 to E4M8. A level of several zones keeps the group together: the next
+zone loads only when everyone is in it (until then the one in front waits
+at its edge), a teleporter into another zone takes everyone along, and a
+player who dies comes back beside one who is alive. The co-op images are
 `dume-mp-eXmY.reu` (built with `DUME_COOP=1` and `DUME_NET` in
 `VICX_DEMO_DEFS`). The name is read from and saved to `VICX.ID`, and the
 relay can be changed with `VICX.RLY` (one line, `host[:port]`). Both are
