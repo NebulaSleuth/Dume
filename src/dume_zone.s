@@ -57,15 +57,10 @@ NSKILL      = 5
 .else
 .assert __HICODE_RUN__ + __HICODE_SIZE__ <= RESULTS, lderror, "HICODE runs into the results"
 .endif
-.import __MATHHW_LOAD__, __MATHHW_RUN__, __MATHHW_SIZE__
-.assert __MATHHW_SIZE__ > 0 .and __MATHHW_SIZE__ < 256, lderror, "MATHHW: 1 to 255 bytes (zone_once's copy)"
-.assert __MATHHW_RUN__ = __HICODE_RUN__ + __HICODE_SIZE__, lderror, "MATHHW is not right after HICODE"
-.ifdef DUME_PROF
-.assert __MATHHW_RUN__ + __MATHHW_SIZE__ <= PROF, lderror, "MATHHW runs into the profile"
-MT_SMUL = smul16_i                      ; (a profiling build: smul16 counts its time, then this)
-.else
-.assert __MATHHW_RUN__ + __MATHHW_SIZE__ <= RESULTS, lderror, "MATHHW runs into the results"
-MT_SMUL = smul16
+.import __MATHHW_LOAD__, __MATHHW_SIZE__
+.ifndef DUME_PROF
+.assert __MATHHW_SIZE__ <= smul16 - mul16, lderror, "MATHHW is copied over mul16: it must end before smul16"
+.assert mul16 - mul8x16 >= 3 .and smul16 - mul16 >= 3, lderror, "no room for the JMPs to MATHHW"
 .endif
 OVL_LOAD    = __OVL_LOAD__      ; where the overlay lands when the program is loaded: after ONCE (dume.cfg)
 OVL_RUN     = PREC              ; where it runs
@@ -149,10 +144,11 @@ zone_once:
         ; The VIC-X maths unit, by what it does rather than by CAP_FEAT2 (a
         ; core can have it with CAP_FEAT bit 7 clear): $1234 * $5678, its busy
         ; bit given 256 reads (v1 reads $FF there: busy, never done).  If the
-        ; product is right: MATHHW after HICODE, mul16, smul16 and mul8x16 a
-        ; JMP to it, and the frame rate reads "FPS*".  (DUME_NOMATH, a test:
-        ; the tables whatever the machine has.)
-.ifndef DUME_NOMATH
+        ; product is right: MATHHW over the table mul16, mul8x16 and smul16 a
+        ; JMP into it, and the frame rate reads "FPS*".  (DUME_NOMATH, a test,
+        ; and a profiling build, whose smul16 is laid out otherwise: the
+        ; tables whatever the machine has.)
+.if .not (.defined(DUME_NOMATH) .or .defined(DUME_PROF))
         ldx #0                          ; (low bytes first, A then B)
 :       lda @mt_ab,x
         sta MATH_A,x
@@ -175,16 +171,14 @@ zone_once:
         bpl :-
         ldx #0
 :       lda __MATHHW_LOAD__,x
-        sta __MATHHW_RUN__,x
+        sta mul16,x
         inx
         cpx #<__MATHHW_SIZE__
         bne :-
         ldx #2
 :       lda @mt_j,x
-        sta mul16,x
+        sta smul16,x
         lda @mt_j + 3,x
-        sta MT_SMUL,x
-        lda @mt_j + 6,x
         sta mul8x16,x
         dex
         bpl :-
@@ -193,7 +187,8 @@ zone_once:
         jmp @nomath
 @mt_ab: .byte $34, $12, $78, $56
 @mt_p:  .byte $60, $00, $26, $06        ; $06260060
-@mt_j:  .byte $4C, <hw_mul16, >hw_mul16, $4C, <hw_smul16, >hw_smul16, $4C, <hw_mul8x16, >hw_mul8x16
+@mt_j:  .byte $4C, <(mul16 + hw_smul16 - hw_mul16), >(mul16 + hw_smul16 - hw_mul16)
+        .byte $4C, <(mul16 + hw_mul8x16 - hw_mul16), >(mul16 + hw_mul8x16 - hw_mul16)
 @nomath:
 .endif
         lda #<OVL_LOAD

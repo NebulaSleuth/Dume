@@ -4910,23 +4910,26 @@ smul16:
         .endrepeat
 :       rts
 
-; The same three by the VIC-X maths unit (v2's X6): zone_once (math_once)
-; copies them after HICODE and puts a JMP to them at the start of mul16,
-; smul16 and mul8x16 when a test product comes out right.  The products are
-; exact either way, so the machines of a match agree whichever have the unit.
-; (ma and mb are left as they were: no caller reads them after smul16.)
+; The same three by the VIC-X maths unit (v2's X6): zone_once (when a test
+; product comes out right) copies this over the table mul16, which is not
+; used any more then, and puts a JMP to it at mul8x16 and smul16.  The code
+; has only relative branches, so it runs where it is copied; hw_mul16 is
+; its first byte (mul16's start), and it must end before smul16 (its JMP).
+; The products are exact either way, so the machines of a match agree
+; whichever have the unit.  (ma and mb are left as they were: no caller
+; reads them after smul16.)
 MATH_A  = $D061                         ; (vicx-kit hw/v2/vicx.inc: VICX_MATH_*)
 MATH_B  = $D063
 MATH_OP = $D065                         ; W: 0 unsigned, 1 signed multiply; R: bit 7 busy
 MATH_R  = $D066
 .pushseg
 .segment "MATHHW"
-hw_smul16:
-        lda #1                          ; signed
-        bne hw_m
 hw_mul16:
         lda #0                          ; unsigned
-hw_m:   ldx ma
+        .byte $2C                       ; (bit abs: skips the lda #1)
+hw_smul16:
+        lda #1                          ; signed
+        ldx ma
         stx MATH_A
         ldx ma + 1
         stx MATH_A + 1

@@ -374,8 +374,13 @@ unit. A v2.0 build should read $02, $9F and $A0.
   busy bit given 256 reads. v1 reads $FF there, which is busy and never
   done, so the product decides, whatever the capability bits say.
 - **What uses it:** `mul16`, `smul16` and `mul8x16`. When the test passes,
-  `zone_once` copies `MATHHW` (99 bytes, run right after HICODE, below
-  RESULTS) and writes a JMP to it at each routine's start. The frame rate
+  `zone_once` copies `MATHHW` (98 bytes) over the table `mul16`, which is
+  dead code by then, and writes a JMP into it at `mul8x16` and `smul16`.
+  The code has only relative branches, so it runs where it is copied, and
+  it takes no memory of its own: the first version ran after HICODE, and
+  on E2M3 and E3M6, whose variables are larger, it ran into RESULTS. A
+  profiling build keeps the tables, because its `smul16` is laid out
+  differently. The frame rate
   then reads `FPS*`. Without the unit nothing changes and nothing is
   copied. `DUME_NOMATH` (a test) keeps the tables.
 - **Determinism:** these three products are exact either way, so the
