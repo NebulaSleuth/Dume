@@ -48,6 +48,8 @@
 ;   F1              detail: automatic, high, low
 ;   F3              window: narrow (128 columns of the 160; it starts so), full
 ;   F5              far walls: textured (it starts so), or flat, in their texture's average colour
+;   F               the frame rate on the top row, or not (it starts off); in a match the top
+;                   row has each player's name in its colour
 ;   + and -         test: the frame rate at which automatic detail goes low (walls two columns wide):
 ;                   + keeps high detail down to a lower rate, - goes low sooner
 ;   X               test: monsters in full detail when the walls are in low (it starts so), or as the walls
@@ -280,10 +282,38 @@ nstep   = $E5                   ; the game's steps: still to run before this fra
 vfdraw  = $E6                   ; the VIC-X frame the last frame's steps were worked out at,
 fdt     = $E7                   ; VIC-X frames since the last frame (8 at most: detail_tick),
 inp     = $E8                   ; the step's input byte (INP_*)
+tpx     = $E9                   ; mon_delta's player: x, y, angle (md_one)
+tpy     = $EB
+tang    = $ED
+
+.if .defined(DUME_JOYTEST) .or .defined(TEST_KIT)
+TEST_TEXTLESS = 1               ; (test builds: the overlay's texts left out, for room)
+.endif
+
+; the players (stage 3 of notes/dume-multiplayer.md): records for NPL of
+; them, the local one in the working set (px ... dmgt) between steps
+.ifdef DUME_PROF
+NPL       = 1                   ; (a profiling build is short of room: one)
+.else
+NPL       = 4
+.endif
+
+.if NPL > 1
+; The players' arrays, in the cassette buffer ($0340-$03FF: nothing uses it
+; while the game runs; the menu's trampoline is there only before it starts).
+pl_rec  = $0340                 ; the players' records (PL_FIELDS), NPL * RECL
+pl_on   = pl_rec + 4 * 22       ; 1: the slot plays
+pl_inp  = pl_on + 4             ; its step's input byte
+pl_th   = pl_inp + 4            ; the thing it is drawn as (another player)
+msave   = pl_th + 4             ; mon_delta's nearest so far (mdx ... mdist)
+mbest   = msave + 10
+.assert mbest + 2 <= $0400, error, "the players' arrays run past the cassette buffer"
+.endif
 
 ; the game's steps
-.if .not (.defined(DUME_PROF) .or .defined(DUME_BENCH))
-DUME_RISE = 1                   ; skill 5's monsters rise again (dume_level.s): not in the measuring builds
+.if .not (.defined(DUME_PROF) .or .defined(DUME_BENCH) .or .defined(DUME_NET))
+DUME_RISE = 1                   ; skill 5's monsters rise again (dume_level.s): not in the measuring
+                                ; builds, nor the network's (a match plays at skill 3)
 .endif
 .ifndef STEP_DT                         ; (a build may set them: STEP_DT=8 STEP_SLOW=1 is the old game in VICE)
 STEP_DT   = 4                   ; VIC-X frames a step: 15 a second at 60 Hz (the board)
@@ -291,6 +321,49 @@ STEP_DT   = 4                   ; VIC-X frames a step: 15 a second at 60 Hz (the
 STEP_MAX  = 32 / STEP_DT        ; steps at most before a frame: slower than 1.9 frames a second the game slows
 .ifndef STEP_SLOW
 STEP_SLOW = 8 / STEP_DT         ; DUME_SLOW and DUME_JOYTEST: steps a frame, whatever the time (VICE: 8 VIC-X frames, as before)
+.endif
+
+; the network (stage 5 of notes/dume-multiplayer.md): the steps come from
+; the relay into a ring.  DUME_NETTEST (VICE, with DUME_REPLAY and
+; DUME_JOYTEST) fills it from the scripts instead, late and out of order.
+.ifdef DUME_NETTEST
+DUME_NET = 1
+.if .not (.defined(DUME_REPLAY) .and .defined(DUME_JOYTEST))
+.error "DUME_NETTEST needs DUME_REPLAY and DUME_JOYTEST"
+.endif
+.endif
+.ifdef DUME_NET
+.include "dume_net.inc"         ; RELAY_HOST, RELAY_PORT, NET_NAME, NET_GROUP (build.py)
+.assert NPL = 4, error, "the network needs 4 player records"
+RING      = 32                  ; steps held ahead (a power of 2)
+RING_SH   = 5                   ; (its log 2: a step's tag is step >> RING_SH)
+.ifndef NET_DELAY
+NET_DELAY = 2                   ; the input delay (START's, over the relay)
+.endif
+; What a level's end leaves the next level's program (and the same level
+; again), in page 2 after CARRY (nothing of the KERNAL's, BASIC's or the
+; kit's start-up is there): how the level ended, START's names and every
+; player's kit (pstat's 8, the keys 0), slots 0-3.
+NCARRY    = $02B0
+NC_NAMES  = NCARRY + 1
+NC_KITS   = NC_NAMES + 32
+.assert NC_KITS + 32 <= $0300, error, "NCARRY runs into the KERNAL's vectors"
+NAME_W    = 8                   ; a name's columns on the top row: slot * 8 (the frame rate at 32)
+NC_SOCK   = NC_KITS + 32        ; NC_JOIN and NC_KIT: the socket, left open for the next level
+.assert NC_SOCK < $0300, error, "NCARRY runs into the KERNAL's vectors"
+NC_ALONE  = $D0                 ; a game alone: the next level is alone too
+NC_JOIN   = $D1                 ; a match the relay ended early: the next joins, no kits
+NC_KIT    = $D3                 ; a match to the level's end: the next joins, the kits by name
+; The menu's MULTIPLAYER line (dume_menu.s) leaves the relay's HELLO and
+; OPEN_UDP here, made from the name, group and token (VICX.ID) and the
+; relay (VICX.RLY): "MP", HELLO's 34 bytes (no cookie), then the command
+; (its length first, as u_do takes it).  A level loaded without the menu
+; (a test) puts the build's own there (net_lobby).  Kept for the next
+; level; the KERNAL's page, not touched once the game runs ($02A6 is).
+NB        = $0200
+NB_HELLO  = NB + 2
+NB_OPEN   = NB_HELLO + 34
+.assert NB_OPEN + 5 + 63 + 1 <= $0277, error, "the menu's block runs into the keyboard buffer"
 .endif
 
 ; the input byte (bit set: pressed)
@@ -337,7 +410,11 @@ main:
         jsr once
         jsr setup
         lda #1                          ; the narrow window to begin with (F3 changes it)
+.ifdef TEST_WIDE
+        lda #0                          ; (a test build's: the full window)
+.endif
         sta narrow
+        lda #1
         sta sprfull                     ; monsters in full detail (X changes it)
         lda #10                         ; automatic detail: low at 6 frames a second (+ and - change it)
         sta dlow
@@ -363,7 +440,7 @@ nmi:    rti
 ; frame IRQ; a new sound takes the voice with the least left to play.
 ; (Samples through the volume register were tried: static on the C64U's SID.
 ; A profiling or benchmark build has no room, and no use for sounds.)
-.if .defined(DUME_PROF) .or .defined(DUME_BENCH)
+.if .defined(DUME_PROF) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST)
 snd_tick: rts
 snd_play: rts
 SND_PISTOL = 0
@@ -609,7 +686,7 @@ prof_n: .byte 0
 .segment "ONCE"
 once:
         jsr zone_once                   ; (first: the overlay is where the game's tables go)
-.if .not (.defined(DUME_PROF) .or .defined(DUME_BENCH))
+.if .not (.defined(DUME_PROF) .or .defined(DUME_BENCH) .or .defined(DUME_JOYTEST))
         ldx #14                         ; the sounds: the voices quiet, pulses square, full volume
 :       lda #0
         sta $D404,x
@@ -793,7 +870,8 @@ setup:
         ; image (tables and the map) and things (dume_zone.s)
         jsr ovl_get
         jsr ovl_level
-        ; the text screen: blank, white, the title on the top row
+        ; the text screen: blank, white (the top row: the frame rate on F,
+        ; a match's names)
         ldx #0
 :       lda #$20
         sta $0400,x
@@ -810,7 +888,6 @@ setup:
         lda #0
         sta $D020
         sta $D021
-        PRINT_AT 0, title
         lda #$1B                        ; text mode, 25 rows
         sta $D011
         lda #$15
@@ -842,6 +919,10 @@ setup:
         sta dispbuf
         ; the flip: at the start of each frame VIC-X raises IRQ_STAT bit 2;
         ; the handler shows the buffer waiting to be shown (port 1 only)
+.ifdef DUME_NET
+        lda #NM_OFF                     ; (the variables are not cleared: no relay
+        sta nmode                       ; commands from the IRQ until the lobby)
+.endif
         lda #<irq
         sta $FFFE
         lda #>irq
@@ -877,7 +958,7 @@ to_start:
 :       sta vsec
         rts
 
-title:  .byte "DUME  ", 0
+showfps: .byte 0                        ; 1: the frame rate on the top row (F; a new program: off)
 
 ; --- the frame ---------------------------------------------------------------------
 ; One frame: draw it (records), let the last frame's lists finish, show
@@ -896,8 +977,10 @@ frame:
         jsr kick
         ldx #R_TKICK
         jsr tadd
+        lda showfps                     ; the frame rate on the top row: F (detail_keys)
+        beq :+
         jsr cpu_end
-        ; counters
+:       ; counters
         clc                             ; (with what was drawn early: flush)
         lda nf
         adc fl_nf
@@ -985,7 +1068,11 @@ irq:    pha
         pla
         tax
         lda pendok
+.ifdef DUME_NET
+        beq @net
+.else
         beq @out
+.endif
         txa
         pha
         ldx pendbuf
@@ -1006,6 +1093,13 @@ irq:    pha
         sta pendok
         pla
         tax
+.ifdef DUME_NET
+@net:   txa                             ; one command to the relay, after the flip
+        pha
+        jsr net_irq                     ; (keeps Y)
+        pla
+        tax
+.endif
 @out:   pla
         sta $01
         pla
@@ -1442,13 +1536,9 @@ render2:
         clc
         adc #1
         sta pwid
-        lda #0                          ; no sprite records yet, nothing aimed at
+        lda #0                          ; no sprite records yet
         sta nsp
         sta nsp + 1
-        sta aim_S
-        sta aim_S + 1
-        lda #$FF
-        sta aim_th
         lda #<(SPREC + MAXS * 11)
         sta sprp
         lda #>(SPREC + MAXS * 11)
@@ -4820,6 +4910,66 @@ smul16:
         .endrepeat
 :       rts
 
+; The same three by the VIC-X maths unit (v2's X6): zone_once (when a test
+; product comes out right) copies this over the table mul16, which is not
+; used any more then, and puts a JMP to it at mul8x16 and smul16.  The code
+; has only relative branches, so it runs where it is copied; hw_mul16 is
+; its first byte (mul16's start), and it must end before smul16 (its JMP).
+; The products are exact either way, so the machines of a match agree
+; whichever have the unit.  (ma and mb are left as they were: no caller
+; reads them after smul16.)
+MATH_A  = $D061                         ; (vicx-kit hw/v2/vicx.inc: VICX_MATH_*)
+MATH_B  = $D063
+MATH_OP = $D065                         ; W: 0 unsigned, 1 signed multiply; R: bit 7 busy
+MATH_R  = $D066
+.pushseg
+.segment "MATHHW"
+hw_mul16:
+        lda #0                          ; unsigned
+        .byte $2C                       ; (bit abs: skips the lda #1)
+hw_smul16:
+        lda #1                          ; signed
+        ldx ma
+        stx MATH_A
+        ldx ma + 1
+        stx MATH_A + 1
+        ldx mb
+        stx MATH_B
+        ldx mb + 1
+        stx MATH_B + 1
+        sta MATH_OP
+:       bit MATH_OP
+        bmi :-
+        lda MATH_R
+        sta mr
+        lda MATH_R + 1
+        sta mr + 1
+        lda MATH_R + 2
+        sta mr + 2
+        lda MATH_R + 3
+        sta mr + 3
+        rts
+hw_mul8x16:
+        ldx ma                          ; A = ma's low byte only
+        stx MATH_A
+        lda #0
+        sta MATH_A + 1
+        ldx mb
+        stx MATH_B
+        ldx mb + 1
+        stx MATH_B + 1
+        sta MATH_OP                     ; (0: unsigned)
+:       bit MATH_OP
+        bmi :-
+        lda MATH_R
+        sta mr
+        lda MATH_R + 1
+        sta mr + 1
+        lda MATH_R + 2
+        sta mr + 2                      ; (mr + 3 as it was)
+        rts
+.popseg
+
 ; lr = 1024 * log2(lv), lv (4 bytes) > 0.  The top byte that is not 0,
 ; with the next two, is shifted so that the leading 1 is at bit 10; the 10
 ; bits under it index the table (dume_conv.LG does the same).
@@ -5621,22 +5771,78 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         jsr turbo_on
         jsr ovl_get                     ; a new game (in the overlay)
         jsr ovl_init
+.ifdef DUME_NET
+        jsr net_start
+.ifndef DUME_NETTEST
+        jsr net_lobby                   ; the relay's lobby, to START (or alone)
+.endif
+.endif
         jsr time_now
-@loop:  jsr steps_due
+@loop:
+.if .defined(DUME_NET) .and .not .defined(DUME_NETTEST)
+        ; In a match the relay is the clock: every step it has sent is played
+        ; at once (net_due), none held back, and the stick read again while
+        ; none is in, so what is drawn is as new as the relay's steps.
+        lda nmode
+        beq @clk
+        lda #0                          ; (net_alone, if the match ends in net_mail: nothing yet)
+        sta nstep
         jsr keys
         jsr inp_read
-@step:  MOV16 px, opx
-        MOV16 py, opy
-        jsr move
-        jsr game_tick
+        jsr linp_set
+        jsr net_due
+        lda nstep
+        beq @loop
+        jsr frame_dt
+        jmp @step
+@clk:
+.endif
+        jsr steps_due
+.ifdef DUME_NET
+.ifndef DUME_NETTEST
+        jsr keys
+        jsr inp_read                    ; what this machine sends
+        jsr linp_set
+.endif
+        jsr net_due                     ; no more than the ring holds
+        lda nstep
+        beq @loop                       ; none yet: wait, nothing new to draw
+.endif
+.if .not (.defined(DUME_NET) .and .not .defined(DUME_NETTEST))
+        jsr keys
+.endif
+.if .defined(DUME_NET)
+@step:  jsr ring_take                   ; every player's byte from the ring
+.elseif .defined(DUME_REPLAY)
+@step:  jsr inp_read                    ; (a replay test: each step's own byte from the script)
+.else
+        jsr inp_read
+@step:
+.endif
+        jsr pl_steps
+.ifdef DUME_NET
+        jsr net_sum
+.ifdef DUME_DUMP
+        jsr dump_maybe
+.endif
+.endif
+.ifdef DUME_REPLAY
+        jsr rp_sum
+.endif
+.if NPL > 1
+        jsr zn_agree                    ; the zone the players are in, when they all are (dume_zone.s)
+.else
         ldx vsec                        ; not a home sector of the zone: the zone it is home in
         lda sec_flags,x
         lsr
         beq :+
         jsr zone_go
         jsr time_now                    ; (the time the switch took is not played)
-:       lda gstate
+:
+.endif
+        lda gstate
         bne @end
+.ifndef DUME_NET                        ; (the ring has a byte a step)
         lda inp                         ; a weapon's pick and use: once
         and #$FF ^ INP_USE
         tax
@@ -5645,17 +5851,23 @@ play:   lda #8 + 3 * R_SIZE             ; play frames count into a 4th block
         bne :+
         ldx #0
 :       stx inp
+.endif
         dec nstep
         bne @step
         jsr detail_tick
         jsr hud
-.ifndef DUME_PROF
-        jsr seen_clear
-.endif
         jsr zero_stats
         jsr frame
         jmp @loop
-@end:   jsr ovl_fetch                   ; the end screen (in the overlay)
+.ifdef DUME_REPLAY
+@end:   jmp rp_stop
+.else
+@end:
+.ifdef DUME_NET
+        jsr net_end                     ; RESULT, END, the kits kept, the socket closed
+.endif
+.endif
+        jsr ovl_fetch                   ; the end screen (in the overlay)
         jsr ovl_done
         lda gstate                      ; the exit: the next level, where there is one to load
         cmp #1
@@ -5733,7 +5945,13 @@ steps_due:
         adc t0
         sta vflast
         lda t0
-        tax
+        jmp fdt_at
+.endif
+
+; fdt: the VIC-X frames since the last call (8 at most), now (A at fdt_at).
+frame_dt:
+        lda VICX_FRAME
+fdt_at: tax
         sec
         sbc vfdraw
         stx vfdraw
@@ -5742,7 +5960,6 @@ steps_due:
         lda #8
 :       sta fdt
         rts
-.endif
 
 ; inp: the input byte from joystick 2 and the keys.
 inp_read:
@@ -5788,23 +6005,1725 @@ inp_read:
 inp_key: .byte K_CBM, K_LEFT, K_RIGHT
 inp_bit: .byte INP_SIDE, INP_SIDE | INP_LEFT, INP_SIDE | INP_RIGHT
 
-; Monsters drawn in the last frame have seen the viewer (th_st bit 7) for
-; all the steps before the next: things_tick keeps it; here it goes.
-.ifndef DUME_PROF
-seen_clear:
-        ldy #MAP_MAXTH - 1
-:       lda th_st,y
-        and #$7F
-        sta th_st,y
-        dey
-        cpy #$FF
-        bne :-
+; --- the players ---------------------------------------------------------------------
+; A step: every player that is on (pl_on) moves by its input byte (pl_inp;
+; the local player's, slot me, is inp) and does its own part (pl_tick), in
+; slot order, each in the working set in turn; then the world's part
+; (world_tick) with the local player in the working set; then (pl_after)
+; the dead come back at their starts (co-op) and the others' things follow
+; them.  Monsters go for the nearest player alive (mon_delta, tgt), and
+; hurt it through its record (hurt).
+.if NPL > 1
+pl_steps:
+.ifndef DUME_NET                        ; (with the network: ring_take)
+.ifdef DUME_P2TEST
+        jsr p2_feed
+.endif
+        lda inp
+        ldx me
+        sta pl_inp,x
+.endif
+        jsr pl_out
+        ldx #0
+@p:     stx pl_i
+.ifdef DUME_NET
+        stx ksrc                        ; (a monster its shot kills is its)
+.endif
+        lda pl_on,x
+        beq @n
+        jsr pl_in
+        ldx pl_i
+        lda pl_inp,x
+        sta pinp
+        MOV16 px, opx
+        MOV16 py, opy
+        jsr move
+        jsr pl_tick
+        ldx pl_i
+        jsr pl_out
+@n:     ldx pl_i
+        inx
+        cpx #NPL
+        bne @p
+        ldx me
+        jsr pl_in
+        jsr world_tick
+; The dead come back (co-op: none while the level ends), the others' things
+; follow them.
+pl_after:
+        ldx me
+        jsr pl_out
+        ldx #NPL - 1
+@p:     stx pl_i
+        lda pl_on,x
+        beq @n
+        ldy pl_ofs,x
+        lda pl_rec + F_HEALTH,y
+        bne @alive
+        lda gstate
+        bne @alive
+        jsr ovl_fetch                   ; (in the overlay: respawn_ovl)
+        ldx pl_i
+        jsr ovl_respawn
+@alive: ldx pl_i                        ; every player's thing, the local one's too: the
+        jsr pl_thing                    ; things are in the checksum, so every machine keeps
+                                        ; the same (the local one is not drawn: it is at the
+                                        ; eye, too near, spr_thing)
+@n:     ldx pl_i
+        dex
+        bpl @p
+        ldx me
+; Player X's record into the working set (pl_in, cur = X), or the working
+; set into it (pl_out).
+pl_in:  stx cur
+        clc
+        .byte $24                       ; (bit zp: skips the sec)
+pl_out: sec
+        ror pl_dir
+        lda pl_ofs,x
+        tax
+        lda #0
+        sta t5
+@l:     ldy t5
+        lda pl_alo,y
+        sta t6
+        lda pl_ahi,y
+        sta t7
+        ldy #0
+        bit pl_dir
+        bmi @o
+        lda pl_rec,x
+        sta (t6),y
+        jmp @nx
+@o:     lda (t6),y
+        sta pl_rec,x
+@nx:    inx
+        inc t5
+        lda t5
+        cmp #RECL
+        bne @l
         rts
+.define PL_FIELDS px, px + 1, py, py + 1, ang, ang + 1, pxf, pyf, vsec, health, armour, bullets, shells, pkeys, wowned, weapon, rockets, wtime, wlate, flasht, suit, dmgt
+pl_alo: .lobytes PL_FIELDS
+pl_ahi: .hibytes PL_FIELDS
+RECL     = 22                   ; a record's bytes
+F_VSEC   = 8                    ; (vsec's place in it)
+F_HEALTH = 9                    ; (health's place in it)
+pl_ofs: .byte 0, RECL, 2 * RECL, 3 * RECL
+.assert RECL = 22 .and NPL <= 4, error, "pl_rec's room ($0340) is for 4 records of 22"
+
+; Player X's thing (another player, drawn as a thing): where it is now.
+pl_thing:
+        ldy pl_th,x
+        lda th_kind,y
+        cmp #TK_PLAYER
+        beq @has
+        stx pl_i
+        jsr spare_find                  ; (none yet, or a zone switch dropped it)
+        bcs @out
+        txa
+        tay
+        ldx pl_i
+        sta pl_th,x
+        lda #TK_PLAYER
+        sta th_kind,y
+@has:   lda pl_ofs,x
+        tax
+        lda #0                          ; t5: not 0 if it moved (its low bytes: a step
+        sta t5                          ; moves less than 256)
+        lda pl_rec,x
+        cmp th_x,y
+        beq :+
+        sta th_x,y
+        dec t5
+:       lda pl_rec + 1,x
+        sta th_x + MAP_MAXTH,y
+        lda pl_rec + 2,x
+        cmp th_y,y
+        beq :+
+        sta th_y,y
+        dec t5
+:       lda pl_rec + 3,x
+        sta th_y + MAP_MAXTH,y
+        lda pl_rec + 5,x
+        sta th_ang,y
+        lda t5                          ; standing: frame A
+        beq @st
+        lda gclk                        ; walking: four frames
+        lsr
+        lsr
+        lsr
+        and #3
+        asl
+        asl
+        asl
+@st:    sta th_frame,y
+        sty thi
+        jmp th_locate
+@out:   rts
+.else
+pl_steps:                               ; (one player)
+        lda inp
+        sta pinp
+        MOV16 px, opx
+        MOV16 py, opy
+        jsr move
+        jsr pl_tick
+        jmp world_tick
+.endif
+
+.ifdef DUME_NET
+; --- the step ring ---------------------------------------------------------------------
+; Steps from `played' on, held at step & (RING - 1), 4 bytes each (slots
+; 0-3), with a tag (step >> RING_SH) saying which step a place holds; a
+; place played has its tag's bit 7 flipped, so it holds no step.  `held':
+; the first step not held, counting only steps held in order.
+net_start:
+        lda #0
+        sta held
+        sta held + 1
+        sta played
+        sta played + 1
+        sta playing
+        sta linp
+        lda #NET_DELAY
+        sta delay
+        lda #$FF                        ; no checksum yet
+        sta sum_step
+        sta sum_step + 1
+        lda #1
+        sta lsent
+.ifdef DUME_DUMP
+        lda #0
+        sta dmp_i
+.endif
+        lda #14                         ; checksums after steps 0, 15, 30, ... (the guide's way)
+        sta ns_n
+        lda #0
+        sta nmode
+        sta nhold
+        sta ns
+        sta mbox_n
+        sta ntick
+        sta nlast
+        sta nopen
+        sta nwas
+        ldx #7
+:       sta pkill,x                     ; (and pdeath)
+        dex
+        bpl :-
+        ldx #MAP_MAXTH - MAP_NTHINGS - 1
+:       sta bown,x                      ; (the same on every machine: a cyberdemon's rocket
+        dex                             ; bursts as the last rocket in its place did)
+        bpl :-
+        ldx #RING - 1
+        lda #$80                        ; (step 0-31's tag is 0)
+:       sta rtag,x
+        dex
+        bpl :-
+.ifdef DUME_NETTEST
+        lda #0
+        sta nt_pi
+        sta nt_n
+        sta nt_made
+        sta nt_made + 1
+        ldx #7
+:       sta nt_cnt,x
+        dex
+        bpl :-
+.endif
+        rts
+
+; nstep (the steps the clock says are due) cut to what the ring holds;
+; none until the input delay's steps are in; when the ring holds more than
+; the delay + 1, enough to come back to the delay.  STEP_MAX at most.
+net_due:
+.ifdef DUME_NETTEST
+        jsr nt_feed
+.else
+        jsr net_mail
+        lda nmode
+        bne :+
+        jsr net_alone                   ; no relay: this machine's own steps
+:
+.endif
+        sec
+        lda held
+        sbc played
+        sta t0                          ; the backlog (RING at most)
+.ifndef DUME_NETTEST
+        ldx nmode                       ; a match: all of it now (STEP_MAX at most), no
+        beq @clock                      ; input delay held back (the frame takes the jitter)
+        stx playing
+        sta nstep
+        bne @cap                        ; (always: X was not 0)
+@clock:
+.endif
+.ifdef DUME_NETTEST
+        cmp nt_cnt + 4                  ; (the test's counts: the most held)
+        bcc :+
+        sta nt_cnt + 4
+:
+.endif
+        lda playing
+        bne @on
+        lda t0
+        cmp delay
+        bcc @none
+        lda #1
+        sta playing
+@on:    lda t0
+        cmp nstep
+        bcs :+
+        sta nstep                       ; late: the game waits, nothing owed
+.ifdef DUME_NETTEST
+        inc nt_cnt                      ; (late)
+        bne :+
+        inc nt_cnt + 1
+.endif
+:       lda delay
+        sec
+        adc #0                          ; (delay + 1)
+        cmp t0
+        bcs @cap
+        lda t0                          ; behind: catch up
+        sec
+        sbc delay
+        cmp nstep
+        bcc @cap
+        sta nstep
+.ifdef DUME_NETTEST
+        inc nt_cnt + 2                  ; (caught up)
+        bne @cap
+        inc nt_cnt + 3
+.endif
+@cap:   lda nstep
+        cmp #STEP_MAX + 1
+        bcc :+
+        lda #STEP_MAX
+        sta nstep
+:
+.ifdef DUME_NETTEST
+        lda nstep
+        beq @wait
+.endif
+        rts
+@none:  lda #0
+        sta nstep
+.ifdef DUME_NETTEST
+@wait:  inc nt_cnt + 5                  ; (no step for this frame: it waits)
+        bne :+
+        inc nt_cnt + 6
+:
+.endif
+        rts
+
+; The step `played' out of the ring into pl_inp (inp: the local player's).
+; A slot holding $FF (no byte of ours has bit 7) is not in the match, or
+; its player has left: from this step on it is off.
+ring_take:
+        lda played
+        and #RING - 1
+        pha
+        asl
+        asl
+        tay
+        ldx #0
+@s:     lda ring,y
+        bpl @in
+        lda pl_on,x
+        beq :+
+        jsr pl_leave
+:       lda #0
+@in:    sta pl_inp,x
+        iny
+        inx
+        cpx #NPL
+        bne @s
+        pla
+        tax
+        lda rtag,x
+        eor #$80
+        sta rtag,x
+        inc played
+        bne :+
+        inc played + 1
+:       ldx me
+        lda pl_inp,x
+        sta inp
+        rts
+
+; Player X leaves: off, its thing gone, its name grey.  Keeps X and Y.
+pl_leave:
+        tya
+        pha
+        txa
+        pha
+.ifdef DUME_NET
+        asl
+        asl
+        asl
+        tay
+        lda #11
+        ldx #NAME_W
+:       sta $D800,y
+        iny
+        dex
+        bne :-
+        pla
+        pha
+        tax
+.endif
+        lda #0
+        sta pl_on,x
+        dec npl_on
+        ldy pl_th,x
+        lda th_kind,y
+        cmp #TK_PLAYER
+        bne :+
+        jsr th_unlink                   ; (keeps Y)
+        lda #TK_NONE
+        sta th_kind,y
+:       pla
+        tax
+        pla
+        tay
+        rts
+
+; Step rs_st (16 bits; its bytes in rs_in) into the ring, if it is one the
+; ring has room for and not played yet; then `held' moves on over the
+; steps held in order.  A step held already is written again (the same).
+; (Called in the IRQ: no zero page of the main loop's.)
+ring_put:
+        sec
+        lda rs_st
+        sbc played
+        tax
+        lda rs_st + 1
+        sbc played + 1
+        bne @out                        ; played already, or far ahead
+        cpx #RING
+        bcs @out
+        lda rs_st
+        and #RING - 1
+        pha
+        asl
+        asl
+        tay
+        ldx #0
+:       lda rs_in,x
+        sta ring,y
+        iny
+        inx
+        cpx #4
+        bne :-
+        lda rs_st + 1
+        ldx rs_st
+        jsr tag_of
+        tay
+        pla
+        tax
+        tya
+        sta rtag,x
+@h:     sec                             ; held on
+        lda held
+        sbc played
+        cmp #RING
+        bcs @out
+        lda held + 1
+        ldx held
+        jsr tag_of
+        sta rg_d
+        lda held
+        and #RING - 1
+        tax
+        lda rtag,x
+        cmp rg_d
+        bne @out
+        inc held
+        bne @h
+        inc held + 1
+        bne @h
+@out:   rts
+
+; A = the tag of step A:X (high:low): the step >> RING_SH, 8 bits.
+tag_of: sta rg_t
+        txa
+        .repeat RING_SH
+        lsr rg_t
+        ror
+        .endrepeat
+        rts
+
+
+; --- the relay, in the frame IRQ ------------------------------------------------------
+; One command-interface command an IRQ (60 a second on the board), as Arena
+; does one a frame: the IRQ collects the last one's reply when it is done,
+; then sends what is due (HELLO every 30 IRQs in the lobby, INPUT every 4 in
+; the match: 15 a second; RESULT and INPUT in turn when the round is over)
+; or READs a datagram.  STEPS go into the ring; anything else into the
+; mailbox (mbox, mbox_n its length) for the main loop, which empties it;
+; while it is full the rest are dropped (the relay repeats what matters).
+; nmode: 0 off (no socket: VICE, or before the lobby), 1 the lobby, 2 the
+; match, 3 the round over, 4 leaving (BYE, then off).  nhold: the main loop
+; is using the command interface (net_quiet).
+NET_T      = $03                        ; the command interface's network target
+N_READ     = $10
+N_WRITE    = $11
+UST_BUSY   = $01
+UST_DACC   = $02
+UST_ERR    = $08
+UST_STATE  = $30
+UST_STATAV = $40
+UST_DATAAV = $80
+UCT_PUSH   = $01
+UCT_DACC   = $02
+UCT_ABORT  = $04
+UCT_CLRERR = $08
+N_UDP      = $08
+NS_IDLE    = 0
+NS_WRITE   = 1
+NS_READ    = 2
+NRMAX      = 80                         ; a READ's most: STEPS is 69, START 41
+NRBUF      = NRMAX + 2                  ; (the reply: 2 bytes of length, then the datagram)
+MBOX       = 48
+NM_OFF     = 0
+NM_LOBBY   = 1
+NM_MATCH   = 2
+NM_OVER    = 3
+NM_BYE     = 4
+
+net_irq:
+        lda nmode
+        beq @no
+        lda nhold
+        beq :+
+@no:    rts
+:       tya
+        pha
+        inc ntick
+        lda ns
+        beq @issue
+        jsr u_ready
+        bcc @done                       ; the last one still runs
+        jsr u_collect
+        lda ns
+        cmp #NS_READ
+        bne :+
+        jsr on_read
+:       lda #NS_IDLE
+        sta ns
+@issue: lda nmode
+        cmp #NM_BYE
+        beq @bye
+        ldx #30                         ; HELLO twice a second
+        cmp #NM_LOBBY
+        beq :+
+        ldx #4                          ; INPUT 15 times a second
+:       stx nper
+        sec
+        lda ntick
+        sbc nlast
+        cmp nper
+        bcc @read
+        lda ntick
+        sta nlast
+        lda nmode
+        cmp #NM_LOBBY
+        beq @hello
+        cmp #NM_OVER
+        bne @input
+        lda ntog
+        eor #1
+        sta ntog
+        beq @input
+        ldx #<fbuf                      ; RESULT
+        ldy #>fbuf
+        lda #12
+        bne @send
+@hello: ldx #<hbuf
+        ldy #>hbuf
+        lda #34
+        bne @send
+@bye:   lda #NM_OFF
+        sta nmode
+        ldx #<bye_m
+        ldy #>bye_m
+        lda #1
+@send:  jsr n_write
+        jmp @done
+@input: jsr n_input
+        jmp @done
+@read:  jsr n_read
+@done:  pla
+        tay
+        rts
+
+; INPUT: the first step not held, the local byte, the last checksum.
+n_input:
+        lda #'I'
+        sta ibuf
+        lda held
+        sta ibuf + 1
+        lda held + 1
+        sta ibuf + 2
+        lda linp                        ; the byte: the stick as it is now, the keys' part as
+        tax                             ; the frame read it (a weapon's pick: as it is)
+        and #INP_PICK
+        cmp #INP_PICK
+        beq @put
+        txa
+        and #INP_SIDE
+        beq :+
+        lda #INP_SIDE | INP_LEFT | INP_RIGHT
+:       ora #INP_USE
+        sta nin_m
+        txa
+        and nin_m
+        sta nin_m
+        lda $DC00                       ; (the main loop may be between the keyboard's columns)
+        pha
+        lda #$FF
+        sta $DC00
+        lda $DC00
+        eor #$FF
+        and #INP_UP | INP_DOWN | INP_LEFT | INP_RIGHT | INP_FIRE
+        ora nin_m
+        tax
+        pla
+        sta $DC00
+@put:   stx ibuf + 3
+        lda #1                          ; (linp_set may change it now)
+        sta lsent
+        ldx #3
+:       lda sum_step,x
+        sta ibuf + 4,x
+        dex
+        bpl :-
+        ldx #<ibuf
+        ldy #>ibuf
+        lda #8
+; WRITE_SOCKET: the datagram at Y:X, A bytes, then start it.
+n_write:
+        sta nlen
+        stx @src + 1
+        sty @src + 2
+        lda #NET_T
+        sta UCI_CMD
+        lda #N_WRITE
+        sta UCI_CMD
+        lda nsock
+        sta UCI_CMD
+        ldx #0
+@src:   lda $FFFF,x                     ; (the datagram's address, written above)
+        sta UCI_CMD
+        inx
+        cpx nlen
+        bne @src
+        lda #NS_WRITE
+        bne n_push
+; READ_SOCKET: one datagram, NRMAX bytes at most.
+n_read: lda #NET_T
+        sta UCI_CMD
+        lda #N_READ
+        sta UCI_CMD
+        lda nsock
+        sta UCI_CMD
+        lda #NRMAX
+        sta UCI_CMD
+        lda #0
+        sta UCI_CMD
+        lda #NS_READ
+n_push: sta ns
+        lda #UCT_PUSH
+        sta UCI_CTRL
+        rts
+
+; Carry set: the command has finished.
+u_ready:
+        lda UCI_CTRL
+        tax
+        and #UST_STATE
+        cmp #$10
+        beq :+
+        txa
+        and #UST_BUSY
+        bne :+
+        sec
+        rts
+:       clc
+        rts
+
+; The reply into nrbuf (NRBUF bytes kept, the rest read and dropped; nrlen
+; how many kept), the status's first two characters into nst ("00": done).
+u_collect:
+        ldx #0                          ; at 64 MHz the state can say done before the
+        ldy #16                         ; data and status bits are up: wait for one
+:       lda UCI_CTRL                    ; (4096 reads at most, under 1 ms)
+        and #UST_DATAAV | UST_STATAV
+        bne :+
+        dex
+        bne :-
+        dey
+        bne :-
+:       lda UCI_CTRL
+        and #UST_ERR
+        beq :+
+        lda #UCT_CLRERR
+        sta UCI_CTRL
+:       ldx #0
+@data:  lda UCI_CTRL
+        and #UST_DATAAV
+        beq @stat
+        lda UCI_RESP
+        cpx #NRBUF
+        bcs @data
+        sta nrbuf,x
+        inx
+        bne @data
+@stat:  stx nrlen
+        ldx #0
+@st:    lda UCI_CTRL
+        and #UST_STATAV
+        beq @end
+        lda UCI_STAT
+        cpx #2
+        bcs @st
+        sta nst,x
+        inx
+        bne @st
+@end:   lda UCI_CTRL                    ; acknowledge (a reply here is one block)
+        and #UST_STATE
+        beq @idle
+        lda #UCT_DACC
+        sta UCI_CTRL
+:       lda UCI_CTRL
+        and #UST_DACC
+        bne :-
+@idle:  rts
+
+; A datagram read: STEPS into the ring (in the match), anything else into
+; the mailbox.
+on_read:
+        lda nrlen
+        cmp #3
+        bcc @out
+        lda nrbuf + 1                   ; $FFFF: nothing came
+        bne @out
+        ldx nrbuf
+        beq @out
+        lda nrbuf + 2
+        cmp #'T'
+        beq on_steps
+        lda mbox_n
+        bne @out                        ; full: dropped
+        cpx #MBOX + 1
+        bcs @out
+        stx t9n
+        ldx #0
+:       lda nrbuf + 2,x
+        sta mbox,x
+        inx
+        cpx t9n
+        bne :-
+        stx mbox_n
+@out:   rts
+
+; STEPS: first (2), count, 4 bytes a step, then the steps.
+on_steps:
+        lda nmode
+        cmp #NM_MATCH
+        bcc @out
+        lda nrbuf + 6
+        cmp #4
+        bne @out
+        lda nrbuf + 5
+        beq @out
+        cmp #17
+        bcs @out
+        sta t9n
+        asl
+        asl
+        adc #5                          ; (carry clear: count <= 16)
+        cmp nrbuf                       ; the length must fit
+        bne @out
+        lda nrbuf + 3
+        sta rs_st
+        lda nrbuf + 4
+        sta rs_st + 1
+        ldx #7
+@row:   lda nrbuf,x
+        sta rs_in
+        lda nrbuf + 1,x
+        sta rs_in + 1
+        lda nrbuf + 2,x
+        sta rs_in + 2
+        lda nrbuf + 3,x
+        sta rs_in + 3
+        stx t9x
+        jsr ring_put
+        lda t9x
+        clc
+        adc #4
+        tax
+        inc rs_st
+        bne :+
+        inc rs_st + 1
+:       dec t9n
+        bne @row
+@out:   rts
+
+bye_m:  .byte "B"
+
+.ifdef DUME_DUMP
+; A test: at each checksum (net_sum's, every 15 steps), a 16-bit sum of each
+; of ns_tab's 8 parts, after the step's number: 18 bytes, the last 9 kept
+; at RESULTS (under rbase's block at + 176; the board's, read over REST),
+; and sent as the tail of a GET_PATH, which a MiSTer's bridge logs.  Two
+; machines' entries of a step say which part differs, and from when.
+DMP_K = 13                      ; the things' arrays: th_x's two, th_y's, th_ss's, then th_kind ... th_tm
+DMP_N = 2 + 2 * DMP_K
+DMP_E = 6
+dump_maybe:
+        lda ns_n                        ; (0: net_sum summed this step)
+        beq :+
+        rts
+:       jsr net_quiet
+        ldy dmp_i
+        lda sum_step
+        sta RESULTS,y
+        lda sum_step + 1
+        sta RESULTS + 1,y
+        iny
+        iny
+        sty dmp_y
+        lda #<th_x                      ; array k: th_x + k * MAP_MAXTH, MAP_MAXTH bytes
+        sta dmp_e
+        lda #>th_x
+        sta dmp_e + 1
+        lda #DMP_K
+        sta dmp_x
+@r:     ldx #dmp_e - rp_tab
+        lda #dmp_e - rp_tab + 4
+        jsr sum_state
+        ldy dmp_y
+        lda rp_s
+        sta RESULTS,y
+        lda rp_s + 1
+        sta RESULTS + 1,y
+        iny
+        iny
+        sty dmp_y
+        clc
+        lda dmp_e
+        adc #<MAP_MAXTH
+        sta dmp_e
+        bcc :+
+        inc dmp_e + 1
+:       dec dmp_x
+        bne @r
+        lda #$01                        ; GET_PATH, the entry after it
+        sta UCI_CMD
+        lda #$12
+        sta UCI_CMD
+        ldx dmp_i
+        ldy #DMP_N
+:       lda RESULTS,x
+        sta UCI_CMD
+        inx
+        dey
+        bne :-
+        lda #UCT_PUSH
+        sta UCI_CTRL
+:       jsr u_ready
+        bcc :-
+        jsr u_collect
+        clc
+        lda dmp_i
+        adc #DMP_N
+        cmp #DMP_E * DMP_N
+        bcc :+
+        lda #0
+:       sta dmp_i
+        lda #0
+        sta nhold
+        rts
+.assert DMP_E * DMP_N <= 176, error, "the entries run into rbase's block"
+.assert th_tm + MAP_MAXTH = th_x + DMP_K * MAP_MAXTH, error, "the things' arrays are not 13 in a row"
+.endif
+
+; The main loop takes the command interface (to load the next level): the
+; IRQ leaves it alone from now, and a command it left running is finished.
+net_quiet:
+        lda #1
+        sta nhold
+        lda nmode
+        beq @out
+        lda ns
+        beq @out
+:       jsr u_ready
+        bcc :-
+        jsr u_collect
+        lda #NS_IDLE
+        sta ns
+@out:   rts
+
+; linp, the byte INPUT sends, from inp: a weapon's pick or a use not sent
+; yet stays (a frame can be shorter than the 4 IRQs between INPUTs).
+linp_set:
+        lda inp
+        php
+        sei
+        ldx lsent
+        bne @new                        ; the last one went: this one
+        sta t9n
+        lda linp
+        and #INP_PICK
+        cmp #INP_PICK
+        beq @keep                       ; a pick not sent: kept as it is
+        lda linp
+        and #INP_USE
+        ora t9n
+@new:   sta linp
+        lda #0
+        sta lsent
+@keep:  plp
+        rts
+
+
+.ifndef DUME_NETTEST
+; --- without the relay -------------------------------------------------------------------
+; No relay (no command interface, no network, refused, or the match ended):
+; the ring is filled with this machine's own steps, as many as the clock
+; says, slot 0 ... 3 $FF but this one's; a pick and a use in the first only.
+net_alone:
+        lda #1
+        sta playing
+        lda linp
+        sta rg_l
+        lda #1
+        sta lsent
+@f:     sec
+        lda held
+        sbc played
+        cmp nstep
+        bcs @out
+        cmp #RING
+        bcs @out
+        lda held
+        sta rs_st
+        lda held + 1
+        sta rs_st + 1
+        ldx #3
+        lda #$FF
+:       sta rs_in,x
+        dex
+        bpl :-
+        ldx me
+        lda rg_l
+        sta rs_in,x
+        jsr ring_put
+        lda rg_l                        ; the next: no pick, no use
+        and #INP_PICK
+        cmp #INP_PICK
+        bne :+
+        lda #0
+        sta rg_l
+:       lda rg_l
+        and #$FF ^ INP_USE
+        sta rg_l
+        jmp @f
+@out:   rts
+
+; --- the lobby ------------------------------------------------------------------------
+; Open the socket and join (HELLO, every half second from the IRQ), the
+; lobby on the message line, until START; then the game as START says
+; (net_go).  Space leaves for a game alone; so does any failure, with its
+; reason on the message line.
+net_lobby:
+.ifdef NET_DBG
+        lda #0
+        sta ndbg_i
+        ldx #63
+:       sta ndbg,x
+        dex
+        bpl :-
+.endif
+        lda NCARRY                      ; the level before was played alone: so is this one
+        cmp #NC_ALONE
+        beq @out
+        lda NB                          ; no menu's block: the build's own
+        cmp #'M'
+        bne @own
+        lda NB + 1
+        cmp #'P'
+        beq @nb
+@own:   ldx #NB_T_LEN - 1
+:       lda nb_t,x
+        sta NB,x
+        dex
+        bpl :-
+@nb:    lda NCARRY                      ; the match before: its socket, still open
+        cmp #NC_JOIN
+        beq @keep
+        cmp #NC_KIT
+        beq @keep
+        jsr net_open
+        bcs @out
+        bcc @hel
+@keep:  jsr u_abort                     ; (the interface idle: the IRQ's first command works)
+        lda NC_SOCK
+        jsr net_sock
+@hel:
+        ldx #HELLO_T_LEN - 1
+:       lda NB_HELLO,x
+        sta hbuf,x
+        dex
+        bpl :-
+        lda #<m_join
+        ldy #>m_join
+        jsr message
+        lda #NM_LOBBY
+        sta nmode
+@w:     jsr keys
+        lda kedge
+        and #K_USE
+        beq :+
+        jmp net_bye                     ; space: BYE, the socket closed, alone
+:       lda ktedge                      ; run/stop: quit to the menu? (as in the game)
+        and #$40
+        beq :+
+        jsr ovl_fetch
+        jsr ovl_quit
+:       jsr net_mail
+        lda nmode
+        cmp #NM_LOBBY
+        beq @w
+@out:   rts
+
+; IDENTIFY, then OPEN_UDP to the relay, three tries (Arena: the first
+; command after the interface is switched on failed once).  Carry set:
+; no socket, the reason on the message line.
+net_open:
+        lda UCI_CMD
+        cmp #UCI_ID
+        beq :+
+        lda #<m_nouci
+        ldy #>m_nouci
+        jsr message
+        sec
+        rts
+:       jsr u_abort
+        ldx #<c_ident
+        ldy #>c_ident
+        jsr u_do
+        lda #3
+        sta rg_l
+@open:  ldx #<NB_OPEN
+        ldy #>NB_OPEN
+        jsr u_do
+        bcs @retry
+        lda nst
+        cmp #'0'
+        bne @retry
+        lda nst + 1
+        cmp #'0'
+        bne @retry
+        lda nrbuf
+        jmp net_sock
+@retry: jsr u_abort
+        dec rg_l
+        bne @open
+        lda #<m_nonet
+        ldy #>m_nonet
+        jsr message
+        sec
+        rts
+; A, the socket: into the commands that name it; carry clear.
+net_sock:
+        sta nsock
+        sta c_bye + 3
+        sta c_close + 3
+        lda #1
+        sta nopen
+        clc
+        rts
+
+; The command at Y:X (its length, then its bytes) to its end, its reply
+; collected; carry set when it took too long (about 5 s at 64 MHz; aborted).
+u_do:   stx t6
+        sty t7
+        ldy #0
+        lda (t6),y
+        sta nlen
+:       iny
+        lda (t6),y
+        sta UCI_CMD
+        cpy nlen
+        bne :-
+        lda #UCT_PUSH
+        sta UCI_CTRL
+.ifdef NET_DBG
+        lda UCI_CTRL                    ; (a test: the status right after the push)
+        ldx ndbg_i
+        sta ndbg,x
+.endif
+        lda #0
+        sta rg_w
+        sta rg_w + 1
+        lda #8
+        sta rg_w + 2
+@wait:  jsr u_ready
+        bcs @done
+        inc rg_w
+        bne @wait
+        inc rg_w + 1
+        bne @wait
+        dec rg_w + 2
+        bne @wait
+        jsr u_abort
+        sec
+        rts
+@done:
+.ifdef NET_DBG
+        ldx ndbg_i                      ; (the status as done, the polls, the reply's length, the status's 2)
+        lda UCI_CTRL
+        sta ndbg + 1,x
+        lda rg_w
+        sta ndbg + 2,x
+        lda rg_w + 1
+        sta ndbg + 3,x
+.endif
+        jsr u_collect
+.ifdef NET_DBG
+        ldx ndbg_i
+        lda nrlen
+        sta ndbg + 4,x
+        lda nst
+        sta ndbg + 5,x
+        lda nst + 1
+        sta ndbg + 6,x
+        lda nrbuf
+        sta ndbg + 7,x
+        txa
+        clc
+        adc #8
+        cmp #64
+        bcs :+
+        sta ndbg_i
+:
+.endif
+        clc
+        rts
+
+; Abort what runs, clear the error, wait for idle (a while at most).
+u_abort:
+        lda #UCT_ABORT | UCT_CLRERR
+        sta UCI_CTRL
+        ldx #0
+        ldy #0
+:       lda UCI_CTRL
+        and #UST_STATE
+        beq :+
+        dex
+        bne :-
+        dey
+        bne :-
+:       rts
+
+; --- the relay's messages, in the main loop -----------------------------------------------
+; The mailbox's datagram, if any: CHALLENGE (its cookie into HELLO),
+; WELCOME, REFUSED (alone, the reason shown), LOBBY (shown), START (the
+; game begins: net_go), DESYNC (shown), END (alone: step 5 will end the
+; level).
+net_mail:
+        lda mbox_n
+        beq @rt0
+        jsr @one
+        lda #0
+        sta mbox_n
+@rt0:   rts
+@one:   lda mbox
+        cmp #'C'
+        bne @w
+        ldx #7                          ; the cookie: HELLO's last 8 bytes
+:       lda mbox + 1,x
+        sta hbuf + 26,x
+        dex
+        bpl :-
+@rt1:   rts
+@w:     cmp #'W'                        ; WELCOME (each HELLO's answer): LOBBY's line says it all
+        beq @rt1
+@r:     cmp #'R'
+        bne @l
+        lda nmode
+        cmp #NM_LOBBY
+        bne @rt3
+        lda mbox + 1                    ; "THE RELAY SAID NO: n"
+        ora #'0'
+        sta m_no_n
+        lda #<m_no
+        ldy #>m_no
+        jsr message
+        lda #NM_OFF
+        sta nmode
+@rt3:   rts
+@l:     cmp #'L'
+        bne @s
+        lda nmode
+        cmp #NM_LOBBY
+        bne @rt3
+        jsr show_lobby
+@rt4:   rts
+@s:     cmp #'S'
+        bne @d
+        lda nmode
+        cmp #NM_LOBBY
+        bne @rt4                       ; (repeats)
+        jsr net_go
+@rt5:   rts
+@d:     cmp #'D'
+        bne @e
+        lda mbox + 2                    ; "DESYNC AT ssss"
+        ldx #0
+        jsr hex2
+        lda mbox + 1
+        jsr hex2
+        lda #<m_desync
+        ldy #>m_desync
+        jsr message
+@rt6:   rts
+@e:     cmp #'E'
+        bne @rt6
+        lda nmode
+        cmp #NM_MATCH
+        bcc @rt6
+        bne @off                        ; the round over: what net_end waits for
+        lda #<m_ended                   ; mid-level (the relay stopped it, or its longest
+        ldy #>m_ended                   ; time): the rest alone
+        jsr message
+@off:   lda #NM_OFF
+        sta nmode
+        rts
+
+; A as two hex digits into m_desync's number at X; X on by 2.
+hex2:   pha
+        lsr
+        lsr
+        lsr
+        lsr
+        jsr @d
+        pla
+        and #$0F
+@d:     cmp #10
+        bcc :+
+        adc #'A' - '0' - 11             ; (carry set)
+:       adc #'0'
+        sta m_desync_n,x
+        inx
+        rts
+
+; LOBBY: "PLAYERS n, STARTING IN ss" or "WAITING FOR PLAYERS": its texts
+; in the overlay (MAIN's room is short), fetched first.
+show_lobby:
+        jsr ovl_fetch
+        lda mbox + 7                    ; the players: bits in the mask
+        ldx #0
+@b:     lsr
+        bcc :+
+        inx
+:       cmp #0
+        bne @b
+        txa
+        ora #'0'
+        sta m_lob_n
+        lda mbox + 5
+        beq @wait
+        lda mbox + 6                    ; seconds: two digits
+        ldx #'0' - 1
+        sec
+:       inx
+        sbc #10
+        bcs :-
+        adc #10 + '0'
+        stx m_lob_s
+        sta m_lob_s + 1
+        lda #<m_lob
+        ldy #>m_lob
+        jmp message
+@wait:  lda #<m_lobw
+        ldy #>m_lobw
+        jmp message
+
+; START: the seed, the players, the input delay, this machine's slot, the
+; names; every player in the match at its own start with the pistol (the
+; same on every machine: nothing is carried from a level before, yet).
+net_go: lda mbox + 1
+        ora #1                          ; (never 0)
+        sta seed
+        lda mbox + 2
+        sta seed + 1
+        lda mbox + 7
+        cmp #RING - 4
+        bcc :+
+        lda #RING - 4
+:       sta delay
+        lda mbox + 8
+        and #NPL - 1
+        sta me
+        ldx #31
+:       lda mbox + 9,x
+        sta pnames,x
+        dex
+        bpl :-
+        ldx cur                         ; the working set back in its record
+        jsr pl_out
+        lda #0
+        sta npl_on
+        ldx #0
+@p:     stx pl_i
+        lda mbox + 5
+        and bit_of,x
+        beq :+
+        lda #1
+:       sta pl_on,x
+        beq @n
+        inc npl_on
+        jsr ovl_fetch                   ; (respawn_ovl is in the overlay)
+        ldx pl_i
+        jsr ovl_respawn
+@n:     ldx pl_i
+        inx
+        cpx #NPL
+        bne @p
+        ldx npl_on
+        dex
+        stx coop
+        jsr ovl_fetch                   ; the kits from the match before (NCARRY)
+        jsr ovl_kits
+        lda #1
+        sta nwas
+        ldx me
+        jsr pl_in
+        lda #<m_go
+        ldy #>m_go
+        jsr message
+        lda #NM_MATCH                   ; the IRQ: INPUT now, and STEPS into the ring
+        sta nmode
+        rts
+
+; The level's end.  In a match: RESULT (the step, no winner, each slot's
+; kills and deaths) with every INPUT until END, 6 s at most; every
+; player's kit and START's names kept in NCARRY for the next START.
+; NCARRY says how the next level begins; for a match (NC_JOIN, NC_KIT) the
+; socket stays open for it, its handle in NC_SOCK and HELLO's cookie in NB
+; (a level that opened a new socket was not heard: the second board test),
+; else it is closed.  RUN/STOP before the next level still closes it.
+nc_keep: sta NCARRY
+        cmp #NC_ALONE
+        beq net_close
+        lda nopen
+        beq @out
+        jsr net_quiet
+        lda nsock
+        sta NC_SOCK
+        ldx #7
+:       lda hbuf + 26,x
+        sta NB_HELLO + 26,x
+        dex
+        bpl :-
+        lda #0
+        sta nmode
+@out:   rts
+net_end:
+        lda #NC_ALONE
+        ldx nwas
+        beq nc_keep
+        lda #NC_JOIN
+        ldx nmode
+        cpx #NM_MATCH
+        bne nc_keep                     ; the relay ended it early: no kits
+        jsr ovl_fetch                   ; (in the overlay)
+        jsr ovl_netend
+        jmp nc_keep
+; The socket closed, if open (the IRQ left alone from now).
+net_close:
+        lda nopen
+        beq @out
+        jsr net_quiet
+        ldx #<c_close
+        ldy #>c_close
+        jsr u_do
+        lda #0
+        sta nopen
+        sta nmode
+@out:   rts
+
+; Back to the menu (RUN/STOP): BYE if in the lobby or a match, the socket
+; closed, nothing for the next game.
+net_bye:
+        lda #0
+        sta NCARRY
+        lda nmode
+        beq net_close
+        jsr net_quiet
+        ldx #<c_bye
+        ldy #>c_bye
+        jsr u_do
+        jmp net_close
+
+.segment "OVL"
+m_lob:    .byte "PLAYERS "                ; (show_lobby's: the lobby, before the game's lists)
+m_lob_n:  .byte "1, STARTING IN "
+m_lob_s:  .byte "00", 0
+m_lobw:   .byte "WAITING FOR PLAYERS  (SPACE: ALONE)", 0
+; START, in the overlay: if the match before went to the level's end
+; (NCARRY), each player's kit, by its name, if every player has one.
+kits_ovl:
+        jsr names_ovl
+        lda NCARRY                      ; the match before went to the level's end: each
+        cmp #NC_KIT                     ; player's kit, by its name, if every player has one
+        bne @out                        ; (on every machine of that match: the same)
+        ldx #0
+@k:     lda pl_on,x
+        beq :+
+        jsr nc_find
+        bcs @out                        ; one is new: no kits for any
+:       inx
+        cpx #NPL
+        bne @k
+        ldx #0
+@kp:    lda pl_on,x
+        beq @kn
+        jsr nc_find
+        stx pl_i
+        lda pl_ofs,x
+        tax
+        lda #8
+        sta t2
+:       lda NC_KITS,y
+        sta pl_rec + F_HEALTH,x
+        inx
+        iny
+        dec t2
+        bne :-
+        ldx pl_i
+@kn:    inx
+        cpx #NPL
+        bne @kp
+@out:   rts
+
+; Slot X's name (START's) in NC_NAMES: carry clear, Y its kit's place;
+; carry set, not there.  Keeps X.
+nc_find:
+        stx t3
+        txa
+        asl
+        asl
+        asl
+        sta t0
+        ldy #0
+@k:     sty t1
+        ldx t0
+        lda #8
+        sta t2
+:       lda pnames,x
+        cmp NC_NAMES,y
+        bne @no
+        inx
+        iny
+        dec t2
+        bne :-
+        ldy t1
+        ldx t3
+        clc
+        rts
+@no:    lda t1
+        clc
+        adc #8
+        tay
+        cpy #32
+        bne @k
+        ldx t3
+        sec
+        rts
+
+; The level's end in a match, in the overlay: RESULT (the step, no
+; winner, each slot's kills and deaths) with every INPUT until END, 6 s at
+; most; then every player's kit and START's names into NCARRY, for the
+; next START.  A: NC_KIT.
+netend_ovl:
+        lda #'F'
+        sta fbuf
+        lda played
+        sta fbuf + 1
+        lda played + 1
+        sta fbuf + 2
+        lda #$FF                        ; no winner
+        sta fbuf + 3
+        ldx #7
+:       lda pkill,x                     ; (and pdeath)
+        sta fbuf + 4,x
+        dex
+        bpl :-
+        lda #NM_OVER                    ; the IRQ: RESULT and INPUT in turn
+        sta nmode
+        lda #<m_over
+        ldy #>m_over
+        jsr message
+        lda #6                          ; END, or 6 s (6 times 64 IRQs)
+        sta t3
+        lda ntick
+        and #$40
+        sta t4
+@w:     jsr net_mail
+        lda nmode
+        cmp #NM_OVER
+        bne @kits
+        lda ntick
+        and #$40
+        cmp t4
+        beq @w
+        sta t4
+        dec t3
+        bne @w
+@kits:  ldx cur                         ; every player's kit, the keys left behind
+        jsr pl_out
+        ldy #0
+@ks:    tya
+        lsr
+        lsr
+        lsr
+        tax
+        lda pl_ofs,x
+        tax
+        lda #8
+        sta t2
+:       lda pl_rec + F_HEALTH,x
+        sta NC_KITS,y
+        inx
+        iny
+        dec t2
+        bne :-
+        lda #0
+        sta NC_KITS + (pkeys - health) - 8,y
+        cpy #32
+        bne @ks
+        ldx #31
+:       lda pnames,x
+        sta NC_NAMES,x
+        dex
+        bpl :-
+        lda #NC_KIT
+        rts
+m_over:   .byte "LEVEL DONE: WAITING FOR THE OTHERS", 0
+
+; START's names on the top row, each in its slot's colour (Arena's way), an
+; empty slot blank; columns slot * 8 (NAME_W), the frame rate's at 32.
+names_ovl:
+        ldy #0                          ; the name's byte and the screen column
+@ch:    tya
+        lsr
+        lsr
+        lsr
+        tax
+        lda pl_on,x
+        beq @sp
+        lda nm_col,x
+        sta $D800,y
+        lda pnames,y                    ; ASCII: A-Z to screen codes, 0-9 and - as they are
+        cmp #'A'
+        bcc :+
+        sbc #$40
+:       cmp #0
+        bne @put
+@sp:    lda #' '
+@put:   sta $0400,y
+        iny
+        cpy #4 * NAME_W
+        bne @ch
+        rts
+nm_col:   .byte 5, 14, 8, 2             ; green, light blue, orange, red (the sprites': dume_conv.py, translation)
+.code
+
+bit_of: .byte 1, 2, 4, 8
+c_bye:   .byte 4, NET_T, N_WRITE, 0, 'B' ; (the socket: net_open)
+c_close: .byte 3, NET_T, $09, 0          ; CLOSE_SOCKET
+
+c_ident: .byte 2, NET_T, $01
+
+.macro PADSTR text, n                   ; ASCII, padded with $00 to n bytes
+        .byte text
+        .res n - .strlen(text), 0
+.endmacro
+nb_t:    .byte "MP"                     ; NB's, for a level loaded without the menu (build.py's)
+hello_t: .byte "H", 4, "DUME"           ; protocol 4: GAME, NAME, GROUP, TOKEN (none), COOKIE (none yet)
+        PADSTR NET_NAME, 8
+        PADSTR NET_GROUP, 4
+        .res 16, 0
+HELLO_T_LEN = * - hello_t
+.assert HELLO_T_LEN = 34, error, "HELLO is 34 bytes"
+c_open:  .byte .strlen(RELAY_HOST) + 5, NET_T, N_UDP, <RELAY_PORT, >RELAY_PORT, RELAY_HOST, 0
+NB_T_LEN = * - nb_t
+.assert nb_t + 2 = hello_t .and hello_t + 34 = c_open, error, "nb_t is NB's layout"
+
+m_nouci:  .byte "NO COMMAND INTERFACE: PLAYING ALONE", 0
+m_nonet:  .byte "NO NETWORK: PLAYING ALONE", 0
+m_join:   .byte "JOINING THE RELAY  (SPACE: ALONE)", 0
+m_no:     .byte "THE RELAY SAID NO: "
+m_no_n:   .byte "0, PLAYING ALONE", 0
+m_desync: .byte "DESYNC AT "
+m_desync_n: .byte "0000", 0
+m_ended:  .byte "THE RELAY ENDED THE MATCH", 0
+m_go:     .byte "GO!", 0
+.endif
+
+; After steps 0, 15, 30, ... a checksum of the state every machine shares (the players'
+; records, not the working set, which is each machine's own player), for
+; INPUT to carry; the step and the sum written together (the IRQ reads them).
+net_sum:
+        inc ns_n
+        lda ns_n
+        cmp #15
+        bcc @out
+        lda #0
+        sta ns_n
+        ldx #ns_tab - rp_tab
+        lda #ns_end - rp_tab
+        jsr sum_state
+        php
+        sei
+        sec
+        lda played
+        sbc #1
+        sta sum_step
+        lda played + 1
+        sbc #0
+        sta sum_step + 1
+        lda rp_s
+        sta sum_val
+        lda rp_s + 1
+        sta sum_val + 1
+        plp
+@out:   rts
+
+.ifdef DUME_NETTEST
+; The test's relay: each call makes nt_pat's next count of steps (fewer
+; when the ring has no room), slot 0's byte from the joystick script
+; (inp_read), slot 1's from p2tab (DUME_P2TEST; $FF from step NT_LEAVE on)
+; or $FF, slots 2 and 3 $FF; and puts them in the ring last first, then
+; the first again.  0s make the game wait, the 5s and 6s make it catch up.
+nt_feed:
+        ldx nt_pi
+        lda nt_pat,x
+        cmp #$FF
+        bne :+
+        ldx #0
+        stx nt_pi
+        lda nt_pat
+:       sta nt_k
+        inc nt_pi
+@m:     lda nt_k
+        beq @put
+        sec
+        lda nt_made
+        sbc played
+        cmp #RING
+        bcs @put
+        ldx nt_n
+        cpx #8
+        bcs @put
+        jsr inp_read
+        ldx nt_n
+        lda inp
+        sta nt_b0,x
+.ifdef DUME_P2TEST
+        jsr p2_feed                     ; (its byte from p2tab: pl_inp + 1 holds
+        ldx p2i                         ; ring_take's, an older step's)
+        lda p2tab - 1,x
+.ifdef NT_LEAVE
+        ldy nt_made + 1
+        cpy #>NT_LEAVE
+        bcc @stay
+        bne @gone
+        ldy nt_made
+        cpy #<NT_LEAVE
+        bcc @stay
+@gone:  lda #$FF
+@stay:
+.endif
+.else
+        lda #$FF
+.endif
+        ldx nt_n
+        sta nt_b1,x
+        lda nt_made
+        sta nt_sl,x
+        lda nt_made + 1
+        sta nt_sh,x
+        inc nt_n
+        inc nt_made
+        bne :+
+        inc nt_made + 1
+:       dec nt_k
+        jmp @m
+@put:   ldx nt_n
+        beq @out
+@p:     dex
+        jsr nt_put
+        bne @p
+        jsr nt_put                      ; (X = 0: the first again)
+        lda #0
+        sta nt_n
+@out:   rts
+
+nt_put: stx nt_x                        ; made step X into the ring; X kept, Z from it
+        lda nt_sl,x
+        sta rs_st
+        lda nt_sh,x
+        sta rs_st + 1
+        lda nt_b0,x
+        sta rs_in
+        lda nt_b1,x
+        sta rs_in + 1
+        lda #$FF
+        sta rs_in + 2
+        sta rs_in + 3
+        jsr ring_put
+        ldx nt_x
+        rts
+nt_pat: .byte 2, 0, 1, 3, 0, 0, 4, 2, 2, 1, 0, 6, 2, 0, 2, 5, 1, 0, 0, 2, $FF
+.endif
+.endif
+
+.ifdef DUME_P2TEST
+; A test: the second player's input byte, a step at a time, from p2tab
+; (steps, byte; again from the start at the end).
+p2_feed:
+        lda p2c
+        bne @on
+        ldx p2i
+        lda p2tab,x
+        bne :+
+        tax
+        lda p2tab
+:       sta p2c
+        lda p2tab + 1,x
+        sta pl_inp + 1
+        inx
+        inx
+        stx p2i
+@on:    dec p2c
+        rts
+p2tab:  .byte 8, 0, 30, INP_UP, 6, INP_LEFT, 30, INP_UP | INP_FIRE, 12, INP_RIGHT, 30, INP_UP
+        .byte 20, INP_FIRE, 10, INP_DOWN, 0
+p2c:    .byte 0
+p2i:    .byte 0
 .endif
 
 ; A step of the viewer by the input byte: turn, walk, step sideways, or a
 ; weapon's pick.  joy: the byte as $DC00 has it (bit clear: pressed).
-move:   lda inp
+move:   lda pinp
         tax
         eor #$FF
         sta joy
@@ -5980,10 +7899,133 @@ jtab:
         .byte 2, $FF, 0, 1, $FF, K_USE, 1, $FF, 0, 15, $FF, 0, 0
 .elseif DUME_JOYTEST = 14               ; stand, then fire held
         .byte 3, $FF, 0, 50, $EF, 0, 0
+.elseif DUME_JOYTEST = 15               ; (steps, for DUME_REPLAY with TEST_KIT) launcher, shotgun, pistol, moving
+        .byte 10, $FF, 0, 30, $EF, 0, 1, $FF, K_3, 30, $EF, 0, 12, $EB, 0, 20, $EE, 0, 1, $FF, K_USE
+        .byte 10, $FD, 0, 1, $FF, K_2, 10, $F7, K_CBM, 40, $EF, 0, 10, $F3, 0, 0
 .endif
 jsi:    .byte 0
 jsc:    .byte 0
 jlog:   .byte 0
+.endif
+
+.ifdef DUME_REPLAY
+; A replay test (with DUME_JOYTEST, the script read a step at a time): every
+; 15 steps a 16-bit checksum of the game's state at RLOG (88 at most), the
+; number of them at RLOG - 1.  rp_stop is where it ends (the level over, or
+; the log full): a breakpoint there saves RLOG.  Two runs that draw
+; differently must give the same log.
+RLOG = $CF00
+rp_sum: inc rp_n
+        lda rp_n
+        cmp #15
+        bne rp_ret
+        lda #0
+        sta rp_n
+.ifdef TEST_NS                          ; (a test: the network's checksum, which every machine shares)
+        ldx #ns_tab - rp_tab
+        lda #ns_end - rp_tab
+.else
+        tax
+        lda #rp_end - rp_tab
+.endif
+        jsr sum_state
+        ldx rp_i
+        lda rp_s
+        sta RLOG,x
+        lda rp_s + 1
+        sta RLOG + 1,x
+        inx
+        inx
+        stx rp_i
+rp_log: txa                             ; (a breakpoint here: a checksum is done)
+        lsr
+        sta RLOG - 1
+.ifdef RP_STOPAT                        ; (a test may stop after so many checksums)
+        cpx #2 * RP_STOPAT
+        beq rp_stop
+.endif
+        cpx #2 * 88                     ; (88 at most: RESULTS + 176 on is the play's timing block, rbase)
+        beq rp_stop
+rp_ret: rts
+rp_stop:
+        jmp rp_stop
+rp_n:   .byte 0
+rp_i:   .byte 0
+.endif
+
+.if .defined(DUME_REPLAY) .or .defined(DUME_NET)
+; rp_s: a 16-bit sum of the state the table's entries from X up to A
+; (offsets in rp_tab) name: each byte rotated in and added.
+sum_state:
+        sta sum_stop
+        lda #0
+        sta rp_s
+        sta rp_s + 1
+@r:     lda rp_tab,x
+        sta t6
+        lda rp_tab + 1,x
+        sta t7
+        lda rp_tab + 2,x
+        sta t4
+        lda rp_tab + 3,x
+        sta t5
+        ldy #0
+@b:     lda rp_s + 1                    ; rotate left, then add the byte
+        asl
+        rol rp_s
+        rol rp_s + 1
+        lda (t6),y
+        clc
+        adc rp_s
+        sta rp_s
+        bcc :+
+        inc rp_s + 1
+:       iny
+        bne :+
+        inc t7
+:       lda t4
+        bne :+
+        dec t5
+:       dec t4
+        lda t4
+        ora t5
+        bne @b
+        txa
+        clc
+        adc #4
+        tax
+        cpx sum_stop
+        bne @r
+        rts
+rp_tab: .word px, 6                     ; the viewer's place and angle
+        .word pstat, 8                  ; health ... rockets
+        .word seed, 2
+        .word wtime, 2                  ; (and wlate)
+        .word kills, 1
+        .word th_x, th_tm + MAP_MAXTH - th_x   ; every thing
+        .word fl_lo, ce_hi + MAP_NSECT - fl_lo ; the sectors' heights
+        .word mv_st, MAP_NMOVERS
+        .word ln_kind, MAP_NLINES
+.if NPL > 1
+        .word pl_rec, NPL * RECL        ; the players
+.endif
+rp_end:
+ns_tab: .word seed, 2                   ; (the network's: no working set, each machine's own)
+        .word kills, 1
+        .word th_x, th_tm + MAP_MAXTH - th_x
+        .word fl_lo, ce_hi + MAP_NSECT - fl_lo
+        .word mv_st, MAP_NMOVERS
+        .word ln_kind, MAP_NLINES
+        .word pl_rec, NPL * RECL
+.ifdef DUME_NET
+        .word pkill, 8                  ; (and pdeath)
+.endif
+ns_end:
+.ifdef DUME_DUMP
+dmp_e:  .word 0, MAP_MAXTH              ; (dump_maybe's part, for sum_state)
+.endif
+rp_s:   .word 0
+sum_stop: .byte 0
 .endif
 
 TURN  = 400                     ; binary angle units a VIC-X frame
@@ -6172,6 +8214,7 @@ try_xy: clc
         cmp #56
         bcc @no
 :       stx tsec
+        jsr box_floor                   ; (first: radius_ok's steps are from the box's floor)
         jsr radius_ok
         bcc @no
         ldx tsec
@@ -6192,6 +8235,58 @@ try_xy: clc
         rts
 @no:    clc
         rts
+
+; tsec: the highest floor under the viewer's box (16 units each way from
+; (nx, ny)) that is no higher than vsec's.  As in Doom, the viewer drops to
+; a lower floor only once clear of the higher one: a gap narrower than the
+; viewer (E2M2's gutter by the stairs) is no pit to fall into.
+box_floor:
+        ldy #3
+@p:     sty bf_i
+        ldx #0
+        lda bf_d,y
+        jsr bf_add
+        ldy bf_i
+        ldx #2
+        lda bf_d + 4,y
+        jsr bf_add
+        jsr cell_at
+        ldx cellv
+        cpx #$FF
+        beq @n
+        ldy vsec                        ; not above where the viewer is
+        lda fl_lo,y
+        cmp fl_lo,x
+        lda fl_hi,y
+        sbc fl_hi,x
+        bmi @n
+        ldy tsec                        ; above the floor so far: this one
+        lda fl_lo,y
+        cmp fl_lo,x
+        lda fl_hi,y
+        sbc fl_hi,x
+        bpl @n
+        stx tsec
+@n:     ldy bf_i
+        dey
+        bpl @p
+        lda #16                         ; back to (nx, ny)
+        ldx #2
+; nx (X 0) or ny (X 2) += A, signed.
+bf_add: ldy #0
+        cmp #$80
+        bcc :+
+        dey
+:       clc
+        adc nx,x
+        sta nx,x
+        tya
+        adc nx + 1,x
+        sta nx + 1,x
+        rts
+bf_d:   .byte 0, 16, <-32, 16           ; the box's sides, last first: x (+16, -32, +16, 0),
+        .byte <-32, 16, 0, 0            ; then y (0, 0, +16, -32)
+.assert ny = nx + 2, error, "box_floor: ny after nx"
 
 ; The viewer has a radius: 16 units further the way of the step (mvx, mvy)
 ; from (nx, ny) there must be no closed door and no step too high either
@@ -6497,6 +8592,7 @@ lowd:     .res 1                ; 1: this frame is in low detail
 lowd_next: .res 1               ; the next frame's
 pwid:     .res 1                ; columns a piece or fill covers: 1 + lowd
 tsec:     .res 1                ; try_xy: the sector stepped into
+bf_i:     .res 1                ; box_floor's side
 snx:      .res 2                ; and the place
 sny:      .res 2
 pxf:      .res 1
@@ -6510,6 +8606,85 @@ mvy:      .res 3
 mv1:      .res 6                ; one frame's step (x, y)
 stepn:    .res 1
 joy:      .res 1
+pinp:     .res 1                ; the input byte of the player moving (pl_steps)
+.if NPL > 1
+cur:      .res 1                ; the player in the working set
+me:       .res 1                ; the local player's slot
+tgt:      .res 1                ; mon_delta's player
+npl_on:   .res 1                ; players on
+coop:     .res 1                ; not 0: the game began with two or more (a death respawns)
+pl_dir:   .res 1                ; pl_in or pl_out
+pl_i:     .res 1
+md_p:     .res 1
+hurt_n:   .res 1
+.endif
+.ifdef DUME_NET
+ring:     .res 4 * RING         ; the steps' bytes (net_start)
+rtag:     .res RING             ; which step each place holds
+held:     .res 2                ; the first step not held (in order)
+played:   .res 2                ; the next step to run
+delay:    .res 1                ; steps held before the first is run
+playing:  .res 1                ; 1: the delay's steps came
+linp:     .res 1                ; the local input byte, to send
+rs_st:    .res 2                ; ring_put's step
+rs_in:    .res 4                ; and its bytes
+rg_d:     .res 1                ; ring_put's and tag_of's own scratch
+rg_t:     .res 1
+sum_step: .res 2                ; the last checksum's step ($FFFF: none) and sum: INPUT's
+sum_val:  .res 2
+ns_n:     .res 1                ; steps since the last checksum
+lsent:    .res 1                ; 1: linp has gone in an INPUT
+nin_m:    .res 1                ; n_input's own scratch (the IRQ's)
+nmode:    .res 1                ; NM_*: what the IRQ does
+nhold:    .res 1                ; 1: the main loop has the command interface
+.ifdef DUME_DUMP
+dmp_i:    .res 1
+dmp_x:    .res 1
+dmp_y:    .res 1
+.endif
+nsock:    .res 1                ; the socket
+ns:       .res 1                ; NS_*: the command running
+ntick:    .res 1                ; IRQs
+nlast:    .res 1                ; the IRQ of the last send
+nper:     .res 1
+ntog:     .res 1
+nlen:     .res 1
+nrlen:    .res 1
+nst:      .res 2                ; the last command's status, 2 characters
+t9n:      .res 1                ; the IRQ's own scratch
+t9x:      .res 1
+mbox_n:   .res 1                ; the mailbox: a datagram's length, 0 empty
+mbox:     .res MBOX
+nrbuf:    .res NRBUF            ; a READ's reply
+ibuf:     .res 8                ; INPUT
+hbuf:     .res 34               ; HELLO (the lobby, step 4)
+fbuf:     .res 12               ; RESULT (step 5)
+rg_l:     .res 1                ; net_alone's byte, net_open's tries
+rg_w:     .res 3                ; u_do's patience
+pnames:   .res 32               ; START's names, slots 0-3 (ASCII)
+pkill:    .res 4                ; each slot's kills this level (RESULT's score)
+pdeath:   .res 4                ; and deaths (RESULT's other): after pkill
+ksrc:     .res 1                ; whose kill a monster's death is
+bown:     .res MAP_MAXTH - MAP_NTHINGS  ; a rocket's player
+nopen:    .res 1                ; 1: the socket is open
+nwas:     .res 1                ; 1: this level began as a match (START)
+.ifdef NET_DBG
+ndbg_i:   .res 1                ; (a test's log of u_do: 8 bytes a command)
+ndbg:     .res 64
+.endif
+.ifdef DUME_NETTEST
+nt_pi:    .res 1
+nt_k:     .res 1
+nt_n:     .res 1
+nt_x:     .res 1
+nt_made:  .res 2
+nt_b0:    .res 8
+nt_b1:    .res 8
+nt_sl:    .res 8
+nt_sh:    .res 8
+nt_cnt:   .res 8                ; late, caught up (2 each), the most held, frames with no step (2)
+.endif
+.endif
 st_nodes: .res 2                ; this frame's counters
 st_ssecs: .res 2
 st_segs:  .res 2

@@ -123,7 +123,7 @@ keys:   lda kdown
         ora #K_RIGHT
         sta kdown
 :       lda t0                          ; ktest: the test keys + $02 and - $10 (column 5), X $80
-        and #$09                        ; (column 2); and 4 $08 (column 1), 5 $01 (column 2); run/stop $40 (column 7)
+        and #$09                        ; (column 2); and 4 $08 (column 1), 5 $01 and F $20 (column 2); run/stop $40 (column 7)
         asl
         sta t1
         lda t2
@@ -134,7 +134,7 @@ keys:   lda kdown
         sta $DC00
         lda $DC01
         eor #$FF
-        and #$81
+        and #$A1
         ora t1
         sta t1
 .ifndef DUME_PROF                       ; (no room in a profiling build: no quit there)
@@ -176,17 +176,9 @@ wpn_len: .byte 5, 7, 8, 9, 7
 wkey:    .byte K_1, K_2, K_3, 0, 0      ; the weapons' keys: in kedge, in ktedge
 wkey2:   .byte 0, 0, 0, $08, $01
 
-; --- once a step, after the move ------------------------------------------------------
-game_tick:
-        clc
-        lda gclk
-        adc #STEP_DT
-        sta gclk
-.ifdef DUME_RISE                        ; every 4.3 s (gclk round): the corpses that rise (skill 5:
-        bcc :+                          ; game_init makes this a bit at the others; dume_level.s)
-rsp_op: inc rsp
-:
-.endif
+; --- once a step for each player, after its move (pl_steps) ---------------------------
+pl_tick:
+        jsr trig                        ; (cosv, sinv: the step's view, for use, aim and rockets)
         lda flasht                      ; the border back to black
         beq :+
         sec
@@ -199,26 +191,6 @@ rsp_op: inc rsp
 :       jsr pickups
         jsr floor_tick
         jsr weapon_tick
-        jsr things_tick
-.ifndef DUME_PROF                       ; (a profiling build is short of room: no level clock)
-        ; the clock
-        clc
-        lda gt_fr
-        adc #STEP_DT
-        sta gt_fr
-        cmp #60
-        bcc :+
-        sbc #60
-        sta gt_fr
-        inc gt_sec
-        lda gt_sec
-        cmp #60
-        bcc :+
-        lda #0
-        sta gt_sec
-        inc gt_min
-:
-.endif
         ; lines walked over: the step from (opx, opy) to here
         sec
         lda px
@@ -263,7 +235,39 @@ rsp_op: inc rsp
 :       stx sgdy + 1
         lda #0
         jsr lines_hit
-@mv:
+@mv:    rts
+
+; --- once a step, after the players' (pl_steps) ---------------------------------------
+world_tick:
+        clc
+        lda gclk
+        adc #STEP_DT
+        sta gclk
+.ifdef DUME_RISE                        ; every 4.3 s (gclk round): the corpses that rise (skill 5:
+        bcc :+                          ; game_init makes this a bit at the others; dume_level.s)
+rsp_op: inc rsp
+:
+.endif
+        jsr things_tick
+.ifndef DUME_PROF                       ; (a profiling build is short of room: no level clock)
+        ; the clock
+        clc
+        lda gt_fr
+        adc #STEP_DT
+        sta gt_fr
+        cmp #60
+        bcc :+
+        sbc #60
+        sta gt_fr
+        inc gt_sec
+        lda gt_sec
+        cmp #60
+        bcc :+
+        lda #0
+        sta gt_sec
+        inc gt_min
+:
+.endif
 .ifndef DUME_PROF
         lda bossn                       ; the last boss is dead: once, boss_go
         bne :+
@@ -299,8 +303,8 @@ rsp_op: inc rsp
 ; ten now, low at 6 a second and under and high again at 8.5: the engine has
 ; got faster since, and low detail is for the heaviest views only.
 detail_tick:
-        lda ktedge                      ; the keys (X, + and -, run/stop, F3, F5, F1): in the overlay
-        and #$D2
+        lda ktedge                      ; the keys (X, + and -, F, run/stop, F3, F5, F1): in the overlay
+        and #$F2
 .ifdef DUME_RISE
         ora rsp                         ; (and the corpses that rise, in the overlay)
 .endif
@@ -381,33 +385,16 @@ lines_hit:
         bpl @l
         rts
 
-; The last boss is dead: the level ends (E2M8, E3M8), or the boss lines (the
-; first BOSS_LINES of every zone, at no place) do what they do: the floors
-; tagged 666 go down.
+; The last boss is dead (boss_ovl, in the overlay).
 .ifndef DUME_PROF
 boss_go:
-.if BOSS_EXIT
-        lda #1
-        sta gstate
-.endif
-        ldx #BOSS_LINES
-@l:     dex
-        bmi @out
-        stx lnx
-        lda ln_kind,x
-        cmp #$FF                        ; (done before)
-        beq @l
-        ldy ln_mv,x
-        lda #0
-        sta mv_hit,y
-        jsr activate
-        ldx lnx
-        jmp @l
-@out:   rts
+        jsr ovl_fetch
+        jmp ovl_boss
 .endif
 
-; Game line X does what it does.
-activate:
+; Game line X does what it does (ACTIVATE: in the overlay, activate_ovl, as
+; it is wanted only when a line is used or crossed; X is lnx).
+.macro ACTIVATE
         lda ln_kind,x
         sta t0
         and #LN_KEYS
@@ -460,9 +447,13 @@ activate:
         lda tp_z,y
         cmp zcur
         beq @here
+.if NPL > 1
+        jsr tp_all                      ; (the others too: dume_zone.s)
+.else
         clc
         adc #1
         jsr zone_go
+.endif
 @here:  jsr cell_here
         lda cellv
         cmp #$FF
@@ -551,11 +542,24 @@ activate:
 :       lda #SND_DOROPN
         jsr snd_play
 @out:   rts
+.endmacro
+activate:
+        jsr ovl_fetch
+        ldx lnx
+        jmp ovl_activate
 
 ; The message "YOU HAVE THE" (A = 0) or "YOU NEED THE" (A = kp_need - kp_have)
 ; and name X: in the overlay with its texts (dume_level.s), as it is wanted
 ; only at a pick-up or a locked door.
-keymsg: pha
+keymsg:
+.if NPL > 1
+        ldy cur                         ; (the local player's only)
+        cpy me
+        beq :+
+        rts
+:
+.endif
+        pha
         txa
         pha
         jsr ovl_fetch
@@ -568,8 +572,12 @@ kbits:   .byte $20, $40, $80
 kch:     .byte $02, $19, $12             ; B, Y, R
 kcol:    .byte 6, 7, 2
 
-; Show the message at A (low), Y (high) for a few seconds.
+; Show the message at A (low), Y (high) for a few seconds, centred; at
+; message_w, X more columns after it centred with it (the zone's bar).
 message:
+        ldx #0
+message_w:
+        stx mw
         sta t0
         sty t1
         ldy #0
@@ -579,15 +587,50 @@ message:
         sta HUD_MSG + 1,y
         iny
         bne :-
-:       lda #$20
-        cpy #38
+:       tya
+        clc
+        adc mw
+        sta mw
+        lda #$20
+:       cpy #38
         bcs :+
         sta HUD_MSG + 1,y
         iny
         bne :-
-:       lda #200
+:       ldx mw
+        jsr msg_ctr
+        lda #200
         sta msgt
         rts
+
+.pushseg
+.segment "HICODE"                       ; (MAIN is full in a network build)
+; The message line's columns 1 to X moved to the middle (X 38 at most).
+msg_ctr:
+        txa
+        beq @r
+        eor #$FF                        ; its first column: (40 - X) / 2
+        sec
+        adc #40
+        lsr
+        stx mw
+        clc
+        adc mw
+        tay                             ; Y: past its last column there, X: here
+        inx
+@m:     dey
+        dex
+        lda HUD_MSG,x
+        sta HUD_MSG,y
+        cpx #1
+        bne @m
+        lda #$20                        ; spaces before it
+@s:     dey
+        beq @r
+        sta HUD_MSG,y
+        bne @s
+@r:     rts
+.popseg
 
 ; Carry set: game line lnx and the segment (sgx, sgy) + (sgdx, sgdy) cross.
 ln_cross:
@@ -735,17 +778,43 @@ movers: ldx #MAP_NMOVERS - 1
         bpl @l
         rts
 
+.if NPL > 1
+; Carry set: a player on is in sector Y (its record's vsec); X and Y kept.
+on_sec: sty ons
+        stx onx
+        ldx #NPL - 1
+@s:     lda pl_on,x
+        beq @n
+        ldy pl_ofs,x
+        lda pl_rec + F_VSEC,y
+        cmp ons
+        beq @yes
+@n:     dex
+        bpl @s
+        clc
+        .byte $24                       ; (bit zp: skips the sec)
+@yes:   sec
+        ldx onx
+        ldy ons
+        rts
+.endif
+
 mv_step:
         ldy mv_sec,x
         lda mv_kind,x
         sta mvk
-        ; a door coming down on the viewer goes up again
+        ; a door coming down on a player goes up again
         bne :+
         lda mv_st,x
         cmp #MS_BACK
         bne :+
+.if NPL > 1
+        jsr on_sec                      ; (any player's: every machine's the same)
+        bcc :+
+.else
         cpy vsec
         bne :+
+.endif
         lda #MS_GO
         sta mv_st,x
 :       ; where to, and where from
@@ -1102,6 +1171,8 @@ kdown:    .res 1
 kprev:    .res 1
 kedge:    .res 1
 gstate:   .res 1                ; 1: the level is done
+ons:      .res 1                ; on_sec's sector and X
+onx:      .res 1
 .ifndef DUME_PROF
 skf:      .res 1                ; the skill (game_init): bit 7 twice the ammunition, 6 attacks twice as often
 sk2:      .res 1                ; and bit 7 half the damage, 6 monsters walking twice as fast
@@ -1120,6 +1191,7 @@ wowned:   .res 1                ; bit 0 fist, 1 pistol, 2 shotgun, 3 chaingun, 4
 weapon:   .res 1
 rockets:  .res 1                ; (carried with the 7 before it: CARRY + 8)
 msgt:     .res 1
+mw:       .res 1                ; message's width (msg_ctr)
 detail:   .res 1                ; 0 automatic, 1 high, 2 low
 kf3:      .res 1                ; F3: bit 0 held, bit 1 newly pressed
 kf5:      .res 1                ; F5 the same

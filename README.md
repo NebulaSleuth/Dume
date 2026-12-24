@@ -27,13 +27,15 @@ build dependency of this repository). It needs:
   an REU image and no disk image;
 - a fast 6502: on an Ultimate, Turbo Control "U64 Turbo Registers" (Dume
   then sets the fastest speed itself) or "Manual" at the highest CPU
-  speed; on a MiSTer, the C64X core with the fast CPU (from 2026-12-18) and
-  Turbo mode "U64 Registers" (32 MHz there: about 8 frames a second at
-  E1M1's start, against 12 to 13 on a C64 Ultimate at 64 MHz). At 1 MHz it
+  speed; on a MiSTer, the C64X core with the fast CPU (from 2026-12-18;
+  VIC-X v2.0, 2026-12-22, adds the maths unit Dume uses) and Turbo mode
+  "U64 Registers" (32 MHz there: about 12 frames a second at E1M1's start,
+  against 14 to 15 on a C64 Ultimate at 64 MHz). At 1 MHz it
   says so and returns to BASIC;
-- on an Ultimate, the command interface on, for the exit to load the next
-  level. Without it (a MiSTer, VICE) Dume runs, and the exit starts the
-  level again.
+- the command interface, for the exit to load the next level: on an
+  Ultimate, turned on; on a MiSTer, the C64X core's, with `uci_bridge.py`
+  running (the VIC-X package starts it). Without it (VICE) Dume runs, and
+  the exit starts the level again.
 
 Where it cannot run it says what to set and returns to BASIC. VICE has no
 turbo and no command interface, so run a build made with
@@ -82,7 +84,8 @@ MiSTer launcher) and a copy of the image under the map's name on the board
     python tools/dume_release.py     # dist/dume-<version>/ and dist/dume-<version>.zip
 
 builds all 36 maps in one run (a normal build: no `DUME_SLOW`,
-`DUME_BENCH` or menu debug lines), checks that every image is whole,
+`DUME_BENCH` or menu debug lines) and the 34 co-op levels (`DUME_COOP=1`,
+`DUME_NET`; every map but E4M7 and E4M9), checks that every image is whole,
 signed, and holds a program and the same menu, and that each exit's next
 image is there, then collects:
 
@@ -90,6 +93,7 @@ image is there, then collects:
 |---|---|
 | `dume.prg` | the menu: the one to run |
 | `dume-e1m1.reu` … `dume-e4m9.reu` | each map's REU image (its program and the menu in it) |
+| `dume-mp-e1m1.reu` … `dume-mp-e4m8.reu` | each co-op level's image, for the menu's MULTIPLAYER |
 | `dume.mgl` | the MiSTer launcher: E1M1's image, then the menu |
 | `README.txt` | what it needs and how to start it |
 | `LICENSE`, `FREEDOOM-COPYING.txt`, `FREEDOOM-CREDITS.txt` | Dume's licence, and Freedoom's with its contributors: the images hold its data |
@@ -119,11 +123,28 @@ another name, for a test copy on the board), and run/stop in the game asks wheth
 quit back to it, and offers five skills by Freedoom's names (1 and 2 the
 maps' easy things, 3 to 5 the medium ones; 1 halves the damage and doubles
 ammunition, 4 and 5 make monsters attack more often, 5 also faster and with
-double ammunition, and its dead monsters rise again). Its episode, map and full-kit lines are for debugging
+double ammunition, and its dead monsters rise again). Its MULTIPLAYER line opens a
+page whose QUICK MATCH and ROOM lines play a co-op level with others over
+the relay (BACK or run/stop returns to the main page). QUICK MATCH needs only a name: it joins the first
+open match of Dume on the relay, at E1M1. ROOM is for
+friends: type a name and a room code (every player in a match types the
+same one), pick the level, and play. A match plays every level but E4M7
+(and the secret E4M9), and goes on from one to the next as the game does,
+E4M6 to E4M8. A level of several zones keeps the group together: the next
+zone loads only when everyone is in it (until then the one in front waits
+at its edge), a teleporter into another zone takes everyone along, and a
+player who dies comes back beside one who is alive. The co-op images are
+`dume-mp-eXmY.reu` (built with `DUME_COOP=1` and `DUME_NET` in
+`VICX_DEMO_DEFS`). The name is read from and saved to `VICX.ID`, and the
+relay can be changed with `VICX.RLY` (one line, `host[:port]`). Both are
+the files Arena and X-Racer use, at the root of `/SD`, `/Usb0` or `/Usb1`,
+else in the Ultimate's home folder. Its episode, map and full-kit lines are for debugging
 and are left out unless it is built with `DUME_MENU_DEBUG=1`. The Ultimate's command interface must be on. On a MiSTer, `dume.mgl` loads the C64X
-core, `dume.reu` and `dume.prg` from `games/C64X/vicx-demos`; a release's
-`dume.mgl` loads `dume-e1m1.reu` and the menu from `games/C64X/dume`, and
-the menu, finding no command interface, plays the level the REU holds.
+core, `dume-e1m1.reu` and the menu from `/media/fat/dume`, the folder the
+MiSTer's command interface (`uci_bridge.py`) shows as `/SD/dume`, where the
+levels look for each other; its paths are from `games/C64X/`, so they start
+`../../dume/`. Without the command interface the menu plays the level the
+REU holds.
 
 Press F7 as the program starts to run the benchmark first (the 1 MHz pass
 takes over two minutes), or build with `VICX_DEMO_DEFS=DUME_BENCH` to
@@ -142,6 +163,7 @@ REST (that needs the TRX64 tools' `c64u` module: `TRX64_TOOLS`).
 | F1 | detail: automatic, high, low (low draws every second column two wide) |
 | F3 | window: narrow (128 of the 160 columns; it starts so) or full |
 | F5 | far walls: textured (it starts so), or flat, in their texture's average colour |
+| F | the frame rate on the top row, or not (it starts off) |
 | + and - | test keys: the frame rate at which automatic detail goes low |
 | X | test key: monsters in full detail when the walls are in low detail (it starts so), or as the walls |
 

@@ -83,10 +83,26 @@ def dume_program(prg, menu):
     image = bytearray((BUILD / "dume.reu").read_bytes())
     for at, p in ((dume_conv.PRG_X, prg), (dume_conv.MENU_X, menu)):
         code = p.read_bytes()[2:]
-        assert at + 2 + len(code) <= at + 0x10000 and len(code) < 0x7600 - 0x0801, p
+        assert at + 2 + len(code) <= at + 0x10000 and len(code) <= 0x7E00 - 0x0801, p   # (to ONCEMEM's end: dume.cfg, the menu's PRG_END)
         image[at:at + 2 + len(code)] = len(code).to_bytes(2, "little") + code
     (BUILD / "dume.reu").write_bytes(image)
     (BUILD / reu_file()).write_bytes(image)
+
+
+# The levels the menu's MULTIPLAYER line offers: every level a co-op build
+# can make (notes/dume-multiplayer.md, stage 7: the zone is the one all the
+# players are in), E1M1 first, where quick match starts.
+COOP_LEVELS = dume_conv.coop_levels()   # every level a co-op build can make, in game order (zones by agreement)
+
+
+def relay():
+    """DUME_RELAY (host[:port], default arena.nebulasleuth.com:6465): the
+    relay built in, when no VICX.RLY says otherwise"""
+    host, _, port = os.environ.get("DUME_RELAY", "arena.nebulasleuth.com:6465").partition(":")
+    port = int(port or 6465)
+    if not (1 <= len(host) <= 63 and 1 <= port <= 65535):
+        raise SystemExit("DUME_RELAY: host[:port], a host of 1-63 characters")
+    return host, port
 
 
 def menu_program():
@@ -94,19 +110,46 @@ def menu_program():
     an Ultimate, with the images' names as on the board: E1M1's DUME_MENU_E1M1
     (dume-e1m1.reu; a board test under its own name sets it, e.g. dume-hd.reu),
     the others dume-eXmY.reu, looked for in DUME_DIR when not
-    in the folder on show.  Its title picture is src/art/dume-title.png
+    in the folder on show; MULTIPLAYER's COOP_LEVELS, dume-mp-eXmY.reu
+    (DUME_COOP=1 DUME_NET builds), with the relay built in (DUME_RELAY).  Its title picture is src/art/dume-title.png
     (tools/dume_title.py).  Its debug lines (episode, map, full kit) are left
     out unless DUME_MENU_DEBUG=1."""
     inc = BUILD / "dume"
     inc.mkdir(exist_ok=True)
-    e1m1 = os.environ.get("DUME_MENU_E1M1", dume_conv.reu_name("E1M1"))
+    e1m1 = os.environ.get("DUME_MENU_E1M1", "dume-e1m1.reu")   # the single-player image, in a co-op build too
+    host, port = relay()
+    lv = ", ".join(f"${int(m[1]) * 16 + int(m[3]):02X}" for m in COOP_LEVELS)
     (inc / "dume_menu.inc").write_bytes(
         (f'GO_DIR:     .byte "{dume_conv.NEXT_DIR}"\nGO_DIR_LEN = {len(dume_conv.NEXT_DIR)}\n'
-         f'GO_E1M1:    .byte "{e1m1}"\nGO_E1M1_LEN = {len(e1m1)}\n').encode())
+         f'GO_E1M1:    .byte "{e1m1}"\nGO_E1M1_LEN = {len(e1m1)}\n'
+         f'RELAY_DEF:  .byte "{host}"\nRELAY_DEF_LEN = {len(host)}\nRELAY_DEF_PORT = {port}\n'
+         f'MP_LV:      .byte {lv}    ; episode * 16 + map\nMP_NLV = {len(COOP_LEVELS)}\n').encode())
     K.run([sys.executable, TOOLS / "dume_title.py", HERE / "art" / "dume-title.png", inc / "dume_title.bin"])
     defs = [] if os.environ.get("DUME_MENU_DEBUG") == "1" else ["DUME_RELEASE"]
     return K.assemble(HERE / "dume_menu.s", BUILD / "dume-menu.prg", HW, include=(inc,), defs=defs,
                       extra=("--bin-include-dir", inc))
+
+
+def net_inc():
+    """build/dume/dume_net.inc, for DUME_NET builds: what a level loaded
+    without the menu's MULTIPLAYER line joins with (a test): the relay (DUME_RELAY,
+    host[:port], default arena.nebulasleuth.com:6465), the player's name
+    (DUME_NAME, 1-8 of A-Z 0-9 -, default DUME) and the group code
+    (DUME_GROUP, 1-4 of A-Z 0-9, default COOP: no quick match, since the
+    group is how players agree on the level)."""
+    import re
+    host, port = relay()
+    name = os.environ.get("DUME_NAME", "DUME").upper()
+    group = os.environ.get("DUME_GROUP", "COOP").upper()
+    if not re.fullmatch(r"[A-Z0-9-]{1,8}", name):
+        raise SystemExit("DUME_NAME: 1-8 of A-Z, 0-9 and -")
+    if not re.fullmatch(r"[A-Z0-9]{1,4}", group):
+        raise SystemExit("DUME_GROUP: 1-4 of A-Z and 0-9")
+    inc = BUILD / "dume"
+    inc.mkdir(exist_ok=True)
+    (inc / "dume_net.inc").write_text(
+        f'.define RELAY_HOST "{host}"\nRELAY_PORT = {port}\n'
+        f'.define NET_NAME "{name}"\n.define NET_GROUP "{group}"\n', encoding="ascii", newline="\n")
 
 
 def main():
@@ -119,6 +162,7 @@ def main():
 
     BUILD.mkdir(exist_ok=True)
     used = pack()
+    net_inc()
     prg = K.assemble(HERE / "dume.s", BUILD / "dume.prg", HW, include=(HERE / "lib", BUILD / "dume"),
                      cfg=HERE / "lib" / "dume.cfg")
     menu = menu_program()

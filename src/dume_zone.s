@@ -41,14 +41,44 @@
 CARRY       = $02A7             ; what the player brings to the next level: a magic byte, then pstat's 8
                                 ; (health, armour, bullets, shells, keys, weapons, weapon, rockets)
 CARRY_MAGIC = $A5
-SKILL       = $02B0             ; the skill the menu chose, kept from level to level: 0-4 for skills 3,
+SKILL       = $02F2             ; the skill the menu chose, kept from level to level: 0-4 for skills 3,
+                                ; (after dume.s's NCARRY block, $02B0-$02F1)
                                 ; 4, 5 (the medium things), 1, 2 (the easy things); anything else is 0
 NSKILL      = 5
+.ifdef NC_SOCK
+.assert NC_SOCK < SKILL, error, "SKILL is in dume.s's NCARRY block"
+.endif
+.assert SKILL < $0300, error, "SKILL is in the KERNAL's vectors"
 .import __OVL_LOAD__, __OVL_SIZE__
+.import __HICODE_LOAD__, __HICODE_RUN__, __HICODE_SIZE__
+.assert __HICODE_SIZE__ > 0 .and __HICODE_SIZE__ < 256, lderror, "HICODE: 1 to 255 bytes (zone_once's copy)"
+.if NPL > 1
+.import __KCODE_LOAD__, __KCODE_RUN__, __KCODE_SIZE__, __GCODE_LOAD__, __GCODE_RUN__, __GCODE_SIZE__
+FILE_END = __GCODE_LOAD__ + __GCODE_SIZE__      ; (the program file's last segment: dume.cfg)
+.assert __KCODE_SIZE__ > 0 .and __KCODE_SIZE__ <= 128, lderror, "KCODE: 1 to 128 bytes (zone_once's copy)"
+.assert __KCODE_RUN__ >= vc_yl + 64 .and __KCODE_RUN__ + __KCODE_SIZE__ <= $FFFA, lderror, "KCODE: between the vertex cache and the vectors"
+.assert __GCODE_SIZE__ > 0 .and __GCODE_SIZE__ <= 128, lderror, "GCODE: 1 to 128 bytes (zone_once's copy)"
+.assert __GCODE_RUN__ >= vc_yh + 64 .and __GCODE_RUN__ + __GCODE_SIZE__ <= MAP_RAM0_C64, lderror, "GCODE: between the node cache and the RAM image"
+.else
+FILE_END = __MATHHW_LOAD__ + __MATHHW_SIZE__
+.endif
+.ifdef DUME_PROF
+.assert __HICODE_RUN__ + __HICODE_SIZE__ <= PROF, lderror, "HICODE runs into the profile"
+.else
+.assert __HICODE_RUN__ + __HICODE_SIZE__ <= RESULTS, lderror, "HICODE runs into the results"
+.endif
+.import __MATHHW_LOAD__, __MATHHW_SIZE__
+.ifndef DUME_PROF
+.assert __MATHHW_SIZE__ <= smul16 - mul16, lderror, "MATHHW is copied over mul16: it must end before smul16"
+.assert mul16 - mul8x16 >= 3 .and smul16 - mul16 >= 3, lderror, "no room for the JMPs to MATHHW"
+.endif
 OVL_LOAD    = __OVL_LOAD__      ; where the overlay lands when the program is loaded: after ONCE (dume.cfg)
 OVL_RUN     = PREC              ; where it runs
-OVL_ROOM    = $0E00             ; (dume.cfg's OVLMEM)
-.assert OVL_LOAD + __OVL_SIZE__ <= OVL_RUN, lderror, "the overlay loads over where it runs"
+OVL_ROOM    = $12C0             ; (dume.cfg's OVLMEM: its buffers, SCR, end under the node cache)
+; Loaded, the overlay reaches into where it runs ($7600, the records' room):
+; nothing is there until zone_once has copied it to XRAM, the first thing
+; `once' does.  It must end below the kit loader's buffers.
+.assert OVL_LOAD + __OVL_SIZE__ <= LD_IN, lderror, "the overlay loads over the loader's buffers"
 
 ovl_zone  = OVL_RUN             ; A = a zone: save this one's state, load that one
 ovl_level = OVL_RUN + 3         ; the level from the start
@@ -57,6 +87,15 @@ ovl_init  = OVL_RUN + 9         ; a new game (dume_level.s)
 ovl_done  = OVL_RUN + 12        ; the end screen (dume_level.s)
 ovl_keys  = OVL_RUN + 15        ; the detail keys (dume_level.s)
 ovl_keymsg = OVL_RUN + 18       ; a key's, weapon's or power-up's message (dume_level.s)
+ovl_rocket = OVL_RUN + 21       ; the viewer fires a rocket (dume_level.s)
+ovl_boom  = OVL_RUN + 24        ; a rocket bursts
+ovl_activate = OVL_RUN + 27     ; game line X does what it does
+ovl_respawn = OVL_RUN + 30      ; player X back at its start (co-op)
+ovl_boss  = OVL_RUN + 33        ; the last boss is dead (not in a profiling build)
+ovl_pick  = OVL_RUN + 36        ; touching thing thi (dume_level.s)
+ovl_netend = OVL_RUN + 39       ; a match's level end: RESULT, END, the kits (dume.s)
+ovl_kits  = OVL_RUN + 42        ; START: the kits from the match before (dume.s)
+ovl_quit  = OVL_RUN + 45        ; RUN/STOP in the lobby: quit to the menu? (dume_level.s)
 
 ; --- resident ------------------------------------------------------------------
 ; The viewer is in a sector the zone is not home to: A = the zone to load + 1.
@@ -75,6 +114,80 @@ zone_go:
         rts
 .else
         jmp ovl_zone
+.endif
+
+.if NPL > 1
+; Zones by agreement (notes/dume-multiplayer.md, stage 7): after a step, the
+; zone changes only when every living player is out of this zone's home
+; sectors and in the same zone's.  Until then one who goes on stands at the
+; edge of what is loaded (a cell of no sector stops a move).  The dead do
+; not count: they come back beside the living (rs_here).  Every machine of
+; a match sees the same records, so all switch at the same step.
+.pushseg
+.segment "KCODE"                        ; (under the KERNAL, after the vertex cache: dume.cfg)
+zn_agree:
+        lda #0
+        sta t5
+        ldx #NPL - 1
+@l:     lda pl_on,x
+        beq @n
+        ldy pl_ofs,x
+        lda pl_rec + F_HEALTH,y
+        beq @n
+        lda pl_rec + F_VSEC,y
+        tay
+        lda sec_flags,y                 ; the zone it is home in + 1, 0 for this one
+        lsr
+        beq @no                         ; one is still here
+        ldy t5                          ; (t5: the zone so far + 1)
+        beq @s
+        cmp t5
+        bne @no                         ; two go different ways
+@s:     sta t5
+@n:     dex
+        bpl @l
+        lda t5
+        beq @no                         ; (nobody alive)
+        jsr zone_go
+        jmp time_now                    ; (the time the switch took is not played)
+@no:    rts
+.popseg
+
+; A teleporter into zone A (the working set is the one who used it, at its
+; place already): in co-op every other player goes with it, then the zone.
+.pushseg
+.segment "GCODE"                        ; (below the RAM image, after the node cache: dume.cfg)
+tp_all: pha
+        ldx cur
+        jsr pl_out
+        ldy #NPL - 1
+@p:     lda pl_on,y
+        beq @n
+        cpy cur
+        beq @n
+        tya
+        pha
+        ldx pl_ofs,y
+        ldy #0
+:       lda px,y                        ; x, y, the angle (px-ang + 1: in a row)
+        sta pl_rec,x
+        inx
+        iny
+        cpy #6
+        bne :-
+        lda #0                          ; (pxf, pyf)
+        sta pl_rec,x
+        sta pl_rec + 1,x
+        pla
+        tay
+@n:     dey
+        bpl @p
+        pla
+        clc
+        adc #1
+        jmp zone_go
+.assert ang + 1 = px + 5 .and py = px + 2, error, "tp_all copies px to ang + 1 as a row"
+.popseg
 .endif
 
 ; The overlay, once the lists in the records' room have run out.
@@ -106,6 +219,74 @@ ovl_get:
 ; At the start: the overlay into XRAM before the game's tables cover it,
 ; and what the level before left, if a program before this one left it.
 zone_once:
+        ldx #0                          ; HICODE to where it runs, after the variables (dume.cfg)
+:       lda __HICODE_LOAD__,x
+        sta __HICODE_RUN__,x
+        inx
+        cpx #<__HICODE_SIZE__
+        bne :-
+.if NPL > 1
+        ldx #<(__KCODE_SIZE__ - 1)      ; KCODE under the KERNAL, GCODE below the RAM image (dume.cfg)
+:       lda __KCODE_LOAD__,x
+        sta __KCODE_RUN__,x
+        dex
+        bpl :-
+        ldx #<(__GCODE_SIZE__ - 1)
+:       lda __GCODE_LOAD__,x
+        sta __GCODE_RUN__,x
+        dex
+        bpl :-
+.endif
+        ; The VIC-X maths unit, by what it does rather than by CAP_FEAT2 (a
+        ; core can have it with CAP_FEAT bit 7 clear): $1234 * $5678, its busy
+        ; bit given 256 reads (v1 reads $FF there: busy, never done).  If the
+        ; product is right: MATHHW over the table mul16, mul8x16 and smul16 a
+        ; JMP into it, and the frame rate reads "FPS*".  (DUME_NOMATH, a test,
+        ; and a profiling build, whose smul16 is laid out otherwise: the
+        ; tables whatever the machine has.)
+.if .not (.defined(DUME_NOMATH) .or .defined(DUME_PROF))
+        ldx #0                          ; (low bytes first, A then B)
+:       lda @mt_ab,x
+        sta MATH_A,x
+        inx
+        cpx #4
+        bne :-
+        lda #0
+        sta MATH_OP
+        tax                             ; (256 reads)
+:       bit MATH_OP
+        bpl :+
+        dex
+        bne :-
+        beq @nomath
+:       ldx #3
+:       lda MATH_R,x
+        cmp @mt_p,x
+        bne @nomath
+        dex
+        bpl :-
+        ldx #0
+:       lda __MATHHW_LOAD__,x
+        sta mul16,x
+        inx
+        cpx #<__MATHHW_SIZE__
+        bne :-
+        ldx #2
+:       lda @mt_j,x
+        sta smul16,x
+        lda @mt_j + 3,x
+        sta mul8x16,x
+        dex
+        bpl :-
+        lda #$2A                        ; "*"
+        sta fps_label + 3
+        jmp @nomath
+@mt_ab: .byte $34, $12, $78, $56
+@mt_p:  .byte $60, $00, $26, $06        ; $06260060
+@mt_j:  .byte $4C, <(mul16 + hw_smul16 - hw_mul16), >(mul16 + hw_smul16 - hw_mul16)
+        .byte $4C, <(mul16 + hw_mul8x16 - hw_mul16), >(mul16 + hw_mul8x16 - hw_mul16)
+@nomath:
+.endif
         lda #<OVL_LOAD
         sta REU_C64
         lda #>OVL_LOAD
@@ -142,6 +323,27 @@ zone_once:
         jmp level_done
         jmp detail_keys
         jmp keymsg_ovl
+        jmp rocket_ovl
+        jmp boom_ovl
+        jmp activate_ovl
+.if NPL > 1
+        jmp respawn_ovl
+.else
+        rts
+        .byte 0, 0
+.endif
+.ifndef DUME_PROF
+        jmp boss_ovl
+.else
+        rts
+        .byte 0, 0
+.endif
+        jmp pick_ovl
+.if .defined(DUME_NET) .and .not .defined(DUME_NETTEST)
+        jmp netend_ovl
+        jmp kits_ovl
+        jmp quit_ask
+.endif
 
 .include "dume_level.s"
 .segment "OVL"
@@ -207,13 +409,42 @@ rx:     ldx rx_c
         stx REU_CTRL
         sta REU_CMD
         rts
+.assert rx >= FILE_END, lderror, "the next level's program is copied over rx while it runs"   ; (zn_next's last copy)
 
 ; --- a switch: this zone's state into the level's, then zone A ---------------------
 zn_switch:
         sta ov_z
         jsr zn_save
         lda ov_z
+.if NPL > 1
+        jsr zn_load
+; Every player's sector as this zone numbers it (zn_load did the working
+; set's): the working set is put back as it was.
+zn_fix: lda cur
+        pha
+        tax
+        jsr pl_out
+        ldx #NPL - 1
+@f:     lda pl_on,x
+        beq @n
+        jsr pl_in
+        jsr cell_here
+        lda cellv
+        cmp #$FF
+        beq :+
+        sta vsec
+:       ldx cur
+        jsr pl_out
+        ldx cur
+@n:     dex
+        bpl @f
+        pla
+        tax
+        jmp pl_in
+
+.else
         jmp zn_load
+.endif
 
 ; --- the level from the start: its state as it was, the start zone -------------------
 zn_level:
@@ -778,6 +1009,9 @@ th_get: lda th_x,x
 ; command interface or no image.
 zn_next:
 .if NEXT_LEN > 0
+.ifdef DUME_NET
+        jsr net_quiet                   ; (the IRQ's relay commands stop)
+.endif
         lda UCI_CMD
         cmp #UCI_ID
         beq :+
@@ -816,8 +1050,9 @@ zn_next:
         bcc @load
         jmp @no
 @load:  lda #<zn_loading                ; the image a megabyte at a time (the file reads on from
-        ldy #>zn_loading                ; where the last one ended), a block of the bar for each
-        jsr message
+        ldy #>zn_loading                ; where the last one ended), a block of the bar for each,
+        ldx #ZN_BAR_W                   ; the text and the bar centred together
+        jsr message_w
         lda #0
         sta zn_c_mb + 4
 @mb:    ldx #<zn_c_mb
@@ -833,7 +1068,7 @@ zn_next:
         lsr
         tax
         lda #$A0
-        sta HUD_MSG + 16,x
+        sta HUD_MSG + ZN_BAR,x
         clc
         lda zn_c_mb + 4
         adc #$10
@@ -869,6 +1104,7 @@ zn_next:
         lda #$91
         jsr rx
         jmp $080D                       ; its start-up, as from SYS 2061
+.assert * >= FILE_END, lderror, "the next level's program is copied over zn_next while it runs"
 @open:  ldx #<uci_c_open
         ldy #>uci_c_open
         lda #3
@@ -885,7 +1121,10 @@ zn_next:
 zn_c_cd: .byte $01, $11                  ; DOS1, CHANGE_DIR
 zn_c_mb: .byte $01, $21                  ; DOS1, LOAD_REU: to this REU address,
         .dword 0, $100000               ;   a megabyte
-zn_loading: .byte "LOADING LEVEL", 0
+.define ZN_LOADING "LOADING LEVEL"
+zn_loading: .byte ZN_LOADING, 0
+ZN_BAR_W = 1 + 16                       ; a space, 16 blocks
+ZN_BAR   = (40 - .strlen(ZN_LOADING) - ZN_BAR_W) / 2 + .strlen(ZN_LOADING) + 1
 zn_failed:  .byte "THE NEXT LEVEL DID NOT LOAD", 0
 
 .code

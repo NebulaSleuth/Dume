@@ -446,9 +446,104 @@ Verified on the board by the user unless marked.
   costs under 1% of a frame in ordinary play, 22% of one with all of
   E1M6's first zone awake (64 MHz, VICE). VICE: the E1M6 fight still ends
   in YOU DIED (16-20 s, against 18-23 before: the monsters' timers round
-  less). Not on the board; no firing seen (`DUME_JOYTEST` does not link).
+  less). Scripted (`DUME_JOYTEST`, which now leaves out the sounds to
+  link): the pistol's and launcher's rounds fired and a walk's end the
+  same as before. The chaingun now fires 7.5 a second at any frame rate:
+  at `dt` = 8 its burst made it 15 (100 bullets in 400 VIC-X frames
+  before, 50 now). Not on the board.
   MAIN free after it: 70 (normal), 44 (`DUME_BENCH`), 5 (`DUME_BENCH
   DUME_PROF`, which also leaves out the level clock).
+- **Determinism** (2026-12-15, stage 2 of `notes/dume-multiplayer.md`,
+  with details). `rnd` is a seeded 16-bit xorshift without the raster;
+  monsters see the player by a step-side test (45 degrees of the view and
+  a line of sight on the collision grid) and a shot's aim is worked out
+  in the step, so nothing in the game reads the drawn frame. A
+  `DUME_REPLAY` build logs a checksum every 15 steps: three runs with 1,
+  2 and 3 steps a frame, narrow and full window, high and low detail give
+  the same log (VICE, E1M6). `rocket_new`, `boom` and `boss_go` are in the
+  overlay now, which has 14 bytes left; MAIN 55 free (normal), 29
+  (`DUME_BENCH`), 173 (`DUME_BENCH DUME_PROF`). Not on the board.
+- **Overlay room** (2026-12-15): $D80 -> $1180 (`dume.cfg`, `OVL_ROOM`,
+  the menu's `PRG_END`, `build.py`'s length check). Loaded, the overlay
+  now reaches past $7600 into the records' room, which is empty until
+  `zone_once` has copied it to XRAM (the first thing `once` does); it
+  must end below the kit loader's buffers at $7C00 (asserted), and its
+  buffers (`SCR`, now to $90BC) below the node cache at $9240 (asserted).
+  `activate` (303 bytes) moved there for every build. MAIN free: 349
+  (normal), 323 (`DUME_BENCH`), 173 (`DUME_BENCH DUME_PROF`); the overlay
+  has 732 left. VICE: the replay's checksums unchanged; doors opened by
+  use (E1M1, scripts 2 and 7), E1M8's boss lines (`TEST_BOSS`) and a zone
+  switch (E1M2, `TEST_Z=1`) work. Not on the board: the menu's copy of a
+  longer program, and a program loaded to $7A00.
+- **Several players** (2026-12-16, stage 3 of `notes/dume-multiplayer.md`
+  with details): up to 4 player records (`pl_rec`), each moved by its
+  own input byte in a step (`pl_steps`, `pl_tick`, `world_tick`);
+  monsters go for the nearest player alive (`mon_delta`, `hurt`); in
+  co-op a dead player comes back at its start; other players are drawn
+  as things (`TK_PLAYER`, Freedoom's `PLAY` frames in a `DUME_COOP=1`
+  build). `DUME_P2TEST` plays a scripted second player (VICE: drawn,
+  targeted, hurt, back at its start). `pick` (what an item gives) is in
+  the overlay now. MAIN free: 111 (normal), 85 (`DUME_BENCH`), 414
+  (`DUME_BENCH DUME_PROF`, one player); overlay 273. Not on the board.
+- **The kit's disk loader left out** (2026-12-16, stage 5's first step):
+  `DATA_NO_DISK`, which Dume already set, now also leaves out the kit's
+  disk path, fast loader, unpacker and loading screen (vicx-kit commit
+  `139b4c9` on its branch `claude/no-disk-loader`, not pushed; Dume's
+  `kit` points at it). Nothing Dume runs changes: with no REU image it
+  still prints how to load one. MAIN free: 2776 (normal), 2750
+  (`DUME_BENCH`), 3079 (`DUME_BENCH DUME_PROF`); BSS 583 bytes smaller.
+- **The step ring** (2026-12-16, stage 5 step 2 of
+  `notes/dume-multiplayer.md`): `DUME_NET` runs the steps from a ring of
+  32 (`ring_put`, `ring_take`, `net_due`: waits for steps, catches up, a
+  `$FF` slot leaves); `DUME_NETTEST` fills it from the replay scripts,
+  late, out of order and twice. VICE: one- and two-player replays give
+  the stage-3 checksums; a leave removes the player. 324 bytes of MAIN.
+  Nothing sends or receives yet (the IRQ, step 3).
+  A co-op game (`coop`: it began with two or more) respawns the dead to
+  the level's end, even a player the others have left alone.
+- **The relay in the frame IRQ** (2026-12-16, stage 5 step 3): `net_irq`
+  sends HELLO, INPUT, RESULT or BYE, or reads a datagram, one command an
+  IRQ; STEPS into the ring, the rest into `mbox`; `net_sum` every 15
+  steps; `net_quiet` before the next level's load. Not run: nothing opens
+  the socket yet (step 4), and VICE has no command interface. `DUME_NET`
+  MAIN free: 1615.
+- **The lobby** (2026-12-16, stage 5 step 4): `net_lobby` opens the
+  socket and joins (`DUME_RELAY`, `DUME_NAME`, `DUME_GROUP` at build time
+  for now), shows the lobby, and on START (`net_go`) puts every player at
+  its start; without a relay the game is played alone (`net_alone`).
+  VICE: alone, a `DUME_NET` build plays as a build without it. Not run
+  against a relay. `DUME_NET` MAIN free: 542.
+- **First board test of the relay** (2026-12-16): lobby, START, steps at
+  15 a second, a leave, END and DESYNC all work against a relay on this PC
+  and `fakeplayer.py` (`notes/dume-multiplayer.md`, "The first board
+  test"). The command interface's reply bits lag its state at 64 MHz:
+  `u_collect` waits for them. Test files are in `/SD/dume-net/` (not
+  `/SD/vicx-demos/`). `NET_DBG` logs each command `u_do` runs (`ndbg`).
+- **The level's end in a match** (2026-12-16, stage 5 step 5): RESULT
+  (kills and deaths per slot) until END, every player's kit kept by name
+  in `NCARRY` (`$02B0`) for the next START, the socket closed at the
+  level's end and on RUN/STOP (BYE). The overlay grew to $12C0. VICE:
+  replays unchanged. Not run against a relay. `DUME_NET` MAIN free: 346.
+- **The menu's MULTIPLAYER line** (2026-12-16, stage 5 step 6): the name,
+  the group and the level (the seven one-zone co-op levels); VICX.ID and
+  VICX.RLY read as Arena and X-Racer read them, and a guest's name saved;
+  co-op images are `dume-mp-eXmY.reu`. The menu leaves HELLO and the
+  socket's command at `$0200` (`NB`) for the level. VICE: the parsers,
+  typing and `NB` checked; nothing with the command interface yet.
+  `DUME_NET` MAIN free: 319 (E1M1).
+- **Second board test** (2026-12-16, runs 1-8): the menu, VICX.ID and
+  VICX.RLY, the lobby, RESULT and END (agreed and mismatched) and the
+  kits saved all work. Three menu bugs fixed (redraw, wait for idle after
+  an abort, every command's reply waited for). **The chain's next level
+  does not join** after the level before closed its socket: keep the
+  socket open across the load (`notes/dume-multiplayer.md`). Build with
+  `MSYS_NO_PATHCONV=1` in Git Bash, or `DUME_DIR` becomes a Windows path.
+- **The chain's fix** (built, VICE only): a match's end keeps the socket
+  open for the next level (`NC_SOCK`, `$02F1`) with HELLO's cookie in
+  `NB`; the next lobby reuses both instead of IDENTIFY and OPEN_UDP. A
+  game alone and RUN/STOP still close it. `DUME_NET` MAIN free 251 (E2M2
+  co-op). Run 7 on the board (2026-12-17) passes: E2M3 joined on the
+  same socket and started with the board's kit from E2M2.
 - **keymsg** and its names moved to the overlay too (`ovl_keymsg`, a
   stub that keeps A and X): MAIN free after all five features: 289 bytes
   (normal), 263 (`DUME_BENCH`), 59 (`DUME_BENCH DUME_PROF`); the overlay

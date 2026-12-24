@@ -9,12 +9,15 @@
   python tools/dume_release.py --no-zip         the folder only
 
 It builds each map with src/build.py (DUME_MAP E1M1 ... E4M9, a normal
-build: no DUME_SLOW, DUME_BENCH or menu debug lines), checks the images
-belong together, and puts in dist/dume-<version>/:
+build: no DUME_SLOW, DUME_BENCH or menu debug lines), and each co-op
+level (dume_conv.coop_levels(): every map but E4M7 and E4M9) as a co-op
+build (DUME_COOP=1, DUME_NET), checks the images belong together, and puts
+in dist/dume-<version>/:
 
   dume.prg              the menu: the one to run
   dume-e1m1.reu ...     each map's REU image (its program and the menu in it)
   dume-e4m9.reu
+  dume-mp-e1m1.reu ...  each co-op level's image, for the menu's MULTIPLAYER
   dume.mgl              the MiSTer launcher: E1M1's image, then the menu
   README.txt            what it needs and how to start it
   LICENSE               GPL-3.0 (Dume)
@@ -48,7 +51,7 @@ MAPS = [f"E{e}M{m}" for e in range(1, 5) for m in range(1, 10)]
 SIG_X = 0xFFFFF0                    # the image's signature, "DUME" first (dume_menu.s)
 IMAGE_SIZE = 16 << 20
 # environment variables that change what a build makes: a release sets them itself
-CLEARED = ("DUME_MAP", "VICX_DEMO_DEFS", "DUME_MENU_DEBUG", "DUME_MENU_E1M1", "DUME_DIR")
+CLEARED = ("DUME_MAP", "VICX_DEMO_DEFS", "DUME_MENU_DEBUG", "DUME_MENU_E1M1", "DUME_DIR", "DUME_COOP", "DUME_RELAY")
 
 README = """\
 Dume {version}
@@ -80,10 +83,25 @@ the menu.
 
 MiSTer
 ------
-Copy the files into games/C64X/{mister_dir}/ and dume.mgl into a folder the
-menu shows (the SD card's top folder, for example).  dume.mgl loads E1M1's
-image into the REU and starts the menu.  The MiSTer has no command
-interface, so the exit starts the level again instead of loading the next.
+Copy the files into {mister_dir} on the SD card (the folder {board_dir} is
+on the MiSTer: the levels look for each other there), and dume.mgl also
+into a folder the menu shows (_VIC-X or the SD card's top folder, for
+example).  dume.mgl starts the C64X core, loads E1M1's image into the REU
+and starts the menu.  The exits load the next level's image through the
+command interface (the VIC-X package's uci_bridge.py); without it the exit
+starts the level again.
+
+Multiplayer
+-----------
+The menu's MULTIPLAYER line plays a level together, up to four players,
+over the relay (arena.nebulasleuth.com; VICX.RLY, one line host[:port], at
+the root of /SD, /Usb0 or /Usb1 names another).  QUICK MATCH joins the
+first open match, at E1M1; ROOM is for friends: every player types the same
+room code and the level is picked.  Every map but E4M7 and E4M9 can be
+played so; the levels are the dume-mp-eXmY.reu images, in the same folder.
+The name is kept in VICX.ID, as Arena and X-Racer keep it.  It needs the
+network: on an Ultimate its Ethernet or WiFi, on a MiSTer the C64X core's
+command interface (uci_bridge.py).
 
 Controls
 --------
@@ -136,11 +154,13 @@ def block(image, at):
     return image[at:at + 2 + n], n
 
 
-def build_map(name, board_dir, logs):
+def build_map(name, board_dir, logs, coop=False):
     env = {k: v for k, v in os.environ.items() if k not in CLEARED}
     env.update(DUME_MAP=name, VICX_DEMO_DEFS="", DUME_DIR=board_dir)
+    if coop:
+        env.update(DUME_COOP="1", VICX_DEMO_DEFS="DUME_NET")
     t = time.time()
-    with open(logs / f"{name}.log", "w") as log:
+    with open(logs / (f"mp-{name}.log" if coop else f"{name}.log"), "w") as log:
         r = subprocess.run([sys.executable, SRC / "build.py"], cwd=REPO, env=env,
                            stdout=log, stderr=subprocess.STDOUT)
     if r.returncode:
@@ -156,7 +176,7 @@ def check_image(name, image, menu_block):
     if image[SIG_X:SIG_X + 4] != b"DUME":
         problems.append("no DUME signature")
     prg, n = block(image, dume_conv.PRG_X)
-    if not 0 < n < 0x7600 - 0x0801:
+    if not 0 < n <= 0x7E00 - 0x0801:                 # build.py's limit (ONCEMEM's end)
         problems.append(f"no program at PRG_X (length {n})")
     if block(image, dume_conv.MENU_X)[0] != menu_block:
         problems.append("its menu is not the release's dume.prg")
@@ -165,12 +185,22 @@ def check_image(name, image, menu_block):
     return hashlib.sha1(prg).hexdigest()[:10]
 
 
-def write_mgl(path, mister_dir):
+def mister_dir(board_dir):
+    """The MiSTer's folder for the files: the one its command interface
+    shows as board_dir (/SD/... is /media/fat/...), so the levels find each
+    other there as on an Ultimate."""
+    if not board_dir.upper().startswith("/SD/"):
+        raise SystemExit(f"release: --board-dir {board_dir}: a folder on /SD/, which the MiSTer has too")
+    return board_dir[4:].strip("/")
+
+
+def write_mgl(path, folder):
+    """dume.mgl: a file's path is from games/C64X/, so ../../ is the SD card's top"""
     path.write_text(
         "<mistergamedescription>\n"
         "  <rbf>_Computer/C64X</rbf>\n"
-        f'  <file delay="2" type="f" index="1" path="{mister_dir}/{dume_conv.reu_name("E1M1")}"/>\n'
-        f'  <file delay="4" type="f" index="1" path="{mister_dir}/dume.prg"/>\n'
+        f'  <file delay="2" type="f" index="1" path="../../{folder}/{dume_conv.reu_name("E1M1")}"/>\n'
+        f'  <file delay="4" type="f" index="1" path="../../{folder}/dume.prg"/>\n'
         "</mistergamedescription>\n", newline="\n")
 
 
@@ -179,7 +209,6 @@ def main():
     ap.add_argument("--version", default=None, help="the release's name (default: date and commit)")
     ap.add_argument("--board-dir", default="/SD/dume",
                     help="the Ultimate's folder the images are looked for in last (DUME_DIR; default /SD/dume)")
-    ap.add_argument("--mister-dir", default="dume", help="the folder under games/C64X/ for dume.mgl (default dume)")
     ap.add_argument("--freedoom-licence", default=None,
                     help="Freedoom's COPYING.txt (default: next to the WAD)")
     ap.add_argument("--maps", default=None, help="only these maps, comma separated (a test: no zip)")
@@ -219,12 +248,21 @@ def main():
         shutil.copyfile(BUILD / reu, out / reu)
         print(f"{name}: {reu}, program {programs[name]}, {secs:.0f} s", flush=True)
 
+    coop = [m for m in dume_conv.coop_levels() if m in maps]
+    for name in coop:                                   # the co-op levels: the menu's MULTIPLAYER
+        secs = build_map(name, args.board_dir, logs, coop=True)
+        reu = f"dume-mp-{name.lower()}.reu"             # dume_conv.reu_name in a co-op build
+        image = (BUILD / reu).read_bytes()
+        check_image(name, image, menu)
+        shutil.copyfile(BUILD / reu, out / reu)
+        print(f"{name}: {reu} (co-op), {secs:.0f} s", flush=True)
+
     for name in maps:                                   # the chain: each exit's image is in the release
         nxt = dume_conv.next_map(name)
         if nxt and nxt not in maps and not test:
             raise SystemExit(f"release: {name}'s exit leads to {nxt}, which is not built")
 
-    write_mgl(out / "dume.mgl", args.mister_dir)
+    write_mgl(out / "dume.mgl", mister_dir(args.board_dir))
     shutil.copyfile(REPO / "LICENSE", out / "LICENSE")
     if licence.exists():
         shutil.copyfile(licence, out / "FREEDOOM-COPYING.txt")
@@ -236,9 +274,9 @@ def main():
     files = sorted(p.name for p in out.iterdir()) + ["README.txt"]
     (out / "README.txt").write_text(README.format(
         version=version, line="=" * (5 + len(version)), board_dir=args.board_dir,
-        mister_dir=args.mister_dir, files="\n".join(sorted(files))), newline="\r\n")
+        mister_dir="/media/fat/" + mister_dir(args.board_dir) + "/", files="\n".join(sorted(files))), newline="\r\n")
 
-    print(f"release: {out} ({len(maps)} maps)")
+    print(f"release: {out} ({len(maps)} maps, {len(coop)} co-op)")
     if test or args.no_zip:
         if test:
             print("release: a test of some maps only: no zip")

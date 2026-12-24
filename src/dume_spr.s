@@ -145,14 +145,14 @@ spr_thing:
         sta sp_frame
         ldx lowd                        ; its detail: the walls', or full for a monster (X)
         lda th_kind,y
-        cmp #TK_TROOPER
+        cmp #TK_PLAYER                  ; (another player is drawn as a monster is)
         bcc :+
         lda sprfull
         beq :+
         ldx #0
 :       stx sp_low
         lda th_kind,y
-        cmp #TK_TROOPER
+        cmp #TK_PLAYER
         bcc @fetch
         tax
         lda sp_frame
@@ -176,7 +176,28 @@ spr_thing:
         adc sp_frame
         sta sp_frame
         ldx th_kind,y
-:       lda mon_frh - TK_TROOPER,x      ; its block of records (a number of 16 bits)
+:
+.if .defined(MAP_PLAYERS) .and NPL > 1  ; (a co-op build: the players' blocks in a row, by slot)
+        cpx #TK_PLAYER                  ; another player: its slot's colours, the slot the one
+        bne @blk                        ; whose thing this is (dume_conv.py, translation)
+        ldy #NPL - 1
+@ps:    lda pl_on,y
+        beq @pn
+        lda pl_th,y
+        cmp thi
+        beq @pf
+@pn:    dey
+        bpl @ps
+        bmi @blk                        ; (none: slot 0's)
+@pf:    lda sp_frame                    ; + slot * M_FRAMES (at most 3 * 41 + 40)
+:       dey
+        bmi :+
+        clc
+        adc #M_FRAMES
+        bne :-                          ; (always)
+:       sta sp_frame
+.endif
+@blk:   lda mon_frh - TK_TROOPER,x      ; its block of records (a number of 16 bits)
         sta t1
         clc
         lda sp_frame
@@ -255,37 +276,13 @@ spr_thing:
         lda t1
         sbc viewz + 1
         sta sp_relz + 1
-        lda #0
-        sta sp_drawn
-        jsr spr_world
-        ; a monster that shows has seen the viewer; the nearest one alive
-        ; under the middle of the view is what a shot hits
-        ldy thi
-        lda th_kind,y
-        cmp #TK_TROOPER
-        bcc @out
-        lda sp_drawn
-        beq @out
-        lda th_st,y
-        ora #$80
-        sta th_st,y
-        and #$7F
-        cmp #MO_DYING
-        bcs @out
-        lda sp_drawn
-        bpl @out
-        lda aim_S
-        cmp sp_S
-        lda aim_S + 1
-        sbc sp_S + 1
-        bcs @out
-        MOV16 sp_S, aim_S
-        sty aim_th
-@out:   rts
+        jmp spr_world                   ; (what is seen and aimed at is the game's: mon_sees, aim)
 
 ; the monsters' first frames (trooper, sergeant, imp, cacodemon, baron, demon,
 ; spectre, lost soul) and their corpses'
+.byte <FR_PLAY                          ; (TK_PLAYER, just before the monsters)
 mon_fr:  .byte <FR_POSS, <FR_SPOS, <FR_SPID, <FR_TROO, <FR_HEAD, <FR_BOSS, <FR_CYBR, <FR_SARG, <FR_SARG, <FR_SKUL
+.byte >FR_PLAY
 mon_frh: .byte >FR_POSS, >FR_SPOS, >FR_SPID, >FR_TROO, >FR_HEAD, >FR_BOSS, >FR_CYBR, >FR_SARG, >FR_SARG, >FR_SKUL
 mon_fc:  .byte FR_C_POSS, FR_C_SPOS, FR_C_SPID, FR_C_TROO, FR_C_HEAD, FR_C_BOSS, FR_C_CYBR, FR_C_SARG, FR_C_SARG, FR_C_SKUL
 
@@ -831,15 +828,6 @@ spr_emit:
         and fracmask
         sta (spsp),y
         inc $01
-        lda cc                          ; drawn; bit 7: in the middle five columns
-        sec
-        sbc #78
-        cmp #5
-        lda #1
-        bcs :+
-        lda #$81
-:       ora sp_drawn
-        sta sp_drawn
         clc
         rts
 
@@ -932,6 +920,5 @@ sp_tt:    .res 2
 sp_istep: .res 2
 sp_idx:   .res 1
 sp_low:   .res 1                ; 1: this sprite in the even columns, two wide
-sp_drawn: .res 1                ; bit 0: a column was drawn; bit 7: in the middle
 nsp:      .res 2                ; sprite records this frame
 .code
