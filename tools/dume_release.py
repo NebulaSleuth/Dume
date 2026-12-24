@@ -9,12 +9,15 @@
   python tools/dume_release.py --no-zip         the folder only
 
 It builds each map with src/build.py (DUME_MAP E1M1 ... E4M9, a normal
-build: no DUME_SLOW, DUME_BENCH or menu debug lines), checks the images
-belong together, and puts in dist/dume-<version>/:
+build: no DUME_SLOW, DUME_BENCH or menu debug lines), and each co-op
+level (dume_conv.coop_levels(): every map but E4M7 and E4M9) as a co-op
+build (DUME_COOP=1, DUME_NET), checks the images belong together, and puts
+in dist/dume-<version>/:
 
   dume.prg              the menu: the one to run
   dume-e1m1.reu ...     each map's REU image (its program and the menu in it)
   dume-e4m9.reu
+  dume-mp-e1m1.reu ...  each co-op level's image, for the menu's MULTIPLAYER
   dume.mgl              the MiSTer launcher: E1M1's image, then the menu
   README.txt            what it needs and how to start it
   LICENSE               GPL-3.0 (Dume)
@@ -48,7 +51,7 @@ MAPS = [f"E{e}M{m}" for e in range(1, 5) for m in range(1, 10)]
 SIG_X = 0xFFFFF0                    # the image's signature, "DUME" first (dume_menu.s)
 IMAGE_SIZE = 16 << 20
 # environment variables that change what a build makes: a release sets them itself
-CLEARED = ("DUME_MAP", "VICX_DEMO_DEFS", "DUME_MENU_DEBUG", "DUME_MENU_E1M1", "DUME_DIR")
+CLEARED = ("DUME_MAP", "VICX_DEMO_DEFS", "DUME_MENU_DEBUG", "DUME_MENU_E1M1", "DUME_DIR", "DUME_COOP", "DUME_RELAY")
 
 README = """\
 Dume {version}
@@ -87,6 +90,18 @@ example).  dume.mgl starts the C64X core, loads E1M1's image into the REU
 and starts the menu.  The exits load the next level's image through the
 command interface (the VIC-X package's uci_bridge.py); without it the exit
 starts the level again.
+
+Multiplayer
+-----------
+The menu's MULTIPLAYER line plays a level together, up to four players,
+over the relay (arena.nebulasleuth.com; VICX.RLY, one line host[:port], at
+the root of /SD, /Usb0 or /Usb1 names another).  QUICK MATCH joins the
+first open match, at E1M1; ROOM is for friends: every player types the same
+room code and the level is picked.  Every map but E4M7 and E4M9 can be
+played so; the levels are the dume-mp-eXmY.reu images, in the same folder.
+The name is kept in VICX.ID, as Arena and X-Racer keep it.  It needs the
+network: on an Ultimate its Ethernet or WiFi, on a MiSTer the C64X core's
+command interface (uci_bridge.py).
 
 Controls
 --------
@@ -139,11 +154,13 @@ def block(image, at):
     return image[at:at + 2 + n], n
 
 
-def build_map(name, board_dir, logs):
+def build_map(name, board_dir, logs, coop=False):
     env = {k: v for k, v in os.environ.items() if k not in CLEARED}
     env.update(DUME_MAP=name, VICX_DEMO_DEFS="", DUME_DIR=board_dir)
+    if coop:
+        env.update(DUME_COOP="1", VICX_DEMO_DEFS="DUME_NET")
     t = time.time()
-    with open(logs / f"{name}.log", "w") as log:
+    with open(logs / (f"mp-{name}.log" if coop else f"{name}.log"), "w") as log:
         r = subprocess.run([sys.executable, SRC / "build.py"], cwd=REPO, env=env,
                            stdout=log, stderr=subprocess.STDOUT)
     if r.returncode:
@@ -231,6 +248,15 @@ def main():
         shutil.copyfile(BUILD / reu, out / reu)
         print(f"{name}: {reu}, program {programs[name]}, {secs:.0f} s", flush=True)
 
+    coop = [m for m in dume_conv.coop_levels() if m in maps]
+    for name in coop:                                   # the co-op levels: the menu's MULTIPLAYER
+        secs = build_map(name, args.board_dir, logs, coop=True)
+        reu = f"dume-mp-{name.lower()}.reu"             # dume_conv.reu_name in a co-op build
+        image = (BUILD / reu).read_bytes()
+        check_image(name, image, menu)
+        shutil.copyfile(BUILD / reu, out / reu)
+        print(f"{name}: {reu} (co-op), {secs:.0f} s", flush=True)
+
     for name in maps:                                   # the chain: each exit's image is in the release
         nxt = dume_conv.next_map(name)
         if nxt and nxt not in maps and not test:
@@ -250,7 +276,7 @@ def main():
         version=version, line="=" * (5 + len(version)), board_dir=args.board_dir,
         mister_dir="/media/fat/" + mister_dir(args.board_dir) + "/", files="\n".join(sorted(files))), newline="\r\n")
 
-    print(f"release: {out} ({len(maps)} maps)")
+    print(f"release: {out} ({len(maps)} maps, {len(coop)} co-op)")
     if test or args.no_zip:
         if test:
             print("release: a test of some maps only: no zip")

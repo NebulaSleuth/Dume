@@ -27,9 +27,10 @@ build dependency of this repository). It needs:
   an REU image and no disk image;
 - a fast 6502: on an Ultimate, Turbo Control "U64 Turbo Registers" (Dume
   then sets the fastest speed itself) or "Manual" at the highest CPU
-  speed; on a MiSTer, the C64X core with the fast CPU (from 2026-12-18) and
-  Turbo mode "U64 Registers" (32 MHz there: about 8 frames a second at
-  E1M1's start, against 12 to 13 on a C64 Ultimate at 64 MHz). At 1 MHz it
+  speed; on a MiSTer, the C64X core with the fast CPU (from 2026-12-18;
+  VIC-X v2.0, 2026-12-22, adds the maths unit Dume uses) and Turbo mode
+  "U64 Registers" (32 MHz there: about 12 frames a second at E1M1's start,
+  against 14 to 15 on a C64 Ultimate at 64 MHz). At 1 MHz it
   says so and returns to BASIC;
 - the command interface, for the exit to load the next level: on an
   Ultimate, turned on; on a MiSTer, the C64X core's, with `uci_bridge.py`
@@ -83,7 +84,8 @@ MiSTer launcher) and a copy of the image under the map's name on the board
     python tools/dume_release.py     # dist/dume-<version>/ and dist/dume-<version>.zip
 
 builds all 36 maps in one run (a normal build: no `DUME_SLOW`,
-`DUME_BENCH` or menu debug lines), checks that every image is whole,
+`DUME_BENCH` or menu debug lines) and the 34 co-op levels (`DUME_COOP=1`,
+`DUME_NET`; every map but E4M7 and E4M9), checks that every image is whole,
 signed, and holds a program and the same menu, and that each exit's next
 image is there, then collects:
 
@@ -91,6 +93,7 @@ image is there, then collects:
 |---|---|
 | `dume.prg` | the menu: the one to run |
 | `dume-e1m1.reu` … `dume-e4m9.reu` | each map's REU image (its program and the menu in it) |
+| `dume-mp-e1m1.reu` … `dume-mp-e4m8.reu` | each co-op level's image, for the menu's MULTIPLAYER |
 | `dume.mgl` | the MiSTer launcher: E1M1's image, then the menu |
 | `README.txt` | what it needs and how to start it |
 | `LICENSE`, `FREEDOOM-COPYING.txt`, `FREEDOOM-CREDITS.txt` | Dume's licence, and Freedoom's with its contributors: the images hold its data |
