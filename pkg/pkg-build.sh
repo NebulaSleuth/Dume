@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the whole Dume package into pkg/, laid out as tools/dume_release.py's
-# release (images looked for in /SD/dume, games/C64X/dume on the MiSTer):
+# release (images looked for in /SD/dume, /media/fat/dume on the MiSTer):
 # dume.prg (the menu), dume-e1m1.reu ... dume-e4m9.reu, the co-op images
 # dume-mp-eXmY.reu (COOP_LEVELS, DUME_NET) and dume.mgl.
 set -u

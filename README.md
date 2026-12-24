@@ -31,9 +31,10 @@ build dependency of this repository). It needs:
   Turbo mode "U64 Registers" (32 MHz there: about 8 frames a second at
   E1M1's start, against 12 to 13 on a C64 Ultimate at 64 MHz). At 1 MHz it
   says so and returns to BASIC;
-- on an Ultimate, the command interface on, for the exit to load the next
-  level. Without it (a MiSTer, VICE) Dume runs, and the exit starts the
-  level again.
+- the command interface, for the exit to load the next level: on an
+  Ultimate, turned on; on a MiSTer, the C64X core's, with `uci_bridge.py`
+  running (the VIC-X package starts it). Without it (VICE) Dume runs, and
+  the exit starts the level again.
 
 Where it cannot run it says what to set and returns to BASIC. VICE has no
 turbo and no command interface, so run a build made with
@@ -136,9 +137,11 @@ relay can be changed with `VICX.RLY` (one line, `host[:port]`). Both are
 the files Arena and X-Racer use, at the root of `/SD`, `/Usb0` or `/Usb1`,
 else in the Ultimate's home folder. Its episode, map and full-kit lines are for debugging
 and are left out unless it is built with `DUME_MENU_DEBUG=1`. The Ultimate's command interface must be on. On a MiSTer, `dume.mgl` loads the C64X
-core, `dume.reu` and `dume.prg` from `games/C64X/vicx-demos`; a release's
-`dume.mgl` loads `dume-e1m1.reu` and the menu from `games/C64X/dume`, and
-the menu, finding no command interface, plays the level the REU holds.
+core, `dume-e1m1.reu` and the menu from `/media/fat/dume`, the folder the
+MiSTer's command interface (`uci_bridge.py`) shows as `/SD/dume`, where the
+levels look for each other; its paths are from `games/C64X/`, so they start
+`../../dume/`. Without the command interface the menu plays the level the
+REU holds.
 
 Press F7 as the program starts to run the benchmark first (the 1 MHz pass
 takes over two minutes), or build with `VICX_DEMO_DEFS=DUME_BENCH` to

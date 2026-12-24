@@ -80,10 +80,13 @@ the menu.
 
 MiSTer
 ------
-Copy the files into games/C64X/{mister_dir}/ and dume.mgl into a folder the
-menu shows (the SD card's top folder, for example).  dume.mgl loads E1M1's
-image into the REU and starts the menu.  The MiSTer has no command
-interface, so the exit starts the level again instead of loading the next.
+Copy the files into {mister_dir} on the SD card (the folder {board_dir} is
+on the MiSTer: the levels look for each other there), and dume.mgl also
+into a folder the menu shows (_VIC-X or the SD card's top folder, for
+example).  dume.mgl starts the C64X core, loads E1M1's image into the REU
+and starts the menu.  The exits load the next level's image through the
+command interface (the VIC-X package's uci_bridge.py); without it the exit
+starts the level again.
 
 Controls
 --------
@@ -165,12 +168,22 @@ def check_image(name, image, menu_block):
     return hashlib.sha1(prg).hexdigest()[:10]
 
 
-def write_mgl(path, mister_dir):
+def mister_dir(board_dir):
+    """The MiSTer's folder for the files: the one its command interface
+    shows as board_dir (/SD/... is /media/fat/...), so the levels find each
+    other there as on an Ultimate."""
+    if not board_dir.upper().startswith("/SD/"):
+        raise SystemExit(f"release: --board-dir {board_dir}: a folder on /SD/, which the MiSTer has too")
+    return board_dir[4:].strip("/")
+
+
+def write_mgl(path, folder):
+    """dume.mgl: a file's path is from games/C64X/, so ../../ is the SD card's top"""
     path.write_text(
         "<mistergamedescription>\n"
         "  <rbf>_Computer/C64X</rbf>\n"
-        f'  <file delay="2" type="f" index="1" path="{mister_dir}/{dume_conv.reu_name("E1M1")}"/>\n'
-        f'  <file delay="4" type="f" index="1" path="{mister_dir}/dume.prg"/>\n'
+        f'  <file delay="2" type="f" index="1" path="../../{folder}/{dume_conv.reu_name("E1M1")}"/>\n'
+        f'  <file delay="4" type="f" index="1" path="../../{folder}/dume.prg"/>\n'
         "</mistergamedescription>\n", newline="\n")
 
 
@@ -179,7 +192,6 @@ def main():
     ap.add_argument("--version", default=None, help="the release's name (default: date and commit)")
     ap.add_argument("--board-dir", default="/SD/dume",
                     help="the Ultimate's folder the images are looked for in last (DUME_DIR; default /SD/dume)")
-    ap.add_argument("--mister-dir", default="dume", help="the folder under games/C64X/ for dume.mgl (default dume)")
     ap.add_argument("--freedoom-licence", default=None,
                     help="Freedoom's COPYING.txt (default: next to the WAD)")
     ap.add_argument("--maps", default=None, help="only these maps, comma separated (a test: no zip)")
@@ -224,7 +236,7 @@ def main():
         if nxt and nxt not in maps and not test:
             raise SystemExit(f"release: {name}'s exit leads to {nxt}, which is not built")
 
-    write_mgl(out / "dume.mgl", args.mister_dir)
+    write_mgl(out / "dume.mgl", mister_dir(args.board_dir))
     shutil.copyfile(REPO / "LICENSE", out / "LICENSE")
     if licence.exists():
         shutil.copyfile(licence, out / "FREEDOOM-COPYING.txt")
@@ -236,7 +248,7 @@ def main():
     files = sorted(p.name for p in out.iterdir()) + ["README.txt"]
     (out / "README.txt").write_text(README.format(
         version=version, line="=" * (5 + len(version)), board_dir=args.board_dir,
-        mister_dir=args.mister_dir, files="\n".join(sorted(files))), newline="\r\n")
+        mister_dir="/media/fat/" + mister_dir(args.board_dir) + "/", files="\n".join(sorted(files))), newline="\r\n")
 
     print(f"release: {out} ({len(maps)} maps)")
     if test or args.no_zip:
